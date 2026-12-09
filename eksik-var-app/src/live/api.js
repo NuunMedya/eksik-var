@@ -1117,6 +1117,7 @@ export async function updateProfileInfo(uid, f) {
 export async function addGuest(meId, ev, name, position = null) {
   const row = ev.seriesId ? { owner_id: meId, series_id: ev.seriesId, name, position } : { owner_id: meId, event_id: ev.id, name, position };
   const { error } = await supabase.from("guests").insert(row);
+  if (error && /row-level security/i.test(error.message || "")) throw new Error("misafir_yetki_yok");
   if (error) throw error;
 }
 export async function removeGuest(guestId) { const { error } = await supabase.from("guests").delete().eq("id", guestId); if (error) throw error; }

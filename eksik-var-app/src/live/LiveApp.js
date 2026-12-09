@@ -95,6 +95,7 @@ const HATA_MESAJI = {
   erken:                "Sahadayım işareti maç saatine yakın kullanılabilir",
   iban_yok:             "Önce Ayarlar > Ödeme bilgileri'ne IBAN'ını yaz",
   grup_yok:             "Bu maçın grup sohbeti bulunamadı",
+  misafir_yetki_yok:    "Bu maça yalnız organizatör misafir ekleyebilir",
 };
 
 const friendly = (e) => {

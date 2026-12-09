@@ -14,6 +14,8 @@ create function pg_temp.ol(kim uuid) returns void language plpgsql as $$
 begin execute 'set local role authenticated'; perform set_config('app.uid', kim::text, true); end $$;
 create function pg_temp.yonetici() returns void language plpgsql as $$
 begin execute 'reset role'; perform set_config('app.uid', '', true); end $$;
+-- setup.sql fonksiyonların varsayılan PUBLIC EXECUTE'unu kaldırdığı için yardımcılara açıkça izin ver
+grant execute on function pg_temp.gec(text), pg_temp.ol(uuid), pg_temp.yonetici() to public;
 
 do $testler$
 declare
@@ -499,6 +501,89 @@ begin
     raise exception 'tıklama sayacı işlemedi';
   end if;
   perform pg_temp.gec('sponsor: kart okunur, tık sayılır, sayaç istemciden yazılamaz');
+
+  -- ==== oturumsuz (anon) çağrı: organizatör RPC'leri kapalı ====
+  perform pg_temp.ol(can);
+  insert into public.events (organizer_id, category_id, city_id, title, venue_name, event_date,
+                             total_capacity, needed_count, price_per_person)
+  values (can, 1, 6, 'Anon Deneme', 'Arena', now() - interval '1 hour', 12, 2, 100)
+  returning id into ev_yakin;
+  perform pg_temp.yonetici();
+  execute 'set local role anon'; perform set_config('app.uid', '', true);
+  begin perform public.complete_event(ev_yakin); raise exception 'BEKLENEN_HATA_YOK: anon_complete';
+  exception when insufficient_privilege then null; end;
+  begin perform public.cancel_event(ev_yakin, 'x'); raise exception 'BEKLENEN_HATA_YOK: anon_cancel';
+  exception when insufficient_privilege then null; end;
+  begin perform public.ask_availability(ev_yakin); raise exception 'BEKLENEN_HATA_YOK: anon_varmisin';
+  exception when insufficient_privilege then null; end;
+  begin perform public.remind_payments(ev_yakin); raise exception 'BEKLENEN_HATA_YOK: anon_odeme';
+  exception when insufficient_privilege then null; end;
+  perform pg_temp.yonetici();
+  if has_function_privilege('anon', 'public.record_score(uuid,int,int,text)', 'execute')
+     or has_function_privilege('anon', 'public.send_iban(uuid)', 'execute') then
+    raise exception 'anon hâlâ organizatör fonksiyonu çağırabiliyor';
+  end if;
+  if not has_function_privilege('authenticated', 'public.complete_event(uuid)', 'execute') then
+    raise exception 'authenticated yetkisi kayboldu';
+  end if;
+  perform pg_temp.gec('anon: maç tamamlama/iptal/anket/ödeme RPC''leri girişsiz çağrılamıyor');
+
+  -- yetki kontrolünün kendisi de NULL kimlikte reddeder (anon yetkisi geri açılsa bile)
+  execute 'set local role authenticated'; perform set_config('app.uid', '', true);
+  foreach v_text in array array['complete_event', 'cancel_event', 'record_score', 'remind_payments', 'ask_availability', 'event_updated_notice'] loop
+    begin
+      if v_text = 'cancel_event' then perform public.cancel_event(ev_yakin, 'x');
+      elsif v_text = 'record_score' then perform public.record_score(ev_yakin, 1, 0);
+      else execute format('select public.%I($1)', v_text) using ev_yakin; end if;
+      raise exception 'BEKLENEN_HATA_YOK: null_%', v_text;
+    exception when others then
+      if sqlerrm <> 'yetki_yok' then raise exception '% NULL kimlikte yanlış hata: %', v_text, sqlerrm; end if;
+    end;
+  end loop;
+  perform pg_temp.yonetici();
+  if (select status from public.events where id = ev_yakin) <> 'acik' then raise exception 'NULL kimlik maçı değiştirdi'; end if;
+  perform pg_temp.ol(veli);
+  begin perform public.complete_event(ev_yakin); raise exception 'BEKLENEN_HATA_YOK: yabanci_complete';
+  exception when others then if sqlerrm <> 'yetki_yok' then raise exception 'yanlış hata: %', sqlerrm; end if; end;
+  perform pg_temp.ol(can);
+  perform public.complete_event(ev_yakin);
+  perform pg_temp.yonetici();
+  if (select status from public.events where id = ev_yakin) <> 'tamamlandi' then raise exception 'organizatör tamamlayamadı'; end if;
+  perform pg_temp.gec('yetki: NULL kimlik ve yabancı reddedilir, organizatör maçı tamamlar');
+
+  -- ==== misafir: yalnız organizatör ekler, organizatör siler ====
+  perform pg_temp.ol(deli);
+  begin
+    insert into public.guests (owner_id, event_id, name) values (deli, ev_sonraki, 'Sahte Misafir');
+    raise exception 'BEKLENEN_HATA_YOK: yabanci_misafir_mac';
+  exception when insufficient_privilege then null; end;
+  begin
+    insert into public.guests (owner_id, series_id, name) values (deli, ev_hafta, 'Sahte Seri');
+    raise exception 'BEKLENEN_HATA_YOK: yabanci_misafir_seri';
+  exception when insufficient_privilege then null; end;
+  perform pg_temp.ol(veli);
+  insert into public.guests (owner_id, series_id, name) values (veli, ev_hafta, 'Hasan Kara');
+  insert into public.guests (owner_id, event_id, name) values (veli, ev_sonraki, 'Mehmet Aydın');
+  perform pg_temp.yonetici();
+  if (select count(*) from public.guest_records gr join public.guests g on g.id = gr.guest_id
+       where gr.event_id = ev_sonraki and g.name in ('Hasan Kara','Mehmet Aydın')) <> 2 then
+    raise exception 'organizatörün misafiri kadroya işlemedi';
+  end if;
+  -- göç öncesinden kalmış yabancı misafir: organizatör silebilir
+  insert into public.guests (owner_id, event_id, name) values (deli, ev_sonraki, 'Eski Sahte');
+  perform pg_temp.ol(veli);
+  if (select count(*) from public.v_event_guests where event_id = ev_sonraki) <> 3 then
+    raise exception 'organizatör kadrodaki misafirleri göremiyor (kural özyinelemesi?)';
+  end if;
+  delete from public.guests where name = 'Eski Sahte';
+  get diagnostics v_int = row_count;
+  if v_int <> 1 then raise exception 'organizatör yabancı misafiri silemedi'; end if;
+  perform pg_temp.ol(deli);
+  delete from public.guests where name = 'Hasan Kara';
+  get diagnostics v_int = row_count;
+  if v_int <> 0 then raise exception 'yabancı başkasının misafirini sildi'; end if;
+  perform pg_temp.yonetici();
+  perform pg_temp.gec('misafir: yabancı ekleyemez/silemez, organizatör ekler ve temizler');
 
   raise notice '';
   raise notice '━━━ % güvenlik testi geçti ━━━', currval('pg_temp.testno');
