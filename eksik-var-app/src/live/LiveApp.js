@@ -792,7 +792,9 @@ export default function LiveApp() {
     try { await api.claimPaymentWithProof(meId, eventId, dekontUri); olay("odedim", { dekont: !!dekontUri }); await refreshEvents(); showToast(dekontUri ? t("Ödemen ve dekontun organizatöre iletildi") : t("Organizatöre bildirildi")); }
     catch (e) { fail(e); }
   };
-  const dekontAc = (url) => Linking.openURL(url).catch(() => showToast(t("Dekont açılamadı")));
+  const dekontAc = async (src) => {   // gizli kova: dekont süreli imzalı bağlantıyla açılır
+    try { await Linking.openURL(await api.chatDosyaUrl(src, { yenile: true })); } catch { showToast(t("Dekont açılamadı")); }
+  };
   const yenidenBol = (eventId) => {
     const ev = events.find((e) => e.id === eventId);
     Alert.alert(t("Gelenlere göre yeniden böl"), t("Saha ücreti şu anki katılımcı sayısına bölünür; payı değişenlere bildirim gider."), [
@@ -1076,6 +1078,7 @@ export default function LiveApp() {
           {tab === "chats" && view.name === "chat" && activeChat && (
             <ChatRoomScreen chat={activeChat} apps={apps} rules={rulesFor(activeChat)} onCall={() => startCall(activeChat)}
               onSendVoice={async (cid, uri, sec) => { try { await api.sendVoiceMessage(meId, cid, uri, sec); } catch (e) { fail(e); } }}
+              onResolveFile={api.chatDosyaUrl}
               onInfo={() => openInfo(activeChat)}
               onLineup={() => setView({ name: "lineup", id: activeChat.id })}
               onCreatePoll={createPoll} onVote={vote} onClosePoll={closePoll} onCopy={copyToClipboard} onReact={reactToMessage}
