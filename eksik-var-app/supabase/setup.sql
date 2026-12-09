@@ -1966,6 +1966,8 @@ begin
   end loop;
 
   -- bundan sonra oluşturulan fonksiyonlar da anon'a kendiliğinden açılmasın
+  -- PUBLIC'in varsayılan EXECUTE'u şemaya özgü değil, küresel: şema düzeyinde revoke onu kaldıramaz
+  execute 'alter default privileges revoke execute on functions from public';
   execute 'alter default privileges in schema public revoke execute on functions from public, anon';
   execute 'alter default privileges in schema public grant execute on functions to authenticated';
   if v_service then
