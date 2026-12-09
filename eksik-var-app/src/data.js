@@ -745,3 +745,24 @@ export function buildMatchSummary(ev, { stats = [], mine = false } = {}) {
   return lines.join("\n");
 }
 export const statsFor = (ev) => ev.stats || [];
+
+/* ---------- sohbet dosyaları (gizli 'chat' kovası) ----------
+   Mesajda dosya, kova içi YOL olarak saklanır ("<uid>/resim-<sohbet>-<zaman>.jpg").
+   Eski mesajlarda herkese açık adres var; ikisinden de yolu çıkarırız. Başka adres (demo, yerel uri) → null. */
+export function chatYolu(src) {
+  const s = String(src || "").trim();
+  if (!s) return null;
+  const m = s.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/chat\/([^?#]+)/);
+  if (m) return m[1];
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return null;
+  const yol = s.split("?")[0].replace(/^\/+/, "");
+  return yol && yol.indexOf("/") > 0 && yol.indexOf("..") === -1 ? yol : null;
+}
+// "🎙VOICE|<adres ya da yol>|<sn>" → { src, sec } | null
+export function sesParse(text) {
+  const t0 = String(text || "");
+  const k = t0.indexOf("VOICE|");
+  if (k === -1 || k > 6) return null;
+  const p = t0.slice(k + 6).split("|");
+  return p[0] && (p[0].startsWith("http") || chatYolu(p[0])) ? { src: p[0], sec: p[1] || "0" } : null;
+}

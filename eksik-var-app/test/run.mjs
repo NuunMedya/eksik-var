@@ -218,4 +218,18 @@ t("arena bankası ve mantığı", () => {
   assert.equal(ar.dogruMu(ar.SORULAR[0], ar.SORULAR[0].d), true);
   assert.equal(ar.dogruMu(ar.SORULAR[0], (ar.SORULAR[0].d + 1) % 4), false);
 });
+t("chatYolu / sesParse: gizli kova yolu eski adresten ve çıplak yoldan çıkar", () => {
+  const u = "8c1f5b6e-0000-4000-8000-000000000001";
+  assert.equal(d.chatYolu(`https://x.supabase.co/storage/v1/object/public/chat/${u}/1700.jpg`), `${u}/1700.jpg`);
+  assert.equal(d.chatYolu(`https://x.supabase.co/storage/v1/object/sign/chat/${u}/ses-5-1.m4a?token=abc`), `${u}/ses-5-1.m4a`);
+  assert.equal(d.chatYolu(`${u}/resim-5-1.jpg`), `${u}/resim-5-1.jpg`);
+  assert.equal(d.chatYolu("https://picsum.photos/200"), null);           // kova dışı adres
+  assert.equal(d.chatYolu("file:///tmp/a.jpg"), null);
+  assert.equal(d.chatYolu(`${u}/../x.jpg`), null);
+  assert.equal(d.chatYolu(""), null);
+  assert.deepEqual(d.sesParse(`\u{1F399}VOICE|${u}/ses-5-1.m4a|7`), { src: `${u}/ses-5-1.m4a`, sec: "7" });
+  assert.deepEqual(d.sesParse("\u{1F399}VOICE|https://x.supabase.co/storage/v1/object/public/chat/a/b.m4a|3"), { src: "https://x.supabase.co/storage/v1/object/public/chat/a/b.m4a", sec: "3" });
+  assert.equal(d.sesParse("VOICE|merhaba"), null);
+  assert.equal(d.sesParse("selam dostum VOICE|a/b|2 diye yazdım"), null);
+});
 console.log(`\n${n} test geçti`);

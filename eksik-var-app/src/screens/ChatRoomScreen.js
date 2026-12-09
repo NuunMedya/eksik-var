@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   View, Text, TouchableOpacity, TextInput, FlatList,
   KeyboardAvoidingView, Platform, Image, StyleSheet, Keyboard, Alert,
@@ -13,14 +13,53 @@ import * as Location from "expo-location";
 import MapView from "react-native-maps";
 import { Linking } from "react-native";
 import { PollSheet } from "./sheets";
-import { pollVoters, extractIban } from "../data";
+import { pollVoters, extractIban, sesParse as sesCoz } from "../data";
 import { Modal } from "react-native";
+
+/* Gizli kovadaki dosyanın gösterilecek adresi: imzalı bağlantıyı çözer; yükleniyor / hazır / hata.
+   Görsel yüklenemezse (süresi dolmuş imza) bir kez sessizce yeniden imzalar, yine olmazsa hata gösterir. */
+function useDosyaUrl(src, cozumle) {
+  const [d, setD] = useState(() => (cozumle ? { url: null, durum: "yukleniyor" } : { url: src, durum: "hazir" }));
+  const sessizDeneme = useRef(0);
+  const yukle = useCallback(async (yenile) => {
+    if (!cozumle) { setD({ url: src, durum: "hazir" }); return; }
+    setD((x) => (x.url && yenile ? x : { url: null, durum: "yukleniyor" }));
+    try { const url = await cozumle(src, { yenile }); setD({ url, durum: url ? "hazir" : "hata" }); }
+    catch { setD({ url: null, durum: "hata" }); }
+  }, [src, cozumle]);
+  useEffect(() => { sessizDeneme.current = 0; yukle(false); }, [yukle]);
+  const gorselHata = () => {
+    if (sessizDeneme.current < 1) { sessizDeneme.current += 1; yukle(true); }
+    else setD({ url: null, durum: "hata" });
+  };
+  const tekrar = () => { sessizDeneme.current = 0; setD({ url: null, durum: "yukleniyor" }); yukle(true); };
+  return { ...d, gorselHata, tekrar };
+}
+
+function DosyaHata({ onRetry, style }) {
+  return (
+    <TouchableOpacity testID="dosya-tekrar" onPress={onRetry} activeOpacity={0.8}
+      style={[{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }, style]}>
+      <Ionicons name="alert-circle-outline" size={16} color={C.faint} />
+      <Text style={{ fontSize: 12.5, color: C.faint, fontWeight: "700" }}>
+        {t("Dosya açılamadı")} · <Text style={{ color: C.turfText, fontWeight: "900" }}>{t("Tekrar dene")}</Text>
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
+function SohbetResmi({ src, cozumle, style }) {
+  const f = useDosyaUrl(src, cozumle);
+  if (f.durum === "hata") return <DosyaHata onRetry={f.tekrar} style={[style, { backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }]} />;
+  if (!f.url) return <View testID="resim-iskelet" style={[style, { backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }]} />;
+  return <Image source={{ uri: f.url }} style={style} resizeMode="cover" onError={f.gorselHata} />;
+}
 
 export default function ChatRoomScreen({
   chat, apps, rules, onBack, onSend, onConfirmJoin, onGoChat, onCall, onInfo, onLineup,
   onCreatePoll, onVote, onClosePoll, onCopy = () => {}, onReact = null,
   onPin = null, canPin = false, onSendImage = null, onLoadOlder = null, loadingOlder = false,
-  onSendVoice = null,
+  onSendVoice = null, onResolveFile = null,
 }) {
   const [msgSheet, setMsgSheet] = useState(null);   // uzun basılan mesaj
   const [replyTo, setReplyTo] = useState(null);     // yanıtlanan mesajın özeti
@@ -86,13 +125,9 @@ export default function ChatRoomScreen({
       : `https://www.google.com/maps/search/?api=1&query=${k.lat},${k.lng}`;
     Linking.openURL(url).catch(() => {});
   };
-  const sesParse = (m) => {
-    const t0 = m.text || "";
-    const k = t0.indexOf("VOICE|");
-    if (k === -1 || k > 6) return null;
-    const p = t0.slice(k + 6).split("|");
-    return p[0] && p[0].startsWith("http") ? { url: p[0], sec: p[1] || "0" } : null;
-  };
+  const sesParse = (m) => sesCoz(m.text);
+  const [sesDurum, setSesDurum] = useState({});   // mesaj id → "yukleniyor" | "hata"
+  const sesIstek = useRef(0);                      // son oynatma isteği
   const kayitBaslat = async () => {
     try {
       const izin = await AudioModule.requestRecordingPermissionsAsync();
@@ -115,10 +150,18 @@ export default function ChatRoomScreen({
       if (gonder && onSendVoice && uri) onSendVoice(chat.id, uri, recSec);
     } catch {}
   };
-  const sesOynat = async (m, url) => {
+  const sesOynat = async (m, src) => {
+    if (soundRef.current) { try { soundRef.current.remove(); } catch {} soundRef.current = null; }
+    if (playingId === m.id) { setPlayingId(null); return; }
+    let url = src;
+    const istek = ++sesIstek.current;   // imza beklenirken başka sese dokunulursa eski istek yok sayılır
+    if (onResolveFile) {
+      setSesDurum((x) => ({ ...x, [m.id]: "yukleniyor" }));
+      try { url = await onResolveFile(src); setSesDurum((x) => { const y = { ...x }; delete y[m.id]; return y; }); }
+      catch { setSesDurum((x) => ({ ...x, [m.id]: "hata" })); return; }
+      if (istek !== sesIstek.current) return;
+    }
     try {
-      if (soundRef.current) { try { soundRef.current.remove(); } catch {} soundRef.current = null; }
-      if (playingId === m.id) { setPlayingId(null); return; }
       const player = createAudioPlayer({ uri: url });
       player.addListener("playbackStatusUpdate", (st2) => { if (st2.didJustFinish) setPlayingId(null); });
       player.play();
@@ -247,7 +290,7 @@ export default function ChatRoomScreen({
       return (
         <TouchableOpacity onLongPress={() => longPress(m)} activeOpacity={0.9} style={[st.imgWrap, mine ? { alignSelf: "flex-end" } : { alignSelf: "flex-start" }]}>
           {!mine && m.name && <Text style={st.imgName}>{m.name.split(" ")[0]}</Text>}
-          <Image source={{ uri: m.image }} style={st.img} resizeMode="cover" />
+          <SohbetResmi src={m.image} cozumle={onResolveFile} style={st.img} />
           <Text style={[st.time, { alignSelf: "flex-end", marginTop: 4 }]}>{m.time}</Text>
           <Reactions m={m} mine={mine} />
         </TouchableOpacity>
@@ -351,10 +394,12 @@ export default function ChatRoomScreen({
                 <Text style={{ fontSize: 11.5, fontWeight: "800", color: C.turfText, marginTop: 2 }}>{"\u{1F9ED} "}{t("Haritada aç")}</Text>
               </View>
             </TouchableOpacity>
+          ) : sesParse(m) && sesDurum[m.id] === "hata" ? (
+            <DosyaHata onRetry={() => sesOynat(m, sesParse(m).src)} style={{ paddingVertical: 10, minWidth: 150 }} />
           ) : sesParse(m) ? (
-            <TouchableOpacity onPress={() => sesOynat(m, sesParse(m).url)} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4, minWidth: 150 }}>
-              <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: C.pitch, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name={playingId === m.id ? "pause" : "play"} size={17} color="#fff" />
+            <TouchableOpacity testID="ses-oynat" onPress={() => sesOynat(m, sesParse(m).src)} disabled={sesDurum[m.id] === "yukleniyor"} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4, minWidth: 150 }}>
+              <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: C.pitch, alignItems: "center", justifyContent: "center", opacity: sesDurum[m.id] === "yukleniyor" ? 0.55 : 1 }}>
+                <Ionicons name={sesDurum[m.id] === "yukleniyor" ? "hourglass-outline" : playingId === m.id ? "pause" : "play"} size={17} color="#fff" />
               </View>
               <View style={{ flex: 1 }}>
                 <View style={{ height: 3, backgroundColor: "rgba(0,0,0,0.12)", borderRadius: 2 }} />

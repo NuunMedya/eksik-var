@@ -2,7 +2,7 @@
 // demo modundaki nesnelerle birebir aynı alan adları korunur.
 import { supabase } from "../supabase";
 import { PLAKA } from "../trIlIlce";
-import { fmtEventDate, toDateISO } from "../data";
+import { fmtEventDate, toDateISO, chatYolu } from "../data";
 import { sikistir, BOYUT } from "../sikistir";
 
 /* ---------- eşleme yardımcıları ---------- */
@@ -1055,7 +1055,7 @@ export async function claimPaymentWithProof(meId, eventId, uri) {
     const blob = await (await fetch(await sikistir(uri, 1280, 0.7))).blob();
     const { error: e1 } = await supabase.storage.from("chat").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: true });
     if (e1) throw e1;
-    url = supabase.storage.from("chat").getPublicUrl(path).data.publicUrl;
+    url = path;   // gizli kova: adres değil yol saklanır; organizatör imzalı bağlantıyla açar
   }
   const { error } = await supabase.rpc("claim_payment_proof", { p_event: eventId, p_url: url });
   if (error) throw error;
@@ -1128,12 +1128,11 @@ export async function setGuestRecord(eventId, guestId, patch) {
 /* ---------- sohbet: sabitleme, fotoğraf, eski mesajlar, sessize alma; sahadayım; itirazlar ---------- */
 export async function pinMessage(conversationId, messageDbId) { const { error } = await supabase.rpc("pin_message", { p_conversation: conversationId, p_message: messageDbId }); if (error) throw error; }
 export async function sendImage(meId, conversationId, uri) {
-  const path = `${meId}/${Date.now()}.jpg`;
+  const path = `${meId}/resim-${conversationId}-${Date.now()}.jpg`;
   const blob = await (await fetch(await sikistir(uri, BOYUT.sohbet))).blob();
   const { error: e1 } = await supabase.storage.from("chat").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: true });
   if (e1) throw e1;
-  const url = supabase.storage.from("chat").getPublicUrl(path).data.publicUrl;
-  const { error } = await supabase.from("messages").insert({ conversation_id: conversationId, sender_id: meId, type: "resim", image_url: url });
+  const { error } = await supabase.from("messages").insert({ conversation_id: conversationId, sender_id: meId, type: "resim", image_url: path });
   if (error) throw error;
 }
 export async function sendVoiceMessage(meId, conversationId, uri, sec) {
@@ -1141,8 +1140,21 @@ export async function sendVoiceMessage(meId, conversationId, uri, sec) {
   const path = `${meId}/ses-${conversationId}-${Date.now()}.m4a`;
   const { error: e1 } = await supabase.storage.from("chat").upload(path, blob, { contentType: "audio/m4a", upsert: true });
   if (e1) throw e1;
-  const url = supabase.storage.from("chat").getPublicUrl(path).data.publicUrl;
-  return sendMessage(meId, conversationId, `\u{1F399}VOICE|${url}|${Math.max(1, Math.round(sec))}`);
+  return sendMessage(meId, conversationId, `\u{1F399}VOICE|${path}|${Math.max(1, Math.round(sec))}`);
+}
+// Gizli chat kovasındaki dosya için süreli imzalı bağlantı. Yol başına önbellek: aynı yol aynı adresi
+// döndürür (görsel önbelleği bozulmaz), bitişe 5 dk kala ya da yenile:true ile yeniden imzalanır.
+const IMZA_SN = 3600;
+const imzaOnbellek = new Map();   // yol → { url, bitis }
+export async function chatDosyaUrl(src, { yenile = false } = {}) {
+  const yol = chatYolu(src);
+  if (!yol) return src || null;   // kova dışı adres (demo / yerel dosya) olduğu gibi
+  const c = imzaOnbellek.get(yol);
+  if (!yenile && c && c.bitis - Date.now() > 5 * 60 * 1000) return c.url;
+  const { data, error } = await supabase.storage.from("chat").createSignedUrl(yol, IMZA_SN);
+  if (error || !data || !data.signedUrl) throw error || new Error("dosya_acilamadi");
+  imzaOnbellek.set(yol, { url: data.signedUrl, bitis: Date.now() + IMZA_SN * 1000 });
+  return data.signedUrl;
 }
 export async function olderMessages(conversationId, beforeDbId) {
   const { data, error } = await supabase.from("messages").select("id, sender_id, type, content, image_url, created_at, poll_id, reply_to_id, users!messages_sender_id_fkey(full_name), message_reactions(user_id, emoji)")
