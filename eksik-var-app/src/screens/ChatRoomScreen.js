@@ -126,7 +126,8 @@ export default function ChatRoomScreen({
     Linking.openURL(url).catch(() => {});
   };
   const sesParse = (m) => sesCoz(m.text);
-  const [sesDurum, setSesDurum] = useState({});   // mesaj id → "yukleniyor" | "hata
+  const [sesDurum, setSesDurum] = useState({});   // mesaj id → "yukleniyor" | "hata"
+  const sesIstek = useRef(0);                      // son oynatma isteği
   const kayitBaslat = async () => {
     try {
       const izin = await AudioModule.requestRecordingPermissionsAsync();
@@ -153,10 +154,12 @@ export default function ChatRoomScreen({
     if (soundRef.current) { try { soundRef.current.remove(); } catch {} soundRef.current = null; }
     if (playingId === m.id) { setPlayingId(null); return; }
     let url = src;
+    const istek = ++sesIstek.current;   // imza beklenirken başka sese dokunulursa eski istek yok sayılır
     if (onResolveFile) {
       setSesDurum((x) => ({ ...x, [m.id]: "yukleniyor" }));
       try { url = await onResolveFile(src); setSesDurum((x) => { const y = { ...x }; delete y[m.id]; return y; }); }
       catch { setSesDurum((x) => ({ ...x, [m.id]: "hata" })); return; }
+      if (istek !== sesIstek.current) return;
     }
     try {
       const player = createAudioPlayer({ uri: url });
