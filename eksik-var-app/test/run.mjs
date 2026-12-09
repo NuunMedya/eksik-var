@@ -9,6 +9,7 @@ const tmp = path.join(here, "_data.mjs");
 fs.writeFileSync(tmp, fs.readFileSync(path.join(here, "../src/data.js"), "utf8").replace('from "./theme"', 'from "../src/theme.js"').replace('from "./i18n"', 'from "../src/i18n.js"'));
 const d = await import(tmp); fs.unlinkSync(tmp);
 const lineup = await import("../src/lineup.js");
+const jr = await import("../src/journey.js");
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("✓", name); };
 
 t("normalizePhone: Türkiye cep biçimleri", () => {
@@ -217,5 +218,54 @@ t("arena bankası ve mantığı", () => {
   assert.equal(new Set(sec.map((x) => x.q)).size, 10);           // tekrarsız
   assert.equal(ar.dogruMu(ar.SORULAR[0], ar.SORULAR[0].d), true);
   assert.equal(ar.dogruMu(ar.SORULAR[0], (ar.SORULAR[0].d + 1) % 4), false);
+});
+t("journeySteps: faza göre adım durumları", () => {
+  const st = (ph, rk) => jr.journeySteps(ph, rk).map((s) => s.state[0]).join("");
+  assert.equal(st("acik"), "datt" + "t");
+  assert.equal(st("dolu"), "ddatt"); assert.equal(st("bugun"), "ddatt");
+  assert.equal(st("oynandi"), "dddat"); assert.equal(st("tamamlandi"), "ddddd");
+  assert.equal(st("iptal"), "iiiii");
+  assert.equal(jr.journeySteps("acik", true).length, 3);
+  assert.equal(st("acik", true), "att"); assert.equal(st("dolu", true), "dda"); assert.equal(st("tamamlandi", true), "ddd");
+});
+t("primaryActionFor: her eventPhase × rol için tek ana düğme", () => {
+  const org = { mine: true, needed: 3, filled: 1, status: "acik" };
+  const k = (ev, ctx) => { const a = jr.primaryActionFor(ev, ctx); return a ? a.kind : null; };
+  // organizatör
+  assert.equal(k(org, { phase: "acik" }), "share");
+  assert.equal(jr.primaryActionFor(org, { phase: "acik" }).label, "Eksikleri paylaş");
+  assert.equal(k({ ...org, filled: 3 }, { phase: "acik" }), "chat");
+  assert.equal(k({ ...org, status: "doldu", filled: 3 }, { phase: "dolu" }), "chat");
+  assert.equal(k(org, { phase: "bugun" }), "code");
+  assert.equal(k(org, { phase: "oynandi" }), "attendance");
+  assert.equal(k(org, { phase: "tamamlandi" }), "rate");
+  assert.equal(k(org, { phase: "tamamlandi", rated: true, hasRepeat: true }), "repeat");
+  assert.equal(k(org, { phase: "tamamlandi", rated: true }), "rated");
+  assert.equal(k(org, { phase: "iptal" }), null);
+  assert.equal(k({ ...org, kind: "rakip" }, { phase: "acik" }), "share");
+  // oyuncu
+  const p = { mine: false, needed: 3, filled: 1, status: "acik", price: 150 };
+  assert.equal(k(p, { phase: "acik" }), "apply");
+  assert.equal(jr.primaryActionFor(p, { phase: "acik" }).label, "Başvur · 150₺/kişi");
+  assert.equal(k({ ...p, kind: "rakip" }, { phase: "acik" }), "apply");
+  assert.equal(k({ ...p, status: "doldu" }, { phase: "dolu" }), "waitlist");
+  assert.equal(k({ ...p, myWaitlist: true, status: "doldu" }, { phase: "dolu" }), "waitlisted");
+  assert.equal(k(p, { phase: "acik", myApp: { status: "beklemede" } }), "applied");
+  assert.equal(k(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true } }), "invite");
+  assert.equal(jr.primaryActionFor(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true, fromWaitlist: true } }).offer, true);
+  const j = { ...p, joined: true };
+  assert.equal(k(j, { phase: "acik" }), "chat"); assert.equal(jr.primaryActionFor(j, { phase: "bugun" }).canLeave, true);
+  assert.equal(jr.primaryActionFor({ ...j, ended: true }, { phase: "oynandi" }).canLeave, false);
+  assert.equal(k(j, { phase: "tamamlandi" }), "rate"); assert.equal(k(j, { phase: "tamamlandi", rated: true }), "rated");
+  assert.equal(k(p, { phase: "tamamlandi" }), null); assert.equal(k({ ...p, ended: true }, { phase: "oynandi" }), null);
+  assert.equal(k(j, { phase: "iptal" }), null);
+});
+t("nextStepFor: sıradaki adım metni", () => {
+  assert.deepEqual(jr.nextStepFor({ mine: true, needed: 4, filled: 2 }, { phase: "acik" }), { title: "2 kişi eksik", next: "ilanı gruplarda paylaş" });
+  assert.equal(jr.nextStepFor({ mine: true, time: "21:00" }, { phase: "bugun" }).title, "Maç bugün 21:00");
+  assert.equal(jr.nextStepFor({ mine: true }, { phase: "oynandi" }).next, "yoklama al ve maçı tamamla");
+  assert.equal(jr.nextStepFor({ mine: true }, { phase: "iptal" }), null);
+  assert.equal(jr.nextStepFor({ joined: true }, { phase: "dolu" }).title, "Kadrodasın");
+  assert.equal(jr.nextStepFor({ needed: 2, filled: 2, status: "doldu" }, { phase: "dolu" }).title, "Kadro dolu");
 });
 console.log(`\n${n} test geçti`);

@@ -1035,7 +1035,7 @@ export default function LiveApp() {
   const lineupChat = view.name === "lineup" ? chats.find((c) => c.id === view.id) : null;
   const totalUnread = chats.reduce((s, c) => s + (c.unread || 0), 0);
   const unreadNotifs = notifs.filter((n) => !n.read).length;
-  const hideTabs = ["chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
+  const hideTabs = ["event", "chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
   const ustEkran = ["hub", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name) || !!activeEvent || !!call;
   const user = { ...me, city: me.city || "Ankara" };
 

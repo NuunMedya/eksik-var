@@ -908,7 +908,7 @@ export default function DemoApp() {
   const applyEvent = view.name === "apply" ? events.find((e) => e.id === view.id) : null;
   const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me");
   const totalUnread = chats.reduce((s, c) => s + (c.unread || 0), 0);
-  const hideTabs = ["chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
+  const hideTabs = ["event", "chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
   const ustEkran = ["hub", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name) || !!activeEvent || !!call;
 
   return (

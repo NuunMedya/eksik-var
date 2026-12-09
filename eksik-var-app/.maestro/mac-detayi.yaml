@@ -1,0 +1,15 @@
+# Maç detayı: yolculuk şeridi, "Sıradaki adım" kartı ve faza uygun tek ana düğme.
+# Çalıştırma (demo modu, emülatör + development build açıkken):
+#   maestro test -e APP_ID=<uygulama kimliği> .maestro/mac-detayi.yaml
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Salı Halı Saha"          # SEED_EVENTS içindeki demo maçı
+- assertVisible:
+    id: "event-stepper"
+- assertVisible:
+    id: "event-next-step"
+- assertVisible:
+    id: "event-primary-cta"
+- assertVisible: "Sıradaki adım.*"
+- tapOn: "Geri"
