@@ -48,6 +48,12 @@ create or replace function public.organizatoru_mu(p_event uuid, p_user uuid) ret
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.events where id = p_event and organizer_id = p_user)
 $$;
+-- Haftalık seri organizatörü: seri kimliği ilk maçın kimliğidir (events.series_id)
+create or replace function public.seri_organizatoru_mu(p_series uuid, p_user uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_user is not null and exists (
+    select 1 from public.events where (series_id = p_series or id = p_series) and organizer_id = p_user)
+$$;
 
 create or replace function public.katilimci_mi(p_event uuid, p_user uuid) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -863,7 +869,7 @@ returns uuid language plpgsql security definer set search_path = public as $$
 declare e record; v_conv bigint; v_poll uuid;
 begin
   select * into e from public.events where id = p_event;
-  if e is null or e.organizer_id <> auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
   select id into v_conv from public.conversations
    where type = 'grup' and (event_id = p_event or (series_id is not null and series_id = e.series_id)) limit 1;
   if v_conv is null then perform public.hata('grup_yok'); end if;
@@ -898,7 +904,7 @@ returns void language plpgsql security definer set search_path = public as $$
 declare e record;
 begin
   select * into e from public.events where id = p_event;
-  if e is null or e.organizer_id <> auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
   if p_home not between 0 and 99 or p_away not between 0 and 99 then perform public.hata('gecersiz'); end if;
   update public.events set score_home = p_home, score_away = p_away,
     score_label = coalesce(p_label, case when kind = 'rakip' then coalesce(team_name,'Biz') || ' – Rakip' else 'Yelekliler – Yeleksizler' end)
@@ -910,7 +916,7 @@ returns table (attended int, noshow int) language plpgsql security definer set s
 declare e record; v_next uuid; v_next_date timestamptz;
 begin
   select * into e from public.events where id = p_event;
-  if e is null or e.organizer_id <> auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
   if e.event_date > now() then perform public.hata('mac_oynanmadi'); end if;
   update public.participants set attendance = 'katildi'
    where event_id = p_event and attendance = 'bekleniyor';                      -- işaretlenmeyen katıldı sayılır
@@ -943,7 +949,7 @@ returns boolean language plpgsql security definer set search_path = public as $$
 declare e record; v_late boolean;
 begin
   select * into e from public.events where id = p_event;
-  if e is null or e.organizer_id <> auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
   if e.status in ('tamamlandi','iptal') then perform public.hata('kapali_ilan'); end if;
   v_late := e.event_date - now() < interval '24 hours' and e.filled_count > 0;
   update public.events set status = 'iptal', cancelled_reason = left(p_reason, 200) where id = p_event;
@@ -1042,7 +1048,7 @@ returns void language plpgsql security definer set search_path = public as $$
 declare e record; d record; v_conv bigint;
 begin
   select * into e from public.events where id = p_event;
-  if e is null or e.organizer_id <> auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
   select * into d from public.payment_details where user_id = auth.uid();
   if d is null then perform public.hata('iban_yok'); end if;
   select id into v_conv from public.conversations
@@ -1058,7 +1064,7 @@ returns int language plpgsql security definer set search_path = public as $$
 declare e record; n int;
 begin
   select * into e from public.events where id = p_event;
-  if e is null or e.organizer_id <> auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
   if e.event_date > now() - interval '24 hours' then return 0; end if;        -- maçtan 24 saat sonra
   insert into public.notifications (user_id, type, title, body, data)
   select p.user_id, 'odeme', 'Ödeme hatırlatması', e.title || ' · ' || e.price_per_person::int || '₺ bekleniyor',
@@ -1141,7 +1147,7 @@ returns void language plpgsql security definer set search_path = public as $$
 declare e record;
 begin
   select * into e from public.events where id = p_event;
-  if e is null or e.organizer_id <> auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
   insert into public.notifications (user_id, type, title, body, data)
   select p.user_id, 'hatirlatma', 'Etkinlik güncellendi', e.title || ' · detayları kontrol et', jsonb_build_object('eventId', p_event)
     from public.participants p where p.event_id = p_event;
@@ -1357,14 +1363,28 @@ create policy p_mvp_insert on public.mvp_votes for insert to authenticated with 
 
 -- misafirler: sahibi + o maçın kadrosu
 drop policy if exists p_guests_read on public.guests;
+-- okuma kontrolü SECURITY DEFINER yardımcıda: guests ↔ guest_records kuralları birbirini
+-- çağırınca "infinite recursion detected in policy" hatası veriyordu (kadro misafirleri görünmüyordu)
+create or replace function public.misafiri_gorebilir_mi(p_guest uuid, p_user uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_user is not null and exists (
+    select 1 from public.guest_records gr where gr.guest_id = p_guest
+      and (public.katilimci_mi(gr.event_id, p_user) or public.organizatoru_mu(gr.event_id, p_user)))
+$$;
 create policy p_guests_read on public.guests for select to authenticated
-  using (owner_id = auth.uid() or exists (
-    select 1 from public.guest_records gr where gr.guest_id = id
-      and (public.katilimci_mi(gr.event_id, auth.uid()) or public.organizatoru_mu(gr.event_id, auth.uid()))));
+  using (owner_id = auth.uid() or public.misafiri_gorebilir_mi(id, auth.uid()));
 drop policy if exists p_guests_write on public.guests;
-create policy p_guests_write on public.guests for insert to authenticated with check (owner_id = auth.uid());
+-- misafiri yalnız o maçın / serinin organizatörü ekler (başkasının kadrosuna isim yazılamaz)
+create policy p_guests_write on public.guests for insert to authenticated with check (
+  owner_id = auth.uid()
+  and (event_id is null or public.organizatoru_mu(event_id, auth.uid()))
+  and (series_id is null or public.seri_organizatoru_mu(series_id, auth.uid())));
 drop policy if exists p_guests_delete on public.guests;
-create policy p_guests_delete on public.guests for delete to authenticated using (owner_id = auth.uid());
+-- sahibi ya da maçın/serinin organizatörü siler (yabancı eklenmiş misafiri temizleyebilsin)
+create policy p_guests_delete on public.guests for delete to authenticated using (
+  owner_id = auth.uid()
+  or (event_id is not null and public.organizatoru_mu(event_id, auth.uid()))
+  or (series_id is not null and public.seri_organizatoru_mu(series_id, auth.uid())));
 drop policy if exists p_gr_read on public.guest_records;
 create policy p_gr_read on public.guest_records for select to authenticated
   using (public.katilimci_mi(event_id, auth.uid()) or public.organizatoru_mu(event_id, auth.uid())
@@ -1908,6 +1928,49 @@ begin
     end;
   end if;
 exception when duplicate_object then null;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- Fonksiyon yetkileri: girişsiz (anon) istemci yalnız herkese açık vitrin
+-- fonksiyonlarını çağırabilir. Supabase varsayılanı yeni fonksiyonlara anon
+-- EXECUTE verir; SECURITY DEFINER bir RPC'de yetki kontrolü unutulursa bu,
+-- anahtarı uygulama paketinden çıkaran herkese açık kapı demektir.
+-- authenticated/service_role'ün bugünkü yetkisi aynen korunur.
+-- Yeniden çalıştırılabilir.
+-- ---------------------------------------------------------------------------
+do $$
+declare r record; v_service boolean := exists (select 1 from pg_roles where rolname = 'service_role');
+begin
+  for r in
+    select p.oid, p.oid::regprocedure as f,
+           has_function_privilege('authenticated', p.oid, 'execute') as auth_ok,
+           v_service and has_function_privilege('service_role', p.oid, 'execute') as svc_ok
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.prokind in ('f','p')
+       and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass
+                        and d.objid = p.oid and d.deptype = 'e')        -- eklenti fonksiyonlarına dokunma
+  loop
+    if r.auth_ok then execute format('grant execute on function %s to authenticated', r.f); end if;
+    if r.svc_ok  then execute format('grant execute on function %s to service_role', r.f); end if;
+    execute format('revoke execute on function %s from public, anon', r.f);
+  end loop;
+
+  -- yalnız vitrin (web sitesi, paylaşım bağlantısı) anon'a açık
+  for r in
+    select p.oid::regprocedure as f
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('public_event', 'public_feed', 'public_stats', 'public_slots', 'public_davetci')
+  loop
+    execute format('grant execute on function %s to anon', r.f);
+  end loop;
+
+  -- bundan sonra oluşturulan fonksiyonlar da anon'a kendiliğinden açılmasın
+  execute 'alter default privileges in schema public revoke execute on functions from public, anon';
+  execute 'alter default privileges in schema public grant execute on functions to authenticated';
+  if v_service then
+    execute 'alter default privileges in schema public grant execute on functions to service_role';
+  end if;
 end $$;
 
 -- Bitti. Sıradaki adım: seed_iller.sql
