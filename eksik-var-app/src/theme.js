@@ -14,7 +14,10 @@ export const LIGHT = {
   ink: "#1C2733", faint: "#66717E", line: "#DEE3EA",
   waBg: "#EAEEF3", waMine: "#E1F2E9", waNotice: "#EAEEF3",
   mist: "#A9B8C9", gray: "#9AA6B4", danger: "#D04A4A",
-  placeholder: "#9AA6B4", isDark: false,
+  placeholder: "#9AA6B4",
+  role: "#5B3FD6", roleSoft: "#EEE9FD",            // hakem/kameraman (görev) hapları
+  saatZemin: "#1B2838", saatEtiket: "#7FD4A5",     // akış kartındaki saat bloğu
+  isDark: false,
 };
 export const DARK = {
   turf: "#111A26", turfLight: "#1C2838", turfText: "#7FD4A5",
@@ -26,7 +29,10 @@ export const DARK = {
   ink: "#E6EAF0", faint: "#9AA8B8", line: "#263245",
   waBg: "#0F1620", waMine: "#173125", waNotice: "#1C2838",
   mist: "#A9B8C9", gray: "#6B7A8C", danger: "#FF7B7B",
-  placeholder: "#6B7A8C", isDark: true,
+  placeholder: "#6B7A8C",
+  role: "#B9A6FF", roleSoft: "#2A2350",
+  saatZemin: "#1C2838", saatEtiket: "#7FD4A5",
+  isDark: true,
 };
 
 export const C = { ...LIGHT };

@@ -218,4 +218,47 @@ t("arena bankası ve mantığı", () => {
   assert.equal(ar.dogruMu(ar.SORULAR[0], ar.SORULAR[0].d), true);
   assert.equal(ar.dogruMu(ar.SORULAR[0], (ar.SORULAR[0].d + 1) % 4), false);
 });
+// Akış zaman süzgeci ve saat bloğu (Perşembe 10 Ara 2026, 19:15 yerel)
+const z = await import("../src/zaman.js");
+{
+  const now = new Date(2026, 11, 10, 19, 15);
+  const ev = (dateISO, time) => ({ dateISO, time });
+  const aksam = ev("2026-12-10", "20:00"), gece = ev("2026-12-11", "00:30"), yarin = ev("2026-12-11", "21:00"),
+        cmt = ev("2026-12-12", "18:00"), paz = ev("2026-12-14", "02:00"), sonra = ev("2026-12-16", "21:00");
+  t("oyun günü: 00:00–03:59 maçı önceki geceye sayılır", () => {
+    assert.equal(z.oyunGunu(gece), "2026-12-10"); assert.equal(z.oyunGunu(yarin), "2026-12-11");
+    assert.equal(z.oyunGunu(paz), "2026-12-13");
+  });
+  t("segmentler: bugün / yarın / hafta sonu sayıları", () => {
+    assert.deepEqual(z.segmentleri(aksam, now), ["bugun"]);
+    assert.deepEqual(z.segmentleri(gece, now), ["bugun"]);
+    assert.deepEqual(z.segmentleri(cmt, now), ["hsonu"]);
+    assert.deepEqual(z.segmentleri(paz, now), ["hsonu"]);        // Pazartesi 02:00 → Pazar gecesi
+    const say = z.segmentSayilari([aksam, gece, yarin, cmt, paz, sonra], now);
+    assert.deepEqual(say, { bugun: 2, yarin: 1, hsonu: 2, tumu: 6 });
+    assert.equal(z.varsayilanSegment(say), "bugun");
+    assert.equal(z.varsayilanSegment({ bugun: 0, yarin: 1, hsonu: 0, tumu: 1 }), "tumu");
+    assert.equal(z.sonrakiDoluSegment("bugun", { bugun: 0, yarin: 2, hsonu: 0, tumu: 2 }), "yarin");
+    assert.equal(z.sonrakiDoluSegment("yarin", { bugun: 0, yarin: 0, hsonu: 0, tumu: 3 }), "tumu");
+  });
+  t("hafta sonu: Cumartesi günü bugün+yarın, Pazar günü yalnız bugün", () => {
+    const cmtNow = new Date(2026, 11, 12, 10, 0), pazNow = new Date(2026, 11, 13, 10, 0);
+    assert.deepEqual(z.segmentleri(cmt, cmtNow), ["bugun", "hsonu"]);
+    assert.ok(z.segmentleri(ev("2026-12-13", "20:00"), cmtNow).includes("hsonu"));
+    assert.ok(!z.segmentleri(ev("2026-12-19", "20:00"), pazNow).includes("hsonu"));
+  });
+  t("bölümler: Bu akşam, Gece yarısı sonrası, Yarın — başlangıca göre sıralı", () => {
+    const g = z.gruplaBasliklarla([yarin, gece, aksam, { title: "tarihsiz" }], now);
+    assert.deepEqual(g.map((x) => x.kind === "baslik" ? "#" + x.baslik : x.time || x.title),
+      ["#Bu akşam", "20:00", "#Gece yarısı sonrası", "00:30", "#Yarın", "21:00", "tarihsiz"]);
+  });
+  t("saat bloğu: yaklaşan yeşil, gece takvim günüyle, uzak gün tarihle", () => {
+    assert.deepEqual(z.saatBlogu(aksam, now), { ust: "45 dk sonra", saat: "20:00", alt: "Bugün", yaklasan: true });
+    assert.deepEqual(z.saatBlogu(ev("2026-12-10", "21:00"), now), { ust: "1 sa 45 dk sonra", saat: "21:00", alt: "Bugün", yaklasan: true });
+    assert.deepEqual(z.saatBlogu(ev("2026-12-10", "22:00"), now), { ust: "Bugün", saat: "22:00", alt: "Perş.", yaklasan: false });
+    assert.deepEqual(z.saatBlogu(gece, now), { ust: "Cuma", saat: "00:30", alt: "gece", yaklasan: false });
+    assert.deepEqual(z.saatBlogu(sonra, now), { ust: "Çar", saat: "21:00", alt: "16 Ara", yaklasan: false });
+    assert.equal(z.saatBlogu({ date: "Çar · 21:00" }, now).saat, "21:00");   // demo verisi (dateISO yok)
+  });
+}
 console.log(`\n${n} test geçti`);

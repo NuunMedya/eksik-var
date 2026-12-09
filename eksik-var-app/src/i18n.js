@@ -489,6 +489,8 @@ const EN_TEXT = {
 "Konuşma sesi mağaza sürümüyle geliyor 📦 — şimdilik prova": "Voice audio arrives with the store build 📦 — dress rehearsal for now",
 "Biri": "Someone",
 "Sesli mesaj": "Voice message",
+"Bu akşam": "This evening", "Gece yarısı sonrası": "After midnight", "Yarın gece": "Tomorrow night",
+"H. sonu": "Weekend", "Hafta sonu": "Weekend", "İlan ver": "Post a game", "gece": "night",
 "Kaydediliyor": "Recording",
 "Mevki seç": "Pick a position",
 "Mevki": "Position",
