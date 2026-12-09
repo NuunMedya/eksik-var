@@ -14,6 +14,7 @@ export const LIGHT = {
   ink: "#1C2733", faint: "#66717E", line: "#DEE3EA",
   waBg: "#EAEEF3", waMine: "#E1F2E9", waNotice: "#EAEEF3",
   mist: "#A9B8C9", gray: "#9AA6B4", danger: "#D04A4A",
+  role: "#7C5CF2", roleSoft: "#EEE9FD",   // hakem / kameraman (maç günü ekibi)
   placeholder: "#9AA6B4", isDark: false,
 };
 export const DARK = {
@@ -26,6 +27,7 @@ export const DARK = {
   ink: "#E6EAF0", faint: "#9AA8B8", line: "#263245",
   waBg: "#0F1620", waMine: "#173125", waNotice: "#1C2838",
   mist: "#A9B8C9", gray: "#6B7A8C", danger: "#FF7B7B",
+  role: "#A18BFF", roleSoft: "#2A2350",
   placeholder: "#6B7A8C", isDark: true,
 };
 
