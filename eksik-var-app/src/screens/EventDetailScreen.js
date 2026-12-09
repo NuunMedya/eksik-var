@@ -21,6 +21,8 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   me = null, onGorevAl = () => {}, onGorevBirak = () => {}, onOpenUser = () => {},
 }) {
   const kadroRef = useRef(null);
+  const scrollRef = useRef(null);
+  const codeY = useRef(null);
   const [codeInput, setCodeInput] = React.useState("");
   const [openStats, setOpenStats] = React.useState(false);
   const stats = ev.stats || [];
@@ -101,7 +103,10 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
     if (!action) return;
     switch (action.kind) {
       case "share": return rakip ? onShare(ev) : paylasSec();
-      case "code": return onOpenCode(ev.id);
+      case "code": // kod varsa yeniden üretme (eskisi geçersiz olur); kartı görünür yap
+        if (!checkinCode) onOpenCode(ev.id);
+        if (codeY.current != null && scrollRef.current) scrollRef.current.scrollTo({ y: Math.max(0, codeY.current - 16), animated: true });
+        return undefined;
       case "attendance": return onAttendance(ev.id);
       case "rate": return onRate(ev.id);
       case "repeat": return onRepeat && onRepeat(ev);
@@ -167,7 +172,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
         )}
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: (action && !kbOpen ? barH : 0) + 32 }}>
+      <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: (action && !kbOpen ? barH : 0) + 32 }}>
         <View style={{ flexDirection: "row", backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.line, paddingVertical: 12, alignItems: "stretch" }}>
           {(rakip ? [
             ["calendar-outline", ev.date],
@@ -429,7 +434,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
           )
         )}
         {ev.mine && (phase === "bugun" || phase === "oynandi") && ev.status !== "tamamlandi" && (
-          <TouchableOpacity onPress={() => onOpenCode(ev.id)} style={[st.card, { alignItems: "center", marginTop: 10, borderWidth: 1.5, borderColor: C.pitchSoft }]}>
+          <TouchableOpacity onLayout={(e) => { codeY.current = e.nativeEvent.layout.y; }} onPress={() => onOpenCode(ev.id)} style={[st.card, { alignItems: "center", marginTop: 10, borderWidth: 1.5, borderColor: C.pitchSoft }]}>
             <Text style={st.cardTitle}>{t("YOKLAMA KODU")}</Text>
             {checkinCode ? (
               <>
