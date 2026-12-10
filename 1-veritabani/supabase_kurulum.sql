@@ -6,6 +6,13 @@
 -- ============================================================
 BEGIN;
 
+-- Bildirim/sohbet metinlerindeki saatler Türkiye saatiyle yazılır (event_date timestamptz, veritabanı UTC).
+-- Veritabanının timezone ayarı bilerek değiştirilmez: current_date / ::date davranışı gizlice kayardı.
+CREATE OR REPLACE FUNCTION public.tr_saat(ts timestamptz, fmt text) returns text
+language sql stable set search_path = pg_catalog as $$
+  select to_char(ts at time zone 'Europe/Istanbul', fmt)
+$$;
+
 -- ============================================================
 --  EKSİK VAR — Veritabanı Şeması (PostgreSQL 13+ / Supabase)
 -- ============================================================
@@ -949,7 +956,7 @@ BEGIN
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (v_chat_id, NULL, 'sistem',
                 format('Haftaya aynı saat: %s · %s eksik, başvurular açık',
-                       to_char(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
+                       public.tr_saat(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
     END IF;
     UPDATE users SET events_organized = events_organized + 1 WHERE id = NEW.organizer_id;
     RETURN NEW;
@@ -1021,7 +1028,7 @@ BEGIN
     -- Haftalık seri: gelecek hafta (süre dolmadıysa)
     v_next_date := e.event_date + INTERVAL '7 days';
     IF e.recurrence = 'haftalik'
-       AND (e.recurrence_until IS NULL OR v_next_date::date <= e.recurrence_until) THEN
+       AND (e.recurrence_until IS NULL OR (v_next_date at time zone 'Europe/Istanbul')::date <= e.recurrence_until) THEN
         INSERT INTO events (organizer_id, category_id, city_id, title, description, venue_name, address,
                             latitude, longitude, event_date, total_capacity, needed_count, price_per_person,
                             skill_level, status, recurrence, recurrence_until, series_id)
@@ -2332,7 +2339,7 @@ BEGIN
     grp := group_conversation_for(p_event);
     IF grp IS NOT NULL THEN
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (grp, NULL, 'sistem', format('Maç iptal edildi (%s)%s', to_char(e.event_date, 'DD.MM HH24:MI'),
+        VALUES (grp, NULL, 'sistem', format('Maç iptal edildi (%s)%s', public.tr_saat(e.event_date, 'DD.MM HH24:MI'),
                 CASE WHEN p_reason IS NULL OR p_reason = '' THEN '' ELSE ': ' || p_reason END));
     END IF;
     INSERT INTO notifications (user_id, type, title, body, data)
@@ -2380,7 +2387,7 @@ BEGIN
     IF grp IS NOT NULL THEN
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (grp, NULL, 'sistem', format('Etkinlik güncellendi: %s · %s · %s eksik',
-                to_char(e.event_date, 'DD.MM HH24:MI'), COALESCE(e.venue_name, ''), GREATEST(0, e.needed_count - e.filled_count)));
+                public.tr_saat(e.event_date, 'DD.MM HH24:MI'), COALESCE(e.venue_name, ''), GREATEST(0, e.needed_count - e.filled_count)));
     END IF;
 END $$;
 
@@ -2448,7 +2455,7 @@ BEGIN
     IF NEW.status = 'onaylandi' AND OLD.status <> 'onaylandi' THEN
         grp := group_conversation_for(NEW.event_id);
         PERFORM notify_user(NEW.applicant_id, 'kadro', 'Kadrodasın! 🎉',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
             jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
         PERFORM notify_user(e.organizer_id, CASE WHEN e.filled_count >= e.needed_count THEN 'doldu' ELSE 'kadro' END,
             CASE WHEN e.filled_count >= e.needed_count THEN 'Kadro tamamlandı 🏆' ELSE 'Kadroya katılım' END,
@@ -2497,10 +2504,10 @@ BEGIN
         INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (v_chat_id, NEW.organizer_id, 'yonetici');
     ELSE
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (v_chat_id, NULL, 'sistem', format('Haftaya aynı saat: %s · %s eksik, başvurular açık', to_char(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
+        VALUES (v_chat_id, NULL, 'sistem', format('Haftaya aynı saat: %s · %s eksik, başvurular açık', public.tr_saat(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
         FOR m IN SELECT user_id FROM conversation_members WHERE conversation_id = v_chat_id AND user_id <> NEW.organizer_id LOOP
             PERFORM notify_user(m.user_id, 'tekrar', 'Haftaya aynı saat',
-                NEW.title || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik, başvurular açık',
+                NEW.title || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik, başvurular açık',
                 jsonb_build_object('event_id', NEW.id, 'conversation_id', v_chat_id));
         END LOOP;
     END IF;
@@ -2516,10 +2523,10 @@ BEGIN
     FOR e IN SELECT * FROM events WHERE status IN ('acik', 'doldu') AND reminded_at IS NULL
               AND event_date BETWEEN now() + INTERVAL '90 minutes' AND now() + INTERVAL '3 hours' LOOP
         PERFORM notify_user(e.organizer_id, 'hatirlatma', 'Maç 2 saat sonra',
-            e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || to_char(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
+            e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || public.tr_saat(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
         FOR p IN SELECT user_id FROM participants WHERE event_id = e.id LOOP
             PERFORM notify_user(p.user_id, 'hatirlatma', 'Maç 2 saat sonra',
-                e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || to_char(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
+                e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || public.tr_saat(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
         END LOOP;
         UPDATE events SET reminded_at = now() WHERE id = e.id;
         n := n + 1;
@@ -2669,7 +2676,7 @@ BEGIN
     IF NEW.invited_by IS NOT NULL THEN
         SELECT full_name INTO oname FROM users WHERE id = NEW.invited_by;
         PERFORM notify_user(NEW.applicant_id, 'davet', split_part(oname, ' ', 1) || ' seni kadroya davet etti',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (NEW.conversation_id, NULL, 'sistem', oname || ' seni "' || e.title || '" kadrosuna davet etti. Kabul edersen yerin kesinleşir.');
@@ -2699,7 +2706,7 @@ BEGIN
     IF NEW.status = 'onaylandi' AND OLD.status <> 'onaylandi' THEN
         grp := group_conversation_for(NEW.event_id);
         PERFORM notify_user(NEW.applicant_id, 'kadro', 'Kadrodasın! 🎉',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
             jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
         PERFORM notify_user(e.organizer_id, CASE WHEN e.filled_count >= e.needed_count THEN 'doldu' ELSE 'kadro' END,
             CASE WHEN e.filled_count >= e.needed_count THEN 'Kadro tamamlandı 🏆' ELSE 'Kadroya katılım' END,
@@ -2866,16 +2873,16 @@ BEGIN
     SELECT * INTO e FROM events WHERE id = NEW.event_id;
     IF NEW.from_waitlist THEN
         PERFORM notify_user(NEW.applicant_id, 'yedek', 'Yer açıldı! 🎉',
-            e.title || ' · ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
+            e.title || ' · ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
+        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
         RETURN NEW;
     END IF;
     IF NEW.invited_by IS NOT NULL THEN
         SELECT full_name INTO oname FROM users WHERE id = NEW.invited_by;
         PERFORM notify_user(NEW.applicant_id, 'davet', split_part(oname, ' ', 1) || ' seni kadroya davet etti',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (NEW.conversation_id, NULL, 'sistem', oname || ' seni "' || e.title || '" kadrosuna davet etti. Kabul edersen yerin kesinleşir.');
@@ -3018,16 +3025,16 @@ BEGIN
     SELECT * INTO e FROM events WHERE id = NEW.event_id;
     IF NEW.from_waitlist THEN
         PERFORM notify_user(NEW.applicant_id, 'yedek', 'Yer açıldı! 🎉',
-            e.title || ' · ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
+            e.title || ' · ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
+        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
         RETURN NEW;
     END IF;
     IF NEW.invited_by IS NOT NULL THEN
         SELECT full_name INTO oname FROM users WHERE id = NEW.invited_by;
         PERFORM notify_user(NEW.applicant_id, 'davet', split_part(oname, ' ', 1) || ' seni kadroya davet etti',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (NEW.conversation_id, NULL, 'sistem', oname || ' seni "' || e.title || '" kadrosuna davet etti. Kabul edersen yerin kesinleşir.');
@@ -3062,18 +3069,18 @@ BEGIN
     IF NEW.status = 'onaylandi' AND OLD.status <> 'onaylandi' THEN
         grp := group_conversation_for(NEW.event_id);
         IF e.kind = 'rakip' THEN
-            PERFORM notify_user(NEW.applicant_id, 'kadro', 'Maç ayarlandı! 🆚', e.team_name || ' ile ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, 'saha konuşulacak'),
+            PERFORM notify_user(NEW.applicant_id, 'kadro', 'Maç ayarlandı! 🆚', e.team_name || ' ile ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, 'saha konuşulacak'),
                 jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
-            PERFORM notify_user(e.organizer_id, 'doldu', 'Rakip bulundu! 🆚', team_label(NEW.applicant_id) || ' takımıyla maç kesinleşti · ' || to_char(e.event_date, 'DD.MM HH24:MI'),
+            PERFORM notify_user(e.organizer_id, 'doldu', 'Rakip bulundu! 🆚', team_label(NEW.applicant_id) || ' takımıyla maç kesinleşti · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI'),
                 jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
             IF grp IS NOT NULL THEN
                 INSERT INTO messages (conversation_id, sender_id, type, content)
-                VALUES (grp, NULL, 'sistem', 'Maç kesinleşti: ' || e.team_name || ' 🆚 ' || team_label(NEW.applicant_id) || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || '. Saha ve ücret detaylarını burada netleştirin.');
+                VALUES (grp, NULL, 'sistem', 'Maç kesinleşti: ' || e.team_name || ' 🆚 ' || team_label(NEW.applicant_id) || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || '. Saha ve ücret detaylarını burada netleştirin.');
             END IF;
             RETURN NEW;
         END IF;
         PERFORM notify_user(NEW.applicant_id, 'kadro', 'Kadrodasın! 🎉',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
             jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
         PERFORM notify_user(e.organizer_id, CASE WHEN e.filled_count >= e.needed_count THEN 'doldu' ELSE 'kadro' END,
             CASE WHEN e.filled_count >= e.needed_count THEN 'Kadro tamamlandı 🏆' ELSE 'Kadroya katılım' END,
@@ -3198,7 +3205,7 @@ BEGIN
     IF grp IS NULL THEN RAISE EXCEPTION 'GRUP_YOK'; END IF;
     SELECT id INTO pid FROM polls WHERE event_id = p_event AND kind = 'varmisin';
     IF pid IS NOT NULL THEN RETURN pid; END IF;                       -- zaten soruldu
-    q := 'Bu hafta var mısın? · ' || to_char(e.event_date, 'DD.MM HH24:MI');
+    q := 'Bu hafta var mısın? · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI');
     INSERT INTO polls (conversation_id, created_by, question, options, multiple, event_id, kind)
     VALUES (grp, e.organizer_id, q,
             '[{"id":"varim","text":"Varım ✅"},{"id":"yokum","text":"Yokum ❌"},{"id":"belirsiz","text":"Belli değil 🤔"}]'::jsonb,
@@ -3206,7 +3213,7 @@ BEGIN
     INSERT INTO messages (conversation_id, sender_id, content, poll_id) VALUES (grp, e.organizer_id, '📊 ' || q, pid);
     FOR m IN SELECT user_id FROM conversation_members WHERE conversation_id = grp AND user_id <> e.organizer_id LOOP
         PERFORM notify_user(m.user_id, 'varmisin', 'Bu hafta var mısın?',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' — bir dokunuşla cevapla',
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' — bir dokunuşla cevapla',
             jsonb_build_object('event_id', p_event, 'conversation_id', grp, 'poll_id', pid));
     END LOOP;
     UPDATE events SET availability_asked_at = now() WHERE id = p_event;
@@ -3699,7 +3706,7 @@ BEGIN
 
     IF NEW.kind = 'rakip' THEN
         v_title := 'Rakip arayan takım var 🆚';
-        v_body := COALESCE(NEW.team_name, 'Bir takım') || ' · ' || COALESCE(NEW.format, '') || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.venue_name, ''), '');
+        v_body := COALESCE(NEW.team_name, 'Bir takım') || ' · ' || COALESCE(NEW.format, '') || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.venue_name, ''), '');
         FOR u IN SELECT id FROM users
                   WHERE city_id = NEW.city_id AND id <> NEW.organizer_id AND status = 'aktif' AND notif_yakin
                     AND team_name IS NOT NULL AND team_name <> ''
@@ -3716,9 +3723,9 @@ BEGIN
     free_slots := NEW.needed_count - specified;
     IF pos_keys IS NOT NULL AND array_length(pos_keys, 1) > 0 AND free_slots <= 0 THEN
         SELECT string_agg(k, ' / ') INTO pos_label FROM unnest(pos_keys) k;
-        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || pos_label || ' arıyorlar';
+        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || pos_label || ' arıyorlar';
     ELSE
-        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik';
+        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik';
     END IF;
     v_title := 'Yakınında maç açıldı ⚽';
 

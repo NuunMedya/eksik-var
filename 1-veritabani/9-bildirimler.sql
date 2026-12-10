@@ -58,7 +58,7 @@ BEGIN
     IF NEW.status = 'onaylandi' AND OLD.status <> 'onaylandi' THEN
         grp := group_conversation_for(NEW.event_id);
         PERFORM notify_user(NEW.applicant_id, 'kadro', 'Kadrodasın! 🎉',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
             jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
         PERFORM notify_user(e.organizer_id, CASE WHEN e.filled_count >= e.needed_count THEN 'doldu' ELSE 'kadro' END,
             CASE WHEN e.filled_count >= e.needed_count THEN 'Kadro tamamlandı 🏆' ELSE 'Kadroya katılım' END,
@@ -107,10 +107,10 @@ BEGIN
         INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (v_chat_id, NEW.organizer_id, 'yonetici');
     ELSE
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (v_chat_id, NULL, 'sistem', format('Haftaya aynı saat: %s · %s eksik, başvurular açık', to_char(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
+        VALUES (v_chat_id, NULL, 'sistem', format('Haftaya aynı saat: %s · %s eksik, başvurular açık', public.tr_saat(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
         FOR m IN SELECT user_id FROM conversation_members WHERE conversation_id = v_chat_id AND user_id <> NEW.organizer_id LOOP
             PERFORM notify_user(m.user_id, 'tekrar', 'Haftaya aynı saat',
-                NEW.title || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik, başvurular açık',
+                NEW.title || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik, başvurular açık',
                 jsonb_build_object('event_id', NEW.id, 'conversation_id', v_chat_id));
         END LOOP;
     END IF;
@@ -126,10 +126,10 @@ BEGIN
     FOR e IN SELECT * FROM events WHERE status IN ('acik', 'doldu') AND reminded_at IS NULL
               AND event_date BETWEEN now() + INTERVAL '90 minutes' AND now() + INTERVAL '3 hours' LOOP
         PERFORM notify_user(e.organizer_id, 'hatirlatma', 'Maç 2 saat sonra',
-            e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || to_char(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
+            e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || public.tr_saat(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
         FOR p IN SELECT user_id FROM participants WHERE event_id = e.id LOOP
             PERFORM notify_user(p.user_id, 'hatirlatma', 'Maç 2 saat sonra',
-                e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || to_char(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
+                e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || public.tr_saat(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
         END LOOP;
         UPDATE events SET reminded_at = now() WHERE id = e.id;
         n := n + 1;

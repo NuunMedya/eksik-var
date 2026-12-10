@@ -18,7 +18,7 @@ BEGIN
     grp := group_conversation_for(p_event);
     IF grp IS NOT NULL THEN
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (grp, NULL, 'sistem', format('Maç iptal edildi (%s)%s', to_char(e.event_date, 'DD.MM HH24:MI'),
+        VALUES (grp, NULL, 'sistem', format('Maç iptal edildi (%s)%s', public.tr_saat(e.event_date, 'DD.MM HH24:MI'),
                 CASE WHEN p_reason IS NULL OR p_reason = '' THEN '' ELSE ': ' || p_reason END));
     END IF;
     INSERT INTO notifications (user_id, type, title, body, data)
@@ -66,7 +66,7 @@ BEGIN
     IF grp IS NOT NULL THEN
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (grp, NULL, 'sistem', format('Etkinlik güncellendi: %s · %s · %s eksik',
-                to_char(e.event_date, 'DD.MM HH24:MI'), COALESCE(e.venue_name, ''), GREATEST(0, e.needed_count - e.filled_count)));
+                public.tr_saat(e.event_date, 'DD.MM HH24:MI'), COALESCE(e.venue_name, ''), GREATEST(0, e.needed_count - e.filled_count)));
     END IF;
 END $$;
 

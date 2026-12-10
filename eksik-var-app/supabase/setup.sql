@@ -18,6 +18,13 @@
 create extension if not exists pgcrypto;
 set check_function_bodies = off;   -- yardımcılar tablolardan önce tanımlanıyor; gövdeler çalıştırma anında doğrulanır
 
+-- Bildirim/sohbet metinlerindeki saatler Türkiye saatiyle yazılır (event_date timestamptz, veritabanı UTC).
+-- Veritabanının timezone ayarı bilerek değiştirilmez: current_date / ::date davranışı gizlice kayardı.
+create or replace function public.tr_saat(ts timestamptz, fmt text) returns text
+language sql stable set search_path = pg_catalog as $$
+  select to_char(ts at time zone 'Europe/Istanbul', fmt)
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 0) Yardımcılar
 -- ---------------------------------------------------------------------------
@@ -567,7 +574,7 @@ begin
     insert into public.participants (event_id, user_id, position)
     values (new.event_id, new.applicant_id, new.position) on conflict do nothing;
     insert into public.notifications (user_id, type, title, body, data)
-    values (new.applicant_id, 'onay', 'Kadrodasın 🎉', e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI'),
+    values (new.applicant_id, 'onay', 'Kadrodasın 🎉', e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI'),
             jsonb_build_object('eventId', e.id));
   elsif new.status = 'reddedildi' and old.status <> 'reddedildi' then
     insert into public.notifications (user_id, type, title, body, data)
@@ -868,11 +875,11 @@ begin
    where type = 'grup' and (event_id = p_event or (series_id is not null and series_id = e.series_id)) limit 1;
   if v_conv is null then perform public.hata('grup_yok'); end if;
   insert into public.polls (conversation_id, event_id, kind, question, options, multiple, created_by)
-  values (v_conv, p_event, 'varmisin', 'Bu hafta var mısın? · ' || to_char(e.event_date, 'DD.MM HH24:MI'),
+  values (v_conv, p_event, 'varmisin', 'Bu hafta var mısın? · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI'),
           '[{"id":"varim","text":"Varım ✅"},{"id":"yokum","text":"Yokum ❌"},{"id":"belirsiz","text":"Belli değil 🤔"}]'::jsonb,
           false, auth.uid()) returning id into v_poll;
   insert into public.messages (conversation_id, sender_id, type, content, poll_id)
-  values (v_conv, auth.uid(), 'metin', '📊 Bu hafta var mısın? · ' || to_char(e.event_date, 'DD.MM HH24:MI'), v_poll);
+  values (v_conv, auth.uid(), 'metin', '📊 Bu hafta var mısın? · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI'), v_poll);
   update public.events set availability_asked_at = now(), availability_poll_id = v_poll where id = p_event;
   return v_poll;
 end $$;
@@ -922,7 +929,7 @@ begin
   -- haftalık seri: gelecek hafta otomatik açılır
   if e.recurrence = 'haftalik' then
     v_next_date := e.event_date + interval '7 days';
-    if e.recurrence_until is null or v_next_date::date <= e.recurrence_until then
+    if e.recurrence_until is null or (v_next_date at time zone 'Europe/Istanbul')::date <= e.recurrence_until then
       insert into public.events (organizer_id, category_id, city_id, district_id, title, description, venue_name,
         event_date, total_capacity, needed_count, price_per_person, skill_level, recurrence, recurrence_until,
         series_id, needed_positions, kind, team_name, format, offline_regulars)

@@ -41,6 +41,7 @@ yönetici paneli · push (Edge Function) · KVKK/gizlilik/şartlar · site
 2. SQL Editor → `1-veritabani/supabase_kurulum.sql` içeriğini yapıştır → Run.
 3. Authentication → Providers → **Phone** → aç; SMS sağlayıcısı (Twilio deneme hesabı ya da test telefon numaraları).
 4. Project Settings → API → Project URL ve anon anahtarı `eksik-var-app/src/config.js` içine yaz.
+5. Kurulu bir projeye sonradan: `1-veritabani/24-saat-dilimi.sql` → Run (bildirim/sohbet metinlerinde maç saati Türkiye saatiyle; hangi şema kuruluysa onda çalışır, tekrar çalıştırmak güvenlidir).
 
 ## Geliştirme kuralları
 
