@@ -5,6 +5,12 @@
 --  ve kalıcıdır. Maç tamamlanınca gelecek hafta otomatik açılır.
 -- ============================================================
 
+-- Türkiye saatiyle biçimleme (bkz. 24-saat-dilimi.sql)
+CREATE OR REPLACE FUNCTION public.tr_saat(ts timestamptz, fmt text) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
+  SELECT to_char(ts AT TIME ZONE 'Europe/Istanbul', fmt)
+$$;
+
 -- a) Tipler ve sütunlar
 CREATE TYPE recurrence_type AS ENUM ('yok', 'haftalik');
 
@@ -60,7 +66,7 @@ BEGIN
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (v_chat_id, NULL, 'sistem',
                 format('Haftaya aynı saat: %s · %s eksik, başvurular açık',
-                       to_char(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
+                       public.tr_saat(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
     END IF;
     UPDATE users SET events_organized = events_organized + 1 WHERE id = NEW.organizer_id;
     RETURN NEW;
@@ -132,7 +138,7 @@ BEGIN
     -- Haftalık seri: gelecek hafta (süre dolmadıysa)
     v_next_date := e.event_date + INTERVAL '7 days';
     IF e.recurrence = 'haftalik'
-       AND (e.recurrence_until IS NULL OR v_next_date::date <= e.recurrence_until) THEN
+       AND (e.recurrence_until IS NULL OR (v_next_date at time zone 'Europe/Istanbul')::date <= e.recurrence_until) THEN
         INSERT INTO events (organizer_id, category_id, city_id, title, description, venue_name, address,
                             latitude, longitude, event_date, total_capacity, needed_count, price_per_person,
                             skill_level, status, recurrence, recurrence_until, series_id)
