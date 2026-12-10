@@ -342,8 +342,60 @@ export function nextDates(n = 14) {
   return out;
 }
 
+// Seçilebilir saatler: 08:00–23:30, ardından gece yarısı sonrası seanslar 00:00–01:30
 export const TIMES = [];
 for (let h = 8; h <= 23; h++) { TIMES.push(`${pad(h)}:00`); TIMES.push(`${pad(h)}:30`); }
+for (let h = 0; h <= 1; h++) { TIMES.push(`${pad(h)}:00`); TIMES.push(`${pad(h)}:30`); }
+
+// Saat dilimi segmentleri ("Ne zaman?" kartı)
+const between = (a, b) => TIMES.filter((tm) => tm >= a && tm < b);
+export const TIME_SLOTS = [
+  { id: "gunduz", label: "Gündüz", times: between("08:00", "18:00") },
+  { id: "aksam", label: "Akşam 18–21", times: between("18:00", "21:00") },
+  { id: "gece", label: "Gece 21–24", times: between("21:00", "24:00") },
+  { id: "geceyarisi", label: "00–02", times: between("00:00", "02:00") },
+];
+export const slotOfTime = (time) => (TIME_SLOTS.find((s) => s.times.includes(time)) || { id: "gece" }).id;
+
+// Gece yarısından sonraki seans (00:00–05:59) seçilen günün gecesine aittir; maç ertesi güne yazılır.
+export const isAfterMidnight = (time) => !!time && Number(String(time).slice(0, 2)) < 6;
+// Takvimde seçilen gün + saat → maçın gerçek tarihi (tek kaydırma noktası)
+export const matchDateISO = (dayISO, time) => (isAfterMidnight(time) ? addDays(dayISO, 1) : dayISO);
+// Gerçek tarih + saat → takvimde işaretlenecek gün (düzenlemede geri çevirmek için)
+export const pickerDayISO = (dateISO, time) => (isAfterMidnight(time) ? addDays(dateISO, -1) : dateISO);
+// Seçilen gün + saat geçmişte mi? (gerçek tarihe göre)
+export const isPastSlot = (dayISO, time, now = new Date()) =>
+  !!dayISO && !!time && new Date(`${matchDateISO(dayISO, time)}T${time}:00`) <= now;
+// "Perşembe 10 Ara · 21:00"
+export const fmtLongDate = (iso, time) => {
+  const d = new Date(iso + "T12:00:00");
+  return `${GUNLER_UZUN[d.getDay()]} ${d.getDate()} ${AYLAR[d.getMonth()]}${time ? ` · ${time}` : ""}`;
+};
+
+// Pazartesiden başlayan 7 sütunlu gün ızgarası: bu haftanın pazartesisinden en az `days` gün sonrasını
+// (ve verilirse `includeISO` gününü) kapsayan haftalar. { iso, day, weekday, today, past, selectable }
+export function calendarWeeks(days = 14, includeISO = null, now = new Date()) {
+  const todayISO = toDateISO(now);
+  const lastISO = addDays(todayISO, days - 1);
+  const end = includeISO && includeISO > lastISO ? includeISO : lastISO;
+  // Gece yarısından sonra dünün gecesindeki (00–02) seanslar hâlâ gelecekteyse dün de seçilebilir
+  const yesterdayISO = addDays(todayISO, -1);
+  const lastNight = TIME_SLOTS.find((s) => s.id === "geceyarisi").times;
+  const firstISO = isPastSlot(yesterdayISO, lastNight[lastNight.length - 1], now) ? todayISO : yesterdayISO;
+  const dow = (new Date(firstISO + "T12:00:00").getDay() + 6) % 7; // pazartesi = 0
+  let iso = addDays(firstISO, -dow);
+  const weeks = [];
+  while (iso <= end) {
+    const week = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(iso + "T12:00:00");
+      week.push({ iso, day: d.getDate(), weekday: d.getDay(), today: iso === todayISO, past: iso < firstISO, selectable: iso >= firstISO && (iso <= lastISO || iso === includeISO) });
+      iso = addDays(iso, 1);
+    }
+    weeks.push(week);
+  }
+  return weeks;
+}
 
 // "Bugün · 21:00", "Yarın · 21:00", "Çar · 21:00" (7 gün içinde), "Çar 3 Eyl · 21:00"
 export function fmtEventDate(iso, time) {

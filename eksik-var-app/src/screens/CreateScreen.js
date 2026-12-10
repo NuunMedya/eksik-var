@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View, Text, TouchableOpacity, ScrollView,
   KeyboardAvoidingView, Platform, StyleSheet,
@@ -6,7 +6,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, nextDates, TIMES, GUNLER_UZUN, fmtEventDate, POSITIONS, VENUE_MODES, COST_MODES, sportFormats, formatPlayers, inferFormat, DEFAULT_FORMAT } from "../data";
+import { CATEGORIES, nextDates, GUNLER, GUNLER_UZUN, fmtEventDate, TIME_SLOTS, slotOfTime, isAfterMidnight, matchDateISO, pickerDayISO, isPastSlot, fmtLongDate, calendarWeeks, addDays, toDateISO, POSITIONS, VENUE_MODES, COST_MODES, sportFormats, formatPlayers, inferFormat, DEFAULT_FORMAT } from "../data";
 import { ILLER, ilceleri } from "../trIlIlce";
 import { Field, Input, Chip, PickerRow, PickerSheet, BACK_ICON } from "../components";
 import VenueSheet from "./VenueSheet";
@@ -24,7 +24,8 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     venueLat: initial.venueLat ?? null, venueLng: initial.venueLng ?? null, venueId: initial.venueId || null,
   } : {
     title: "", cat: (user.favCats && user.favCats[0]) || 1, city: user.city || "Ankara", district: user.district || "", venue: "",
-    dateISO: days[0].iso, weekday: days[0].weekday, time: "21:00",
+    // varsayılan "Bugün 21:00"; geçmişte kaldıysa saat boş gelir (kullanıcı seçer)
+    dateISO: days[0].iso, weekday: days[0].weekday, time: isPastSlot(days[0].iso, "21:00") ? "" : "21:00",
     recurrence: "yok", weeks: 8, needs: {},
     capacity: "14", needed: "2", price: "150", totalCost: "", level: "Farketmez", desc: "",
     kind: "oyuncu", teamName: user.teamName || "", format: DEFAULT_FORMAT[1], venueMode: "bizde", costMode: "yari_yariya", offlineRegulars: "0", gorevHakem: false, gorevMedya: false,
@@ -41,7 +42,37 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
   });
   const rakip = f.kind === "rakip";
   const [step, setStep] = useState(1);
-  const step1Ok = rakip ? (f.teamName.trim() && f.district && (f.venueMode === "sizde" || f.venue.trim())) : (f.title.trim() && f.venue.trim() && f.district);
+  // "Ne zaman?": f.dateISO her zaman maçın GERÇEK tarihidir; takvimde işaretli gün 00–02 seanslarında bir gün öncesidir
+  const day = pickerDayISO(f.dateISO, f.time);
+  const weekdayOf = (iso) => new Date(iso + "T12:00:00").getDay();
+  const pickDay = (iso) => setF((s) => { const d = matchDateISO(iso, s.time); return { ...s, dateISO: d, weekday: weekdayOf(d) }; });
+  const pickTime = (tm) => setF((s) => { const d = matchDateISO(pickerDayISO(s.dateISO, s.time), tm); return { ...s, time: tm, dateISO: d, weekday: weekdayOf(d) }; });
+  const [seg, setSeg] = useState(() => (f.time ? slotOfTime(f.time) : "gece"));
+  const weeks = calendarWeeks(14, day);
+  const past = isPastSlot(day, f.time);
+  const whenOk = !!f.time && !past;
+  // 1. adımda eksik alanlar, ekrandaki sırayla: [anahtar, etiket]
+  const venueNeeded = rakip ? f.venueMode === "bizde" : true;
+  const missing = [
+    rakip ? (!f.teamName.trim() && ["teamName", "Takımınızın adı"]) : (!f.title.trim() && ["title", "Etkinlik başlığı"]),
+    rakip && venueNeeded && !f.venue.trim() && ["venue", "Saha"],
+    !f.district && ["district", "İlçe"],
+    !rakip && !f.venue.trim() && ["venue", "Saha / mekan"],
+    !whenOk && ["when", f.time ? "Geçmiş saat" : "Saat"],
+  ].filter(Boolean);
+  const isMissing = (k) => missing.some(([m]) => m === k);
+  const step1Ok = missing.length === 0;
+  const [showMissing, setShowMissing] = useState(false);
+  const scrollRef = useRef(null);
+  const layoutY = useRef({});
+  const track = (k) => (e) => { layoutY.current[k] = e.nativeEvent.layout.y; };
+  const revealMissing = () => {
+    setStep(1); setShowMissing(true);
+    const first = (missing[0] && missing[0][0]) || "when";
+    const y = (layoutY.current.step1 || 0) + (layoutY.current[first] || 0);
+    if (first != null && scrollRef.current) setTimeout(() => scrollRef.current && scrollRef.current.scrollTo({ y: Math.max(0, y - 12), animated: true }), 50);
+  };
+  const err = (k) => showMissing && isMissing(k);
   const STEPS = ["Ne · nerede · ne zaman", "Kadro ve detaylar", "Özet ve yayın"];
   const posList = POSITIONS[Number(f.cat)] || [];
   const specified = Object.values(f.needs).reduce((a, b) => a + b, 0);
@@ -70,8 +101,8 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const tooMany = Number(f.needed) > Number(f.capacity);
   const valid = rakip
-    ? f.teamName.trim() && f.district && f.dateISO && f.time && (f.venueMode === "sizde" || f.venue.trim())
-    : f.title.trim() && f.venue.trim() && f.district && f.dateISO && f.time && Number(f.needed) > 0 && !tooMany;
+    ? step1Ok && f.dateISO
+    : step1Ok && f.dateISO && Number(f.needed) > 0 && !tooMany;
   const submit = () => onCreate(Object.assign(rakip
     ? { ...f, title: f.title.trim() || `${f.format} rakip · ${GUNLER_UZUN[f.weekday]} ${f.time}`, needed: "1", capacity: String(Math.max(1, Math.round((formatPlayers(f.cat, f.format) || 14) / 2))), needs: {}, recurrence: "yok" }
     : f, { preset }));
@@ -93,7 +124,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 18, paddingBottom: showMissing && missing.length ? 170 : 120 }} keyboardShouldPersistTaps="handled">
         <View style={st.steps}>
           {STEPS.map((label, i) => (
             <TouchableOpacity key={label} disabled={i + 1 > step && !(i === 1 && step1Ok)} onPress={() => setStep(i + 1)} style={{ flex: 1, alignItems: "center" }}>
@@ -105,7 +136,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
           ))}
         </View>
 
-        {step === 1 && (<View>
+        {step === 1 && (<View onLayout={track("step1")}>
         {ekip && (
           <View style={st.ekipBox}>
             <Text style={{ fontWeight: "900", fontSize: 14, color: C.turfText }}>{t("Üç adımda ekip uygulamada")}</Text>
@@ -130,15 +161,18 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
 
         {rakip ? (
           <>
-            <Field label={t("Takımınızın adı")}>
-              <Input placeholder={t("Örn: Keçiören Kartalları")} value={f.teamName} onChangeText={set("teamName")} maxLength={28} />
+            <View onLayout={track("teamName")}>
+            <Field label={t("Takımınızın adı")} error={err("teamName")}>
+              <Input placeholder={t("Örn: Keçiören Kartalları")} value={f.teamName} onChangeText={set("teamName")} maxLength={28} style={err("teamName") ? { borderColor: C.danger } : null} />
             </Field>
+            </View>
             <Field label={t("Format")}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
                 {formats.map((fm) => <Chip key={fm.id} label={t(fm.label)} active={f.format === fm.id} onPress={() => pickFormat(fm.id)} />)}
               </View>
             </Field>
-            <Field label={t("Saha")}>
+            <View onLayout={track("venue")}>
+            <Field label={t("Saha")} error={err("venue")}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
                 {VENUE_MODES.map(([id, label]) => <Chip key={id} label={t(label)} active={f.venueMode === id} onPress={() => setF((p) => ({ ...p, venueMode: id, ...(id !== "bizde" ? { venue: "", venueId: null, venueLat: null, venueLng: null } : {}) }))} />)}
               </View>
@@ -148,6 +182,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
                 </View>
               )}
             </Field>
+            </View>
             <Field label={t("Ücret")}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
                 {COST_MODES.map(([id, label]) => <Chip key={id} label={t(label)} active={f.costMode === id} onPress={() => set("costMode")(id)} />)}
@@ -155,9 +190,11 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             </Field>
           </>
         ) : (
-          <Field label={t("Etkinlik başlığı")}>
-            <Input placeholder={t("Örn: Perşembe Halı Saha")} value={f.title} onChangeText={set("title")} maxLength={60} />
+          <View onLayout={track("title")}>
+          <Field label={t("Etkinlik başlığı")} error={err("title")}>
+            <Input testID="create-title" placeholder={t("Örn: Perşembe Halı Saha")} value={f.title} onChangeText={set("title")} maxLength={60} style={err("title") ? { borderColor: C.danger } : null} />
           </Field>
+          </View>
         )}
 
         {!rakip && (
@@ -168,39 +205,86 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
           </Field>
         )}
 
-        <Field label={t("Nerede?")}>
+        <View onLayout={track("district")}>
+        <Field label={t("Nerede?")} error={err("district")}>
           <View style={{ gap: 8 }}>
             <PickerRow label={t("İl")} value={f.city} onPress={() => setPicker("il")} />
             <PickerRow label={t("İlçe")} value={f.district} placeholder={t("İlçe seç")} onPress={() => setPicker("ilce")} />
           </View>
         </Field>
+        </View>
 
         {!rakip && (
-        <Field label={t("Saha / mekan")}>
+        <View onLayout={track("venue")}>
+        <Field label={t("Saha / mekan")} error={err("venue")}>
           <VenueRow />
         </Field>
+        </View>
         )}
 
-        <Field label={t("Gün")}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            {days.map((d) => (
-              <Chip
-                key={d.iso}
-                label={d.label}
-                active={f.dateISO === d.iso}
-                onPress={() => setF((s) => ({ ...s, dateISO: d.iso, weekday: d.weekday }))}
-              />
+        <View onLayout={track("when")}>
+        <Field label={t("Ne zaman?")} error={err("when")}>
+          <View style={st.whenCard}>
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
+              <Text style={{ flex: 1, fontSize: 17, fontWeight: "900", color: past ? C.danger : C.ink }} testID="when-summary">
+                {f.time ? fmtLongDate(f.dateISO, f.time) : `${fmtLongDate(day)} · ${t("saat seç")}`}
+              </Text>
+              {(() => {
+                const today = toDateISO(new Date());
+                const rel = f.dateISO === today ? "Bugün" : f.dateISO === addDays(today, 1) ? "Yarın" : null;
+                return rel ? <View style={st.relBadge}><Text style={{ fontSize: 12, fontWeight: "800", color: C.pitch }}>{t(rel)}</Text></View> : null;
+              })()}
+            </View>
+            <View style={{ flexDirection: "row" }}>
+              {[1, 2, 3, 4, 5, 6, 0].map((w) => (
+                <Text key={w} style={{ flex: 1, textAlign: "center", fontSize: 11, fontWeight: "700", color: C.faint, marginBottom: 4 }}>{GUNLER[w]}</Text>
+              ))}
+            </View>
+            {weeks.map((wk) => (
+              <View key={wk[0].iso} style={{ flexDirection: "row" }}>
+                {wk.map((c) => {
+                  const on = c.iso === day;
+                  return (
+                    <View key={c.iso} style={{ flex: 1, padding: 2 }}>
+                      <TouchableOpacity disabled={!c.selectable} onPress={() => pickDay(c.iso)} testID={`day-${c.iso}`}
+                        accessibilityRole="button" accessibilityLabel={fmtLongDate(c.iso)} accessibilityState={{ selected: on, disabled: !c.selectable }}
+                        style={[st.dayCell, c.today && !on && st.dayToday, on && { backgroundColor: C.pitch }]}>
+                        <Text style={{ fontSize: 15, fontWeight: "800", color: on ? "#fff" : c.selectable ? C.ink : C.faint, opacity: c.selectable || on ? 1 : 0.45 }}>{c.day}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+              </View>
             ))}
-          </ScrollView>
+            <View style={st.segBar}>
+              {TIME_SLOTS.map((sl) => {
+                const on = seg === sl.id;
+                return (
+                  <TouchableOpacity key={sl.id} onPress={() => setSeg(sl.id)} testID={`seg-${sl.id}`} accessibilityRole="tab" accessibilityState={{ selected: on }}
+                    style={[st.segBtn, on && { backgroundColor: C.turfText }]}>
+                    <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "800", color: on ? (C.isDark ? C.turf : "#fff") : C.faint }}>{t(sl.label)}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -4 }}>
+              {(TIME_SLOTS.find((sl) => sl.id === seg) || TIME_SLOTS[2]).times.map((tm) => (
+                <View key={tm} style={{ width: "25%", padding: 4 }}>
+                  <Chip grid label={tm} active={f.time === tm} disabled={isPastSlot(day, tm)} onPress={() => pickTime(tm)} testID={`time-${tm}`} />
+                </View>
+              ))}
+            </View>
+            {seg === "geceyarisi" || isAfterMidnight(f.time) ? (
+              <Text style={st.whenNote}>
+                {`Maç ertesi güne yazılır: “${fmtLongDate(addDays(day, 1))} ${isAfterMidnight(f.time) ? f.time : "00:30"}”.`}
+              </Text>
+            ) : seg === "gece" ? (
+              <Text style={st.whenNote}>{`00–02 seçilirse maç ertesi güne yazılır: “${fmtLongDate(addDays(day, 1))} 00:30”.`}</Text>
+            ) : null}
+            {past && <Text style={[st.whenNote, { color: C.danger, fontWeight: "800" }]}>{t("Bu saat geçti; başka bir saat ya da gün seç.")}</Text>}
+          </View>
         </Field>
-
-        <Field label={t("Saat")}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            {TIMES.map((tm) => (
-              <Chip key={tm} label={tm} active={f.time === tm} onPress={() => set("time")(tm)} />
-            ))}
-          </ScrollView>
-        </Field>
+        </View>
 
         </View>)}
         {step === 2 && (<View>{!rakip && (
@@ -375,23 +459,35 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         placeholder={t("İlçe ara…")}
       />
 
-      <View style={[st.bottomBar, { flexDirection: "row", gap: 8 }]}>
+      <View style={st.bottomBar}>
+        {showMissing && missing.length > 0 && (
+          <View style={st.missingHint} testID="missing-hint" accessibilityLiveRegion="polite">
+            <Text style={{ color: C.danger, fontWeight: "800", fontSize: 13 }}>
+              {`Eksik: ${missing.map(([, l]) => t(l)).join(" · ")} — doldurunca Devam açılır`}
+            </Text>
+          </View>
+        )}
+        <View style={{ flexDirection: "row", gap: 8 }}>
         {step > 1 && (
           <TouchableOpacity onPress={() => setStep(step - 1)} style={[st.cta, { backgroundColor: C.chalk, flex: 1 }]}>
             <Text style={{ color: C.turfText, fontWeight: "900", fontSize: 14 }}>{t("Geri")}</Text>
           </TouchableOpacity>
         )}
         {step < 3 ? (
-          <TouchableOpacity disabled={step === 1 ? !step1Ok : !valid} onPress={() => setStep(step + 1)} style={[st.cta, { flex: 2, opacity: (step === 1 ? step1Ok : valid) ? 1 : 0.45 }]}>
+          <TouchableOpacity disabled={step === 1 ? false : step1Ok && !valid} testID="create-next"
+            onPress={() => (!step1Ok ? revealMissing() : setStep(step + 1))}
+            accessibilityState={{ disabled: step === 1 ? !step1Ok : !valid }}
+            style={[st.cta, { flex: 2, opacity: (step === 1 ? step1Ok : valid) ? 1 : 0.45 }]}>
             <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>{step === 1 ? "Devam · kadro ve detaylar" : "Devam · özet"}</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity disabled={!valid} onPress={submit} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]}>
+          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]}>
             <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>
               {editing ? "Değişiklikleri kaydet" : ekip ? "Seriyi aç ve daveti paylaş" : rakip ? "Rakip ilanını yayınla" : "Talebi yayınla"}
             </Text>
           </TouchableOpacity>
         )}
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
@@ -416,6 +512,14 @@ const mkSt = () => StyleSheet.create({
   kindRow: { flexDirection: "row", gap: 8, marginBottom: 14 },
   kindBtn: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },
   kindOn: { backgroundColor: C.turf, borderColor: C.turf },
+  whenCard: { backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14 },
+  relBadge: { backgroundColor: C.pitchSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  dayCell: { height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "transparent" },
+  dayToday: { borderColor: C.pitch },
+  segBar: { flexDirection: "row", backgroundColor: C.chalk, borderRadius: 999, padding: 4, marginTop: 12, marginBottom: 10 },
+  segBtn: { flexGrow: 1, alignItems: "center", paddingVertical: 8, paddingHorizontal: 6, borderRadius: 999 },
+  whenNote: { fontSize: 12, color: C.faint, marginTop: 8, lineHeight: 17 },
+  missingHint: { backgroundColor: C.isDark ? "#3A1F24" : "#FBE9E9", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 10 },
   stepBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.pitchSoft, alignItems: "center", justifyContent: "center" },
 });
 let st = mkSt();
