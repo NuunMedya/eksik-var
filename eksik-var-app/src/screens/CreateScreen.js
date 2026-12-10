@@ -68,7 +68,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
   const track = (k) => (e) => { layoutY.current[k] = e.nativeEvent.layout.y; };
   const revealMissing = () => {
     setStep(1); setShowMissing(true);
-    const first = missing[0] && missing[0][0];
+    const first = (missing[0] && missing[0][0]) || "when";
     const y = (layoutY.current.step1 || 0) + (layoutY.current[first] || 0);
     if (first != null && scrollRef.current) setTimeout(() => scrollRef.current && scrollRef.current.scrollTo({ y: Math.max(0, y - 12), animated: true }), 50);
   };
@@ -481,7 +481,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>{step === 1 ? "Devam · kadro ve detaylar" : "Devam · özet"}</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok ? revealMissing() : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]}>
+          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]}>
             <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>
               {editing ? "Değişiklikleri kaydet" : ekip ? "Seriyi aç ve daveti paylaş" : rakip ? "Rakip ilanını yayınla" : "Talebi yayınla"}
             </Text>

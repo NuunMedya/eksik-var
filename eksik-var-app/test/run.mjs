@@ -245,5 +245,17 @@ t("Ne zaman? kartı: gece seansları, tarih kaydırma, geçmiş saat, gün ızga
   assert.equal(flat.find((c) => c.iso === "2026-12-09").past, true);
   const w2 = d.calendarWeeks(14, "2027-01-08", new Date("2026-12-10T10:00:00"));        // düzenlemede uzak tarih de görünür
   assert.ok(w2.flat().some((c) => c.iso === "2027-01-08" && c.selectable));
+  // gece yarısından sonra (Pzt 14 Ara 00:15): dünün 00–02 seansları için Pazar 13 seçilebilir, ızgara önceki haftadan başlar
+  const gece = new Date("2026-12-14T00:15:00");
+  const w3 = d.calendarWeeks(14, null, gece).flat();
+  assert.equal(w3[0].iso, "2026-12-07");
+  assert.ok(w3.some((c) => c.iso === "2026-12-13" && c.selectable && !c.today));
+  assert.equal(d.isPastSlot("2026-12-13", "00:30", gece), false);               // → 14 Ara 00:30
+  assert.equal(d.isPastSlot("2026-12-13", "00:00", gece), true);
+  assert.equal(d.isPastSlot("2026-12-13", "21:00", gece), true);
+  // 02:00'dan sonra dün kapanır
+  const w4 = d.calendarWeeks(14, null, new Date("2026-12-14T02:05:00")).flat();
+  assert.ok(!w4.some((c) => c.iso === "2026-12-13" && c.selectable));
+  assert.equal(w4[0].iso, "2026-12-14");
 });
 console.log(`\n${n} test geçti`);

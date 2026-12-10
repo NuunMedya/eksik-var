@@ -378,14 +378,18 @@ export function calendarWeeks(days = 14, includeISO = null, now = new Date()) {
   const todayISO = toDateISO(now);
   const lastISO = addDays(todayISO, days - 1);
   const end = includeISO && includeISO > lastISO ? includeISO : lastISO;
-  const dow = (new Date(todayISO + "T12:00:00").getDay() + 6) % 7; // pazartesi = 0
-  let iso = addDays(todayISO, -dow);
+  // Gece yarısından sonra dünün gecesindeki (00–02) seanslar hâlâ gelecekteyse dün de seçilebilir
+  const yesterdayISO = addDays(todayISO, -1);
+  const lastNight = TIME_SLOTS.find((s) => s.id === "geceyarisi").times;
+  const firstISO = isPastSlot(yesterdayISO, lastNight[lastNight.length - 1], now) ? todayISO : yesterdayISO;
+  const dow = (new Date(firstISO + "T12:00:00").getDay() + 6) % 7; // pazartesi = 0
+  let iso = addDays(firstISO, -dow);
   const weeks = [];
   while (iso <= end) {
     const week = [];
     for (let i = 0; i < 7; i++) {
       const d = new Date(iso + "T12:00:00");
-      week.push({ iso, day: d.getDate(), weekday: d.getDay(), today: iso === todayISO, past: iso < todayISO, selectable: iso >= todayISO && (iso <= lastISO || iso === includeISO) });
+      week.push({ iso, day: d.getDate(), weekday: d.getDay(), today: iso === todayISO, past: iso < firstISO, selectable: iso >= firstISO && (iso <= lastISO || iso === includeISO) });
       iso = addDays(iso, 1);
     }
     weeks.push(week);
