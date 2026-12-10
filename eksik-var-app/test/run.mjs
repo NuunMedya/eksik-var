@@ -218,4 +218,32 @@ t("arena bankası ve mantığı", () => {
   assert.equal(ar.dogruMu(ar.SORULAR[0], ar.SORULAR[0].d), true);
   assert.equal(ar.dogruMu(ar.SORULAR[0], (ar.SORULAR[0].d + 1) % 4), false);
 });
+t("Ne zaman? kartı: gece seansları, tarih kaydırma, geçmiş saat, gün ızgarası", () => {
+  assert.ok(d.TIMES.includes("00:00") && d.TIMES.includes("01:30") && !d.TIMES.includes("02:00"));
+  assert.equal(d.TIMES.indexOf("08:00"), 0); assert.equal(d.TIMES.length, 36);
+  assert.deepEqual(d.TIME_SLOTS.find((s) => s.id === "gece").times, ["21:00", "21:30", "22:00", "22:30", "23:00", "23:30"]);
+  assert.deepEqual(d.TIME_SLOTS.find((s) => s.id === "geceyarisi").times, ["00:00", "00:30", "01:00", "01:30"]);
+  assert.equal(d.TIME_SLOTS.reduce((a, s) => a + s.times.length, 0), d.TIMES.length);   // her saat tek segmentte
+  assert.equal(d.slotOfTime("19:30"), "aksam"); assert.equal(d.slotOfTime(""), "gece");
+  assert.equal(d.matchDateISO("2026-12-10", "00:30"), "2026-12-11");
+  assert.equal(d.matchDateISO("2026-12-31", "01:00"), "2027-01-01");                      // yıl dönümü
+  assert.equal(d.matchDateISO("2026-12-10", "21:00"), "2026-12-10");
+  assert.equal(d.pickerDayISO("2026-12-11", "00:30"), "2026-12-10");
+  assert.equal(d.pickerDayISO(d.matchDateISO("2026-12-10", "01:30"), "01:30"), "2026-12-10");
+  const now = new Date("2026-12-10T22:15:00");
+  assert.equal(d.isPastSlot("2026-12-10", "21:00", now), true);
+  assert.equal(d.isPastSlot("2026-12-10", "22:30", now), false);
+  assert.equal(d.isPastSlot("2026-12-10", "00:30", now), false);                          // ertesi gün 00:30
+  assert.equal(d.isPastSlot("2026-12-11", "08:00", now), false);
+  assert.equal(d.fmtLongDate("2026-12-10", "21:00"), "Perşembe 10 Ara · 21:00");
+  const w = d.calendarWeeks(14, null, new Date("2026-12-10T10:00:00"));                 // perşembe
+  assert.equal(w[0][0].iso, "2026-12-07"); assert.equal(w[0][0].weekday, 1);              // pazartesiden başlar
+  assert.ok(w.every((r) => r.length === 7));
+  const flat = w.flat();
+  assert.equal(flat.filter((c) => c.selectable).length, 14);
+  assert.equal(flat.find((c) => c.today).iso, "2026-12-10");
+  assert.equal(flat.find((c) => c.iso === "2026-12-09").past, true);
+  const w2 = d.calendarWeeks(14, "2027-01-08", new Date("2026-12-10T10:00:00"));        // düzenlemede uzak tarih de görünür
+  assert.ok(w2.flat().some((c) => c.iso === "2027-01-08" && c.selectable));
+});
 console.log(`\n${n} test geçti`);
