@@ -183,6 +183,7 @@ const EN_TEXT = {
 "Maç iptal edildi": "Match cancelled",
 "Maç oynandı": "Match played",
 "Kadro doldu": "Squad is full",
+"Anket kapandı": "Poll closed",
 "Henüz sorulmadı": "Not asked yet",
 "Henüz yorum yok. Birlikte oynadıktan sonra ilk yorumu sen yazabilirsin.": "No comments yet. After playing together, you can write the first one.",
 "Hepsine 4": "All 4",

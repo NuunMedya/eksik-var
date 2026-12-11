@@ -45,18 +45,20 @@ export const bildirimOlayi = olayId;
 //   { durum: "bekliyor" }     → Varım / Yokum hapları
 //   { durum: "varim"|"yokum" } → "Varım ✓ · Organizatöre iletildi"
 //   { durum: "kapali", neden } → hap yok, neden yazılır (iptal, doldu, oynandı)
-// ev: maç; myAnswer: var mısın anketindeki oyum; app: bana gelen davet başvurusu.
-export function yanitDurumu(n, { ev = null, myAnswer = null, app = null } = {}) {
+// ev: maç; myAnswer: var mısın anketindeki oyum; pollClosed: anket kapandı mı; app: bana gelen davet başvurusu.
+// İptal her şeyden önce gelir: önceden "Varım" demiş olsan da satır iptali gösterir.
+export function yanitDurumu(n, { ev = null, myAnswer = null, pollClosed = false, app = null } = {}) {
   if (!yanitlanabilir(n) || !ev) return null;
+  if (n.type === "davet" && !app) return null;
+  if (ev.status === "iptal") return { durum: "kapali", neden: "Maç iptal edildi" };
   if (n.type === "davet") {
-    if (!app) return null;
     if (app.status === "onaylandi") return { durum: "varim" };
     if (app.status === "reddedildi") return { durum: "yokum" };
   } else if (myAnswer === "varim" || myAnswer === "yokum") {
     return { durum: myAnswer };
   }
-  if (ev.status === "iptal") return { durum: "kapali", neden: "Maç iptal edildi" };
   if (ev.ended || ev.status === "tamamlandi") return { durum: "kapali", neden: "Maç oynandı" };
+  if (n.type === "varmisin" && pollClosed) return { durum: "kapali", neden: "Anket kapandı" };
   if (n.type === "davet" && (ev.status === "doldu" || (typeof ev.needed === "number" && ev.filled >= ev.needed))) {
     return { durum: "kapali", neden: "Kadro doldu" };
   }

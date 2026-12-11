@@ -653,7 +653,7 @@ export default function LiveApp() {
     const base = ev.availability || { asked: !!ev.availabilityAsked, pollId: null, varim: 0, yokum: 0, belirsiz: 0, cevapsiz: 0, suggested: ev.needed, myAnswer: null };
     const g = groupFor(ev); const msg = g && g.msgs.find((m) => m.poll && m.poll.kind === "varmisin" && m.poll.eventId === ev.id);
     const mine = msg ? Object.entries(msg.poll.votes || {}).find(([, vs]) => vs.some((v) => v.id === "me")) : null;
-    return { ...base, chatId: g ? g.id : null, pollId: base.pollId || (msg ? msg.poll.id : null), myAnswer: mine ? mine[0] : null };
+    return { ...base, chatId: g ? g.id : null, pollId: base.pollId || (msg ? msg.poll.id : null), pollClosed: !!(msg && msg.poll.closed), myAnswer: mine ? mine[0] : null };
   };
   const askAvailability = async (eventId) => { try { await api.askAvailability(eventId); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Sabit kadroya soruldu 📊")); } catch (e) { fail(e); } };
   const answerAvailability = async (eventId, optionId) => {
@@ -942,7 +942,7 @@ export default function LiveApp() {
     return apps.find((a) => a.who === "me" && (a.id === d.application_id || (a.invited && a.eventId === evId))) || null; };
   const notifAnswer = (n) => {
     const ev = events.find((e) => e.id === bildirimOlayi(n)) || null;
-    if (n.type === "varmisin") { const av = ev ? availabilityFor(ev) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null }); }
+    if (n.type === "varmisin") { const av = ev ? availabilityFor(ev) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null, pollClosed: !!(av && av.pollClosed) }); }
     return yanitDurumu(n, { ev, app: inviteAppFor(n) });
   };
   const respondNotif = async (n, answer) => {

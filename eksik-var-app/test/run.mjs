@@ -249,6 +249,10 @@ t("bildirim: satır içi Varım/Yokum durumu canlı maça göre", () => {
   assert.deepEqual(bil.yanitDurumu(dv, { ev, app: { status: "reddedildi" } }), { durum: "yokum" });
   assert.equal(bil.yanitDurumu(dv, { ev: { ...ev, filled: 2 }, app: { status: "orgBekliyor" } }).neden, "Kadro doldu");
   assert.equal(bil.yanitDurumu(vm, { ev: { ...ev, filled: 2 } }).durum, "bekliyor");      // var mısın doluluktan etkilenmez
+  assert.equal(bil.yanitDurumu(vm, { ev: { ...ev, status: "iptal" }, myAnswer: "varim" }).neden, "Maç iptal edildi"); // iptal önceki yanıttan önce gelir
+  assert.equal(bil.yanitDurumu(dv, { ev: { ...ev, status: "iptal" }, app: { status: "onaylandi" } }).neden, "Maç iptal edildi");
+  assert.equal(bil.yanitDurumu(vm, { ev, pollClosed: true }).neden, "Anket kapandı");
+  assert.deepEqual(bil.yanitDurumu(vm, { ev, pollClosed: true, myAnswer: "varim" }), { durum: "varim" });
 });
 t("tema: okunmamış bildirim zemini koyu temada AA kontrast", () => {
   const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };

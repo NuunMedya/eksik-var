@@ -1172,7 +1172,7 @@ export default function DemoApp() {
                 onSettings={() => setView({ name: "settings" })}
                 answerFor={(n) => {
                   const ev = events.find((e) => e.id === bildirimOlayi(n)) || null;
-                  if (n.type === "varmisin") { const av = ev ? availabilityFor(ev, chats) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null }); }
+                  if (n.type === "varmisin") { const av = ev ? availabilityFor(ev, chats) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null, pollClosed: !!(av && av.pollClosed) }); }
                   return yanitDurumu(n, { ev, app: apps.find((a) => a.who === "me" && a.invited && a.eventId === bildirimOlayi(n)) || null });
                 }}
                 onRespond={async (n, answer) => {
