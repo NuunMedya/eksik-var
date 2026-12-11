@@ -218,4 +218,47 @@ t("arena bankası ve mantığı", () => {
   assert.equal(ar.dogruMu(ar.SORULAR[0], ar.SORULAR[0].d), true);
   assert.equal(ar.dogruMu(ar.SORULAR[0], (ar.SORULAR[0].d + 1) % 4), false);
 });
+const bil = await import("../src/bildirim.js");
+const th = await import("../src/theme.js");
+t("bildirim: gün grupları (created_at ve ekran etiketi)", () => {
+  const now = new Date(2026, 11, 11, 10, 0);
+  assert.equal(bil.gunGrubu({ at: new Date(2026, 11, 11, 0, 5).toISOString() }, now), "bugun");
+  assert.equal(bil.gunGrubu({ at: new Date(2026, 11, 10, 23, 59).toISOString() }, now), "dun");
+  assert.equal(bil.gunGrubu({ at: new Date(2026, 11, 6, 12, 0).toISOString() }, now), "hafta");
+  assert.equal(bil.gunGrubu({ at: new Date(2026, 11, 4, 12, 0).toISOString() }, now), "eski");
+  assert.equal(bil.gunGrubu({ time: "14:05" }, now), "bugun");
+  assert.equal(bil.gunGrubu({ time: "Dün" }, now), "dun");
+  assert.equal(bil.gunGrubu({ time: "Cmt" }, now), "hafta");
+  assert.equal(bil.gunGrubu({ time: "3.12" }, now), "eski");
+  const b = bil.bildirimBolumleri([{ id: 1, time: "Cum" }, { id: 2, time: "09:00" }, { id: 3, time: "Cum" }], now);
+  assert.deepEqual(b.map((x) => [x.key, x.data.map((n) => n.id)]), [["bugun", [2]], ["hafta", [1, 3]]]);
+});
+t("bildirim: satır içi Varım/Yokum durumu canlı maça göre", () => {
+  const ev = { id: "e1", status: "acik", needed: 2, filled: 0 };
+  const vm = { type: "varmisin", data: { event_id: "e1" } }, dv = { type: "davet", data: { event_id: "e1" } };
+  assert.equal(bil.yanitDurumu({ type: "mesaj" }, { ev }), null);
+  assert.equal(bil.yanitDurumu(vm, { ev: null }), null);
+  assert.deepEqual(bil.yanitDurumu(vm, { ev }), { durum: "bekliyor" });
+  assert.deepEqual(bil.yanitDurumu(vm, { ev, myAnswer: "belirsiz" }), { durum: "bekliyor" });
+  assert.deepEqual(bil.yanitDurumu(vm, { ev, myAnswer: "yokum" }), { durum: "yokum" });
+  assert.equal(bil.yanitDurumu(vm, { ev: { ...ev, status: "iptal" } }).durum, "kapali");
+  assert.equal(bil.yanitDurumu(vm, { ev: { ...ev, ended: true } }).neden, "Maç oynandı");
+  assert.equal(bil.yanitDurumu(dv, { ev }), null);                                   // davet başvurusu yoksa hap yok
+  assert.deepEqual(bil.yanitDurumu(dv, { ev, app: { status: "orgBekliyor" } }), { durum: "bekliyor" });
+  assert.deepEqual(bil.yanitDurumu(dv, { ev, app: { status: "onaylandi" } }), { durum: "varim" });
+  assert.deepEqual(bil.yanitDurumu(dv, { ev, app: { status: "reddedildi" } }), { durum: "yokum" });
+  assert.equal(bil.yanitDurumu(dv, { ev: { ...ev, filled: 2 }, app: { status: "orgBekliyor" } }).neden, "Kadro doldu");
+  assert.equal(bil.yanitDurumu(vm, { ev: { ...ev, filled: 2 } }).durum, "bekliyor");      // var mısın doluluktan etkilenmez
+  assert.equal(bil.yanitDurumu(vm, { ev: { ...ev, status: "iptal" }, myAnswer: "varim" }).neden, "Maç iptal edildi"); // iptal önceki yanıttan önce gelir
+  assert.equal(bil.yanitDurumu(dv, { ev: { ...ev, status: "iptal" }, app: { status: "onaylandi" } }).neden, "Maç iptal edildi");
+  assert.equal(bil.yanitDurumu(vm, { ev, pollClosed: true }).neden, "Anket kapandı");
+  assert.deepEqual(bil.yanitDurumu(vm, { ev, pollClosed: true, myAnswer: "varim" }), { durum: "varim" });
+});
+t("tema: okunmamış bildirim zemini koyu temada AA kontrast", () => {
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const T of [th.LIGHT, th.DARK]) { assert.ok(ratio(T.ink, T.pitchSoft) >= 4.5, "ink/pitchSoft " + ratio(T.ink, T.pitchSoft)); }
+  const src = fs.readFileSync(path.join(here, "../src/screens/NotificationsScreen.js"), "utf8");
+  assert.ok(!src.includes("#FBFFFC"), "sabit okunmamış zemini kalmamalı");
+});
 console.log(`\n${n} test geçti`);

@@ -639,7 +639,7 @@ export function availabilityFor(ev, chats) {
   const inSet = new Set(["me", ...(votes.varim || []).map((v) => v.id), ...members.filter((m) => m.via === "uygulama").map((m) => m.id)]);
   const suggested = Math.max(ev.capacity - (ev.offlineRegulars || 0) - inSet.size, ev.filled, 0);
   const mine = Object.entries(votes).find(([, vs]) => vs.some((v) => v.id === "me"));
-  return { asked: !!poll || !!ev.availabilityAsked, pollId: poll ? poll.id : null, chatId: g ? g.id : null, varim, yokum, belirsiz, cevapsiz, suggested, myAnswer: mine ? mine[0] : null };
+  return { asked: !!poll || !!ev.availabilityAsked, pollId: poll ? poll.id : null, pollClosed: !!(poll && poll.closed), chatId: g ? g.id : null, varim, yokum, belirsiz, cevapsiz, suggested, myAnswer: mine ? mine[0] : null };
 }
 
 /* ---------- ödeme takibi ---------- */

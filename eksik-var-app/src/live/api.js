@@ -840,7 +840,7 @@ export async function disputeAttendance(meId, eventId, organizerId) {
 export async function listNotifications() {
   const { data, error } = await supabase.from("notifications").select("*").order("created_at", { ascending: false }).limit(50);
   if (error) throw error;
-  return data.map((n) => ({ id: String(n.id), dbId: n.id, type: n.type, title: n.title, body: n.body || "", time: fmtTime(n.created_at), read: !!n.is_read, data: n.data || {} }));
+  return data.map((n) => ({ id: String(n.id), dbId: n.id, type: n.type, title: n.title, body: n.body || "", time: fmtTime(n.created_at), at: n.created_at, read: !!n.is_read, data: n.data || {} }));
 }
 export const markNotifRead = (dbId) => supabase.from("notifications").update({ is_read: true }).eq("id", dbId);
 export const savePushToken = (uid, token) => supabase.from("users").update({ push_token: token }).eq("id", uid);
