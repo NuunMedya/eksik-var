@@ -10,3 +10,7 @@ run setup.sql 2>&1 | grep -v "skipping" || true
 run setup.sql > /dev/null 2>&1 && echo "✓ setup.sql ikinci kez de sorunsuz (yeniden çalıştırılabilir)"
 run seed_iller.sql
 run test/guvenlik_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Ödeme: kolay ödeme → güvenli "ödedim" yaması (iki kez: yeniden çalıştırılabilir olmalı)
+run odeme-kolay.sql > /dev/null
+run odeme-guvenli.sql > /dev/null 2>&1 && run odeme-guvenli.sql > /dev/null 2>&1 && echo "✓ odeme-guvenli.sql iki kez sorunsuz"
+run test/odeme_guvenli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
