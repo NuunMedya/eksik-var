@@ -24,6 +24,7 @@ import { Alert } from "react-native";
 import * as api from "./api";
 import { DEFAULT_SPONSORS } from "../sponsors";
 import { cloneForRepeat, CATEGORIES, POSITIONS, GUNLER, LEVELS } from "../data";
+import { yanitDurumu, bildirimOlayi } from "../bildirim";
 import * as ImagePicker from "expo-image-picker";
 import { ilceleri } from "../trIlIlce";
 import PostComposer from "../screens/PostComposer";
@@ -152,6 +153,9 @@ export default function LiveApp() {
   const [apps, setApps] = useState([]);
   const [chats, setChats] = useState([]);
   const [notifs, setNotifs] = useState([]);
+  const [notifsLoading, setNotifsLoading] = useState(true);
+  const [notifsError, setNotifsError] = useState(false);
+  const [myComments, setMyComments] = useState([]);
   const [sponsors, setSponsors] = useState(DEFAULT_SPONSORS);   // panel listesi varsayılanı ezer
   const [leagues, setLeagues] = useState([]);
   const [slots, setSlots] = useState([]);
@@ -430,7 +434,8 @@ export default function LiveApp() {
       try {
         const p = await loadProfile(session.user.id);
         const a = await refreshApps(p.id);
-        await Promise.all([refreshEvents(p), refreshChats(p.id, a), api.listNotifications().then(setNotifs),
+        await Promise.all([refreshEvents(p), refreshChats(p.id, a), api.listNotifications().then((ns) => { setNotifs(ns); setNotifsError(false); }).catch(() => setNotifsError(true)).finally(() => setNotifsLoading(false)),
+          api.getPublicProfile(p.id).then((pp) => setMyComments(pp.comments || [])).catch(() => {}),
           api.listBlocked(p.id).then(setBlocked).catch(() => {}), api.listRatedEventIds(p.id).then(setRatedEvents).catch(() => {}),
           api.myMvpVotes(p.id).then(setMvpVotes).catch(() => {}), api.getPaymentDetails(p.id).then(setPaymentDetails).catch(() => {}),
           api.paymentStats(p.id).then((ps) => ps && setMe((m) => (m ? { ...m, paymentStats: ps } : m))).catch(() => {}),
@@ -927,6 +932,38 @@ export default function LiveApp() {
     setView({ name: "root" });
   };
   const readAllNotifs = () => { setNotifs((ns) => ns.map((x) => ({ ...x, read: true }))); api.markAllNotifsRead(); };
+  const refreshNotifs = async () => {
+    try { setNotifs(await api.listNotifications()); setNotifsError(false); }
+    catch (e) { setNotifsError(true); throw e; }
+    finally { setNotifsLoading(false); }
+  };
+  // Bildirim satırından "Varım / Yokum": durum bildirime değil maçın ve davetin bugünkü hâline göre
+  const inviteAppFor = (n) => { const d = n.data || {}; const evId = bildirimOlayi(n);
+    return apps.find((a) => a.who === "me" && (a.id === d.application_id || (a.invited && a.eventId === evId))) || null; };
+  const notifAnswer = (n) => {
+    const ev = events.find((e) => e.id === bildirimOlayi(n)) || null;
+    if (n.type === "varmisin") { const av = ev ? availabilityFor(ev) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null }); }
+    return yanitDurumu(n, { ev, app: inviteAppFor(n) });
+  };
+  const respondNotif = async (n, answer) => {
+    setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+    if (n.dbId) api.markNotifRead(n.dbId);
+    try {
+      if (n.type === "varmisin") {
+        const ev = events.find((e) => e.id === bildirimOlayi(n)); const av = ev ? availabilityFor(ev) : null;
+        const pollId = (n.data && n.data.poll_id) || (av && av.pollId);
+        if (!pollId) throw new Error("Anket bulunamadı");
+        await api.vote(meId, pollId, answer, true);
+        await Promise.all([refreshEvents(), refreshChats()]);
+        showToast(answer === "varim" ? t("Varım olarak işaretlendin ✅") : t("Yokum olarak işaretlendin — organizatör eksiği güncelleyebilir"));
+      } else {
+        const app = inviteAppFor(n); if (!app) throw new Error("Davet bulunamadı");
+        await api.setApplication(app.id, answer === "varim" ? { applicant_approved: true } : { status: "reddedildi" });
+        const a = await refreshApps(); await Promise.all([refreshEvents(), refreshChats(undefined, a)]);
+        showToast(answer === "varim" ? t("Kadrodasın 🎉") : t("Davet reddedildi"));
+      }
+    } catch (e) { fail(e); throw e; }
+  };
 
   useEffect(() => { if (meId && user) refreshMarket(); }, [meId, user && user.city]);
   useEffect(() => { if (meId && user) refreshPosts(); }, [meId, user && user.city]);
@@ -1095,7 +1132,8 @@ export default function LiveApp() {
               onPositionsChange={async (list) => { setMe((m) => ({ ...m, positions: list })); try { await api.updatePositions(meId, list); } catch (e) { fail(e); } }}
               marketMine={myListing} onMarket={() => setView({ name: "editProfile" })}
               onEdit={() => setView({ name: "editProfile", bolum: "kimlik" })} onBringTeam={() => setView({ name: "create", preset: "ekip" })}
-              onSettings={() => setView({ name: "settings" })} onInvite={inviteFriends} onAvatar={changeAvatar} onLogout={logout} onBosSaat={() => setView({ name: "bosSaat" })} />
+              onSettings={() => setView({ name: "settings" })} onInvite={inviteFriends} onAvatar={changeAvatar} onLogout={logout} onBosSaat={() => setView({ name: "bosSaat" })}
+              comments={myComments} />
           )}
 
           {activeEvent && (
@@ -1222,7 +1260,9 @@ export default function LiveApp() {
           )}
           {view.name === "notifications" && (
             <View style={StyleSheet.absoluteFill}>
-              <NotificationsScreen attendance={events.filter((e) => e.mine && e.ended && e.status !== "tamamlandi")} onAttendance={(id) => setView({ name: "attendance", id })} notifications={notifs} onBack={() => setView({ name: "root" })} onOpen={openNotif} onReadAll={readAllNotifs} onSettings={() => setView({ name: "settings" })} />
+              <NotificationsScreen attendance={events.filter((e) => e.mine && e.ended && e.status !== "tamamlandi")} onAttendance={(id) => setView({ name: "attendance", id })} notifications={notifs} onBack={() => setView({ name: "root" })} onOpen={openNotif} onReadAll={readAllNotifs} onSettings={() => setView({ name: "settings" })}
+                answerFor={notifAnswer} onRespond={respondNotif} onRefresh={refreshNotifs} loading={notifsLoading} error={notifsError} onRetry={() => refreshNotifs().catch(() => {})}
+                onFindMatch={() => { setTab("search"); setView({ name: "root" }); }} />
             </View>
           )}
           {attendanceEvent && (
