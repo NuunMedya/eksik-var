@@ -752,7 +752,7 @@ export default function LiveApp() {
     try { await api.changeCity(meId, city); const p = await loadProfile(meId); await refreshEvents(p); showToast(t("{p0} etkinlikleri gösteriliyor", { p0: city })); }
     catch (e) { fail(e); }
   };
-  const deleteAccount = async () => { try { await api.deleteAccount(); showToast(t("Hesabın silindi")); } catch (e) { fail(e); } };
+  const deleteAccount = async () => { try { await api.deleteAccount(); showToast(t("Hesabın silindi")); } catch (e) { fail(e); throw e; } };
   const shareEvent = async (ev) => { try { const r = await Share.share({ message: buildShareText(ev, me) }); if (r.action === Share.sharedAction) showToast(t("Paylaşıldı 🚀")); } catch { /* sessiz */ } };
   const inviteFriends = async () => { try { await Share.share({ message: buildInviteText(me) }); } catch { /* sessiz */ } };
 
@@ -1177,7 +1177,7 @@ export default function LiveApp() {
           {view.name === "kadroDene" && <KadroDeneScreen onSearch={(q) => api.searchUsers(q)} meName={me && me.name} onBack={() => setView({ name: "hub" })} />}
           {view.name === "settings" && (
             <View style={StyleSheet.absoluteFill}>
-              <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount}
+              <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeletePreview={api.accountDeletionSummary}
                 blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang}
                 authEmail={emailState.email} pendingEmail={emailState.pending} onChangePassword={changePassword} onChangeEmail={changeEmail} onVerifyEmail={verifyEmail} />
             </View>
