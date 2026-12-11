@@ -49,7 +49,7 @@ export default function RateScreen({ event, people, onBack, onSubmit, mvpEnabled
     geriAlTimer.current = setTimeout(() => setGeriAl(null), GERI_AL_MS);
   };
   const geriAlYap = () => {
-    if (!geriAl) return;
+    if (!geriAl || busy) return;
     clearTimeout(geriAlTimer.current);
     setRatings(geriAl.prev);
     setGeriAl(null);
@@ -57,6 +57,7 @@ export default function RateScreen({ event, people, onBack, onSubmit, mvpEnabled
 
   const gonder = async () => {
     if (!canSubmit) return;
+    clearTimeout(geriAlTimer.current); setGeriAl(null); // gönderilen anlık görüntü sonradan geri alınamasın
     setBusy(true); setError(null);
     try {
       await onSubmit(ratings, yeniMvp ? mvp : null);
