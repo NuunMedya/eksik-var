@@ -18,6 +18,7 @@ $$;
 grant execute on function public.organizer_iban(uuid) to authenticated;
 
 -- 3) "Ödedim" + isteğe bağlı dekont (mevcut claim_payment'ı korur, üstüne dekont yazar)
+--    NOT: dekont doğrulamalı güncel sürüm odeme-guvenli.sql'de; bu dosyayı yeniden çalıştırırsan ardından onu da çalıştır.
 create or replace function public.claim_payment_proof(p_event uuid, p_url text)
 returns void language plpgsql security definer set search_path = public as $$
 begin

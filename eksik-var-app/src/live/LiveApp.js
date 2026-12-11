@@ -95,6 +95,7 @@ const HATA_MESAJI = {
   erken:                "Sahadayım işareti maç saatine yakın kullanılabilir",
   iban_yok:             "Önce Ayarlar > Ödeme bilgileri'ne IBAN'ını yaz",
   grup_yok:             "Bu maçın grup sohbeti bulunamadı",
+  gecersiz_dekont:      "Dekont yüklenemedi, fotoğrafı yeniden seçip tekrar dene",
 };
 
 const friendly = (e) => {
@@ -789,8 +790,10 @@ export default function LiveApp() {
   const claimPayment = async (eventId) => { try { await api.claimPayment(eventId); await refreshEvents(); showToast(t("Organizatöre bildirildi")); } catch (e) { fail(e); } };
   const [odemeEv, setOdemeEv] = useState(null);
   const odemeOnayla = async (eventId, dekontUri) => {
-    try { await api.claimPaymentWithProof(meId, eventId, dekontUri); olay("odedim", { dekont: !!dekontUri }); await refreshEvents(); showToast(dekontUri ? t("Ödemen ve dekontun organizatöre iletildi") : t("Organizatöre bildirildi")); }
-    catch (e) { fail(e); }
+    try { await api.claimPaymentWithProof(meId, eventId, dekontUri); }
+    catch (e) { hata(e); throw new Error(friendly(e)); }   // ödeme sayfası hatayı düğmenin altında gösterir
+    olay("odedim", { dekont: !!dekontUri }); await refreshEvents().catch(() => {});
+    showToast(dekontUri ? t("Ödemen ve dekontun organizatöre iletildi") : t("Organizatöre bildirildi"));
   };
   const dekontAc = (url) => Linking.openURL(url).catch(() => showToast(t("Dekont açılamadı")));
   const yenidenBol = (eventId) => {
@@ -1400,7 +1403,8 @@ export default function LiveApp() {
             hasListing={!!(myListing && myListing.active)} onShare={sharePost} />
           <OdemeSheet visible={!!odemeEv} ev={odemeEv} amount={odemeEv && odemeEv.myPayment ? odemeEv.myPayment.amount : 0}
             onClose={() => setOdemeEv(null)} loadIban={api.organizerIban}
-            onCopy={(v) => copyText(v)} onPickProof={pickPhoto} onClaim={odemeOnayla} />
+            onCopy={(v) => copyText(v)} onPickProof={pickPhoto} onClaim={odemeOnayla}
+            onAskGroup={() => { const g = odemeEv && groupFor(odemeEv); setOdemeEv(null); if (g) openChat(g.id); else showToast(friendly({ message: "grup_yok" })); }} />
           <Toast text={toast} />
 
           {!hideTabs && (

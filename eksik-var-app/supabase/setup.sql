@@ -1015,14 +1015,26 @@ begin
   update public.participants set checked_in_at = now() where event_id = p_event and user_id = auth.uid();
 end $$;
 
+-- Bildirim yalnız durum gerçekten değiştiyse; 10 dakikada en çok 1 (ayrıntı: odeme-guvenli.sql)
 create or replace function public.claim_payment(p_event uuid)
 returns void language plpgsql security definer set search_path = public as $$
-declare e record;
+declare e record; p record;
 begin
   select * into e from public.events where id = p_event;
   if e is null or not public.katilimci_mi(p_event, auth.uid()) then perform public.hata('yetki_yok'); end if;
+
+  select payment_status, payment_claimed_at into p
+    from public.participants where event_id = p_event and user_id = auth.uid()
+     for update;
+  -- Onaylanmış (odendi) ya da muaf: hiçbir şey değişmez, bildirim yok
+  if p is null or p.payment_status not in ('bekliyor','odedim') then return; end if;
+  -- Az önce zaten "ödedim" dedi: tekrar bildirim yok (10 dakikada en çok 1)
+  if p.payment_status = 'odedim' and p.payment_claimed_at > now() - interval '10 minutes' then return; end if;
+
   update public.participants set payment_status = 'odedim', payment_claimed_at = now()
    where event_id = p_event and user_id = auth.uid() and payment_status in ('bekliyor','odedim');
+  if not found then return; end if;
+
   insert into public.notifications (user_id, type, title, body, data)
   values (e.organizer_id, 'odeme', 'Ödeme bildirimi',
           (select full_name from public.users where id = auth.uid()) || ' "' || e.title || '" için ödedim dedi · onayla',
