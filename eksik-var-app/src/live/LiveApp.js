@@ -848,7 +848,7 @@ export default function LiveApp() {
       await refreshEvents();
       await refreshChats();
       showToast(t("{p0} puan kaydedildi ⭐", { p0: n })); setView({ name: "event", id: eventId });
-    } catch (e) { fail(e); }
+    } catch (e) { hata(e); throw e; } // RateScreen hatayı düğmenin üstünde gösterir, girilen puanlar korunur
   };
   const updateEvent = async (id, f) => {
     try { await api.updateEvent(id, f); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Değişiklikler kaydedildi · kadroya duyuruldu")); setView({ name: "event", id }); }

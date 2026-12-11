@@ -55,6 +55,18 @@ export default function ProfileScreen({ user, pendingRate, onRate, onLogout, onS
         ))}
       </View>
 
+      {pendingRate && (
+        <View style={st.pending} testID="profile-pending-rate">
+          <Text style={{ fontWeight: "900", fontSize: 13, color: C.ink }}>{t("⭐ Bekleyen puanlama")}</Text>
+          <Text style={{ fontSize: 13, color: C.faint, marginTop: 4, lineHeight: 19 }}>
+            "{pendingRate.title}" tamamlandı — takım arkadaşlarını puanla, topluluk puanları herkes için işlesin.
+          </Text>
+          <TouchableOpacity testID="profile-rate-now" onPress={() => onRate(pendingRate.id)} style={st.rateBtn}>
+            <Text style={{ color: "#fff", fontWeight: "900", fontSize: 13 }}>{t("Şimdi puanla")}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
 
       <TouchableOpacity onPress={onEdit} activeOpacity={0.85}
         style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: C.kit, borderRadius: 14, marginHorizontal: 18, marginTop: 12, paddingVertical: 13 }}>
@@ -87,17 +99,6 @@ export default function ProfileScreen({ user, pendingRate, onRate, onLogout, onS
         </View>
       ); })()}
 
-      {pendingRate && (
-        <View style={st.pending}>
-          <Text style={{ fontWeight: "900", fontSize: 13, color: C.ink }}>{t("⭐ Bekleyen puanlama")}</Text>
-          <Text style={{ fontSize: 13, color: C.faint, marginTop: 4, lineHeight: 19 }}>
-            "{pendingRate.title}" tamamlandı — takım arkadaşlarını puanla, topluluk puanları herkes için işlesin.
-          </Text>
-          <TouchableOpacity onPress={() => onRate(pendingRate.id)} style={st.rateBtn}>
-            <Text style={{ color: "#fff", fontWeight: "900", fontSize: 13 }}>{t("Şimdi puanla")}</Text>
-          </TouchableOpacity>
-        </View>
-      )}
 
       {user.role === "isletme" && (
         <TouchableOpacity onPress={onBosSaat} style={st.settingsRow}>
