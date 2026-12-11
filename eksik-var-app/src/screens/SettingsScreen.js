@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, TouchableOpacity, ScrollView, Switch, Alert, Linking, TextInput, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView, Switch, Alert, Linking, TextInput, StyleSheet, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { C, onThemeChange } from "../theme";
 import { Chip, BACK_ICON } from "../components";
@@ -20,6 +20,17 @@ const SCOPES = [
 
 const STARTS = ["21:00", "22:00", "23:00", "00:00"];
 const ENDS = ["07:00", "08:00", "09:00", "10:00"];
+
+// Onay penceresi metni: veritabanındaki delete_own_account() davranışıyla birebir (1-veritabani/24-hesap-silme-iptal.sql)
+export function deleteMessage(ozet) {
+  const satirlar = [t("Hesabın ve profil bilgilerin (ad, telefon, fotoğraf) silinecek.")];
+  if (ozet && ozet.organized > 0) satirlar.push(t("Düzenlediğin {p0} yaklaşan maç iptal edilecek ve oyunculara haber verilecek.", { p0: ozet.organized }));
+  else if (!ozet) satirlar.push(t("Düzenlediğin yaklaşan maçlar iptal edilecek ve oyunculara haber verilecek."));
+  if (ozet && ozet.joined > 0) satirlar.push(t("Kadrosunda olduğun {p0} yaklaşan maçtaki yerin boşaltılacak.", { p0: ozet.joined }));
+  satirlar.push(t("Düzenlediğin maçların kayıtları silinir. Başka maçlardaki geçmiş kadro ve verdiğin puanlar \"Silinmiş oyuncu\" olarak anonim kalır."));
+  satirlar.push(t("Bu işlem geri alınamaz."));
+  return satirlar.join("\n\n");
+}
 
 function Option({ selected, title, desc, icons, onPress }) {
   return (
@@ -153,18 +164,27 @@ function GuvenlikBolumu({ authEmail, pendingEmail, onChangePassword, onChangeEma
   );
 }
 
-export default function SettingsScreen({ settings, onChange, onBack, onDeleteAccount, blockedCount = 0, onBlocked, paymentDetails = null, onSaveIban = () => {}, onTheme = () => {}, onLang = () => {}, authEmail = null, pendingEmail = null, onChangePassword = null, onChangeEmail = null, onVerifyEmail = null }) {
+export default function SettingsScreen({ settings, onChange, onBack, onDeleteAccount, blockedCount = 0, onBlocked, paymentDetails = null, onSaveIban = () => {}, onTheme = () => {}, onLang = () => {}, authEmail = null, pendingEmail = null, onChangePassword = null, onChangeEmail = null, onVerifyEmail = null, onDeletePreview = null }) {
   const themeMode = getThemeMode(); const [iban, setIban] = React.useState(paymentDetails ? paymentDetails.iban : "");
   const [holder, setHolder] = React.useState(paymentDetails ? paymentDetails.holder : "");
   const ibanOk = isValidIban(iban);
   const { contact, notif } = settings;
   const open = (url) => Linking.openURL(url).catch(() => {});
-  const confirmDelete = () =>
-    Alert.alert(
-      "Hesabımı sil",
-      "Hesabın ve profil bilgilerin silinecek; kadro ve puan kayıtların anonim olarak kalacak. Bu işlem geri alınamaz.",
-      [{ text: t("Vazgeç"), style: "cancel" }, { text: t("Hesabımı sil"), style: "destructive", onPress: onDeleteAccount }]
-    );
+  const [deleting, setDeleting] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState(false);
+  const runDelete = async () => {
+    setDeleting(true); setDeleteError(false);
+    try { await onDeleteAccount(); }
+    catch { setDeleteError(true); }
+    finally { setDeleting(false); }
+  };
+  const confirmDelete = async () => {
+    if (deleting) return;
+    let ozet = null;
+    if (onDeletePreview) { try { ozet = await onDeletePreview(); } catch { ozet = null; } }
+    Alert.alert(t("Hesabımı sil"), deleteMessage(ozet),
+      [{ text: t("Vazgeç"), style: "cancel" }, { text: t("Hesabımı sil"), style: "destructive", onPress: runDelete }]);
+  };
   const setContact = (patch) => onChange({ ...settings, contact: { ...contact, ...patch } });
   const setQuiet = (patch) => setContact({ quiet: { ...contact.quiet, ...patch } });
   const setNotif = (patch) => onChange({ ...settings, notif: { ...notif, ...patch } });
@@ -335,13 +355,19 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
               <Ionicons name="open-outline" size={16} color={C.faint} />
             </TouchableOpacity>
           ))}
-          <TouchableOpacity onPress={confirmDelete} style={[st.row, { borderTopWidth: 1, borderTopColor: C.line }]}>
-            <Ionicons name="trash-outline" size={18} color={C.danger} style={{ width: 26 }} />
+          <TouchableOpacity testID="hesap-sil" onPress={confirmDelete} disabled={deleting} accessibilityRole="button" accessibilityState={{ busy: deleting, disabled: deleting }} style={[st.row, { borderTopWidth: 1, borderTopColor: C.line }, deleting && { opacity: 0.6 }]}>
+            {deleting ? <ActivityIndicator size="small" color={C.danger} style={{ width: 26 }} /> : <Ionicons name="trash-outline" size={18} color={C.danger} style={{ width: 26 }} />}
             <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: "800", fontSize: 14, color: C.danger }}>{t("Hesabımı sil")}</Text>
-              <Text style={{ fontSize: 12, color: C.faint, marginTop: 1 }}>{t("Profilin silinir, kayıtların anonimleşir. Geri alınamaz.")}</Text>
+              <Text style={{ fontWeight: "800", fontSize: 14, color: C.danger }}>{deleting ? t("Hesap siliniyor…") : t("Hesabımı sil")}</Text>
+              <Text style={{ fontSize: 12, color: C.faint, marginTop: 1 }}>{t("Profilin silinir, yaklaşan maçların iptal edilip oyunculara haber verilir. Geri alınamaz.")}</Text>
             </View>
           </TouchableOpacity>
+          {deleteError ? (
+            <TouchableOpacity testID="hesap-sil-hata" onPress={confirmDelete} accessibilityRole="button" style={st.deleteError}>
+              <Ionicons name="alert-circle" size={16} color={C.danger} />
+              <Text style={{ flex: 1, fontSize: 12, fontWeight: "700", color: C.danger }}>{t("Hesap silinemedi, tekrar dene")}</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </ScrollView>
     </View>
@@ -370,6 +396,7 @@ const mkSt = () => StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 4 },
   label: { fontSize: 11, fontWeight: "800", letterSpacing: 0.6, color: C.faint, marginBottom: 6 },
   note: { fontSize: 11, color: C.faint, marginTop: 4, marginHorizontal: 8, marginBottom: 4, lineHeight: 16 },
+  deleteError: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6, paddingVertical: 9, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: C.danger, backgroundColor: C.surface },
 });
 let st = mkSt();
 onThemeChange(() => { st = mkSt(); });

@@ -287,6 +287,13 @@ export async function uploadAvatar(uid, uri) {
   await supabase.from("users").update({ avatar_url: url }).eq("id", uid);
   return url;
 }
+// Onay penceresi için: kaç yaklaşan maç iptal edilecek / kaç maçta yer boşaltılacak (24. migrasyon)
+export async function accountDeletionSummary() {
+  const { data, error } = await supabase.rpc("account_deletion_summary");
+  if (error) throw error;
+  const r = Array.isArray(data) ? data[0] : data;
+  return { organized: (r && r.organized_upcoming) || 0, joined: (r && r.joined_upcoming) || 0 };
+}
 export async function deleteAccount() {
   const { error } = await supabase.rpc("delete_own_account");
   if (error) throw error;
@@ -954,7 +961,7 @@ export async function getPublicProfile(userId) {
     .eq("rated_id", userId).order("created_at", { ascending: false }).limit(30);
   return {
     user: mapUser(u),
-    comments: (rs || []).map((r) => ({ from: r.rater ? r.rater.full_name : "Kullanıcı", avatar: r.rater ? r.rater.avatar_url : null,
+    comments: (rs || []).map((r) => ({ from: r.rater ? r.rater.full_name : "Silinmiş oyuncu", avatar: r.rater ? r.rater.avatar_url : null,
       stars: r.score, text: r.comment, event: r.event ? r.event.title : "", time: fmtTime(r.created_at) })),
   };
 }
