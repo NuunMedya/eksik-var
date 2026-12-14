@@ -128,20 +128,33 @@ export default function ChatRoomScreen({
   const sesParse = (m) => sesCoz(m.text);
   const [sesDurum, setSesDurum] = useState({});   // mesaj id → "yukleniyor" | "hata"
   const sesIstek = useRef(0);                      // son oynatma isteği
+  // Ekrandan çıkınca: süre sayacı, mikrofon kaydı ve çalan sesli mesaj dursun
+  useEffect(() => () => {
+    clearInterval(recTimer.current); recTimer.current = null;
+    if (kayitRef.current) { kayitRef.current = false; try { recorder.stop(); } catch {} }
+    sesIstek.current++;   // imza beklenen ses, ekran kapandıktan sonra çalmasın
+    try { if (soundRef.current) soundRef.current.remove(); } catch {}
+    soundRef.current = null;
+  }, []);
+  const kayitRef = useRef(false);
   const kayitBaslat = async () => {
+    if (kayitRef.current) return;      // çift dokunuş iki sayaç başlatıyordu
+    kayitRef.current = true;
     try {
       const izin = await AudioModule.requestRecordingPermissionsAsync();
-      if (!izin.granted) return;
+      if (!izin.granted) { kayitRef.current = false; return; }
       await AudioModule.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       recorder.record();
       setRec(true); setRecSec(0);
+      clearInterval(recTimer.current);
       recTimer.current = setInterval(() => setRecSec((x) => x + 1), 1000);
-    } catch {}
+    } catch { kayitRef.current = false; }
   };
   const kayitBitir = async (gonder) => {
-    clearInterval(recTimer.current);
+    clearInterval(recTimer.current); recTimer.current = null;
     if (!rec) return;
+    kayitRef.current = false;
     setRec(null);
     try {
       await recorder.stop();
