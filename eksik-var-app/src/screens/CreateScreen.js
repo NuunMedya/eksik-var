@@ -100,9 +100,10 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
   );
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const tooMany = Number(f.needed) > Number(f.capacity);
+  const tooManyPos = specified > Number(f.needed);
   const valid = rakip
     ? step1Ok && f.dateISO
-    : step1Ok && f.dateISO && Number(f.needed) > 0 && !tooMany;
+    : step1Ok && f.dateISO && Number(f.needed) > 0 && !tooMany && !tooManyPos;
   const submit = () => onCreate(Object.assign(rakip
     ? { ...f, title: f.title.trim() || `${f.format} rakip · ${GUNLER_UZUN[f.weekday]} ${f.time}`, needed: "1", capacity: String(Math.max(1, Math.round((formatPlayers(f.cat, f.format) || 14) / 2))), needs: {}, recurrence: "yok" }
     : f, { preset }));
@@ -324,7 +325,11 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
           </View>
           <View style={{ flex: 1 }}>
             <Field label={t("Eksik sayısı")}>
-              <Input keyboardType="number-pad" value={f.needed} onChangeText={set("needed")} />
+              <Input keyboardType="number-pad" value={f.needed} onChangeText={(v) => setF((s) => {
+                // eksik sayısı küçülünce mevki kotaları toplamı onu aşmasın
+                const top = Object.values(s.needs).reduce((a, b) => a + b, 0);
+                return { ...s, needed: v, needs: top > Number(v) ? {} : s.needs };
+              })} />
             </Field>
           </View>
           <View style={{ flex: 1 }}>
@@ -402,6 +407,11 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         {tooMany && (
           <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit }}>
             {t("Eksik sayısı toplam kadrodan büyük olamaz.")}
+          </Text>
+        )}
+        {!rakip && tooManyPos && (
+          <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit }}>
+            {t("Aranan mevkilerin toplamı eksik sayısını aşamaz.")}
           </Text>
         )}</View>)}
         {step === 3 && (
