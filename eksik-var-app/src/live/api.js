@@ -868,7 +868,23 @@ export async function listNotifications() {
   return data.map((n) => ({ id: String(n.id), dbId: n.id, type: n.type, title: n.title, body: n.body || "", time: fmtTime(n.created_at), at: n.created_at, read: !!n.is_read, data: n.data || {} }));
 }
 export const markNotifRead = (dbId) => supabase.from("notifications").update({ is_read: true }).eq("id", dbId);
-export const savePushToken = (uid, token) => supabase.from("users").update({ push_token: token }).eq("id", uid);
+// Belirteci bu hesaba yazar ve aynı belirteci taşıyan diğer hesaplardan siler (push-belirteci.sql).
+// Sunucuda RPC henüz yoksa eski yola (doğrudan update) düşer. { error } döner; atmaz.
+export async function savePushToken(uid, token) {
+  const r = await supabase.rpc("claim_push_token", { p_token: token });
+  if (!r.error) return r;
+  if (r.error.code === "PGRST202" || r.error.code === "42883") return supabase.from("users").update({ push_token: token }).eq("id", uid);
+  return r;
+}
+// Çıkışta bu cihazın belirtecini hesaptan sil (signOut'tan ÖNCE; oturum gerektirir). Çevrimdışıysa sessizce geçer.
+export async function clearPushToken(uid) {
+  try {
+    await Promise.race([
+      supabase.from("users").update({ push_token: null }).eq("id", uid),
+      new Promise((res) => setTimeout(res, 4000)),
+    ]);
+  } catch { /* sessiz: yeni giriş belirteci sahiplenince eski satır sunucuda temizlenir */ }
+}
 export const markAllNotifsRead = () => supabase.from("notifications").update({ is_read: true }).eq("is_read", false);
 export async function logCall(meId, calleeId) {
   const { data, error } = await supabase.from("calls").insert({ caller_id: meId, callee_id: calleeId }).select("id, status").single();
