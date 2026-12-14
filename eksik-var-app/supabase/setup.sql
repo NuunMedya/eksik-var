@@ -573,7 +573,7 @@ begin
     insert into public.participants (event_id, user_id, position)
     values (new.event_id, new.applicant_id, new.position) on conflict do nothing;
     insert into public.notifications (user_id, type, title, body, data)
-    values (new.applicant_id, 'onay', 'Kadrodasın 🎉', e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI'),
+    values (new.applicant_id, 'onay', 'Kadrodasın 🎉', e.title || ' · ' || to_char(e.event_date at time zone 'Europe/Istanbul', 'DD.MM HH24:MI'),
             jsonb_build_object('eventId', e.id));
   elsif new.status = 'reddedildi' and old.status <> 'reddedildi' then
     insert into public.notifications (user_id, type, title, body, data)
@@ -874,11 +874,11 @@ begin
    where type = 'grup' and (event_id = p_event or (series_id is not null and series_id = e.series_id)) limit 1;
   if v_conv is null then perform public.hata('grup_yok'); end if;
   insert into public.polls (conversation_id, event_id, kind, question, options, multiple, created_by)
-  values (v_conv, p_event, 'varmisin', 'Bu hafta var mısın? · ' || to_char(e.event_date, 'DD.MM HH24:MI'),
+  values (v_conv, p_event, 'varmisin', 'Bu hafta var mısın? · ' || to_char(e.event_date at time zone 'Europe/Istanbul', 'DD.MM HH24:MI'),
           '[{"id":"varim","text":"Varım ✅"},{"id":"yokum","text":"Yokum ❌"},{"id":"belirsiz","text":"Belli değil 🤔"}]'::jsonb,
           false, auth.uid()) returning id into v_poll;
   insert into public.messages (conversation_id, sender_id, type, content, poll_id)
-  values (v_conv, auth.uid(), 'metin', '📊 Bu hafta var mısın? · ' || to_char(e.event_date, 'DD.MM HH24:MI'), v_poll);
+  values (v_conv, auth.uid(), 'metin', '📊 Bu hafta var mısın? · ' || to_char(e.event_date at time zone 'Europe/Istanbul', 'DD.MM HH24:MI'), v_poll);
   update public.events set availability_asked_at = now(), availability_poll_id = v_poll where id = p_event;
   return v_poll;
 end $$;
@@ -1901,11 +1901,13 @@ do $$
 begin
   if exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'buckets') then
     insert into storage.buckets (id, name, public) values ('avatars', 'avatars', true) on conflict (id) do nothing;
-    insert into storage.buckets (id, name, public) values ('chat', 'chat', true) on conflict (id) do nothing;
+    -- chat kovası GİZLİ: dekont, ses ve sohbet fotoğrafları yalnız imzalı bağlantıyla açılır (bkz. chat-gizli.sql)
+    insert into storage.buckets (id, name, public) values ('chat', 'chat', false) on conflict (id) do nothing;
+    update storage.buckets set public = false where id = 'chat' and public;
     insert into storage.buckets (id, name, public) values ('sponsors', 'sponsors', true) on conflict (id) do nothing;
     insert into storage.buckets (id, name, public) values ('posts', 'posts', true) on conflict (id) do nothing;
     execute 'drop policy if exists p_storage_read on storage.objects';
-    execute $p$create policy p_storage_read on storage.objects for select using (bucket_id in ('avatars','chat','sponsors','posts'))$p$;
+    execute $p$create policy p_storage_read on storage.objects for select using (bucket_id in ('avatars','sponsors','posts'))$p$;
     execute 'drop policy if exists p_storage_write on storage.objects';
     execute $p$create policy p_storage_write on storage.objects for insert to authenticated
       with check (bucket_id in ('avatars','chat','posts') and (storage.foldername(name))[1] = auth.uid()::text)$p$;
@@ -1975,4 +1977,4 @@ begin
   end if;
 end $$;
 
--- Bitti. Sıradaki adım: seed_iller.sql
+-- Bitti. Sıradaki adımlar: seed_iller.sql, ardından chat-gizli.sql (chat kovası okuma kuralı)
