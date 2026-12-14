@@ -1,0 +1,24 @@
+# Arama: süzgeç boşluğu → 'Süzgeçleri temizle' sonuçları geri getirir.
+# Çalıştırma: APP_ID=<bundle id> maestro test .maestro/arama-suzgec.yaml   (önce: maestro check-syntax)
+# Varsayım: "halı saha" araması en az bir etkinlik döndürür, ama hiçbiri hem ücretsiz hem "İleri" değildir.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Keşfet"
+- tapOn: "Etkinlikler"
+- tapOn: "Etkinlik, saha ya da ilçe ara"
+- inputText: "halı saha"
+- tapOn: "Ücretsiz"
+- tapOn: "İleri"
+- assertVisible:
+    id: "arama-suzgec-rozet"
+- assertVisible:
+    id: "arama-suzgec-bos"
+- assertNotVisible:
+    id: "arama-sonuc-yok"
+- tapOn:
+    id: "arama-suzgec-temizle"
+- assertNotVisible:
+    id: "arama-suzgec-bos"
+- assertNotVisible:
+    id: "arama-suzgec-rozet"

@@ -10,6 +10,7 @@ fs.writeFileSync(tmp, fs.readFileSync(path.join(here, "../src/data.js"), "utf8")
 const d = await import(tmp); fs.unlinkSync(tmp);
 const lineup = await import("../src/lineup.js");
 const jr = await import("../src/journey.js");
+const arm = await import("../src/aramaDurum.js");
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("✓", name); };
 
 t("normalizePhone: Türkiye cep biçimleri", () => {
@@ -431,5 +432,34 @@ t("IBAN: mod-97, maske ve satır içi hata", () => {
   assert.match(d.ibanError("TR33 0006"), /26 karakter/);
   assert.match(d.ibanError("TR34 0006 1005 1978 6457 8413 26"), /geçersiz/);
   assert.equal(d.ibanError("TR33 0006 1005 1978 6457 8413 26"), null);
+});
+t("arama: hata, süzgeç boşluğu ve gerçekten sonuç yok ayrışır", () => {
+  const ham = [{ id: 1, cat: 1, price: 0, level: "Orta" }, { id: 2, cat: 1, price: 100, level: "İleri" }, { id: 3, cat: 2, price: 50, level: "İleri" }];
+  const sz = arm.aktifSuzgecler({ free: true, level: "İleri" });
+  const gorunen = arm.suzgecUygula(ham, sz);
+  assert.equal(gorunen.length, 0);
+  assert.equal(arm.aramaDurumu({ loading: false, hata: "ağ", ham: [], gorunen: [] }), "hata");     // ağ hatası "sonuç yok" değildir
+  assert.equal(arm.aramaDurumu({ loading: false, hata: null, ham, gorunen }), "suzgec");
+  assert.equal(arm.aramaDurumu({ loading: false, hata: null, ham: [], gorunen: [] }), "bos");
+  assert.equal(arm.aramaDurumu({ loading: true, hata: null, ham: [], gorunen: [] }), "yukleniyor");
+  assert.equal(arm.aramaDurumu({ loading: true, hata: null, ham, gorunen: ham }), "liste");         // yenilenirken eski liste kalır
+  const a = arm.suzgecAnalizi(ham, sz);
+  assert.equal(a.toplam, 3); assert.deepEqual([a.enCok.id, a.enCok.elenen], ["free", 2]);
+  assert.equal(arm.suzgecUygula(ham, arm.aktifSuzgecler({})).length, 3);                             // temizle → hepsi geri
+});
+t("arama: belirtme eki ve ilçe önerileri", () => {
+  assert.deepEqual(["Ücretsiz", "İleri", "Orta", "Futbol", "Başlangıç", "Tenis", "Voleybol"].map(arm.belirtmeEki), ["i", "yi", "yı", "u", "ı", "i", "u"]);
+  const ilceler = ["Ataşehir", "Kadıköy", "Maltepe", "Üsküdar", "Beşiktaş"];
+  assert.deepEqual(arm.ilceOnerileri({ ilceler, term: "kadıköy halı saha", kendiIlcem: "Üsküdar", yogunluk: { Maltepe: 4 } }), ["Üsküdar", "Maltepe", "Ataşehir"]);
+  assert.equal(arm.ilceyleAra("kadıköy halı saha", ilceler, "Maltepe"), "Maltepe halı saha");
+  assert.equal(arm.ilceyleAra("gece maçı", ilceler, "Ataşehir"), "Ataşehir");
+  assert.equal(arm.ilceyleAra("ÜSKÜDAR", ilceler, "Ataşehir"), "Ataşehir");
+  // Bir ilçe adı ötekinin içinde geçebilir: Denizli'de "Kale" ⊂ "Pamukkale"
+  const den = ["Acıpayam", "Kale", "Pamukkale", "Tavas"];
+  assert.equal(arm.metindekiIlce("Pamukkale halı saha", den), "Pamukkale");
+  assert.equal(arm.ilceyleAra("Pamukkale halı saha", den, "Acıpayam"), "Acıpayam halı saha");
+  assert.equal(arm.ilceyleAra("kale maçı", den, "Tavas"), "Tavas maçı");
+  assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
+  assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
 });
 console.log(`\n${n} test geçti`);
