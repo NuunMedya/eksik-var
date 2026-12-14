@@ -33,16 +33,29 @@ s,d=req("POST","/rest/v1/rpc/organizer_iban",{"p_event":evId},None)
 check("katılımcı olmayan (anon) göremiyor", not (s==200 and d))
 
 print("6) Dekontlu 'Ödedim'")
+def odeme_bildirimi():
+    s,d=req("GET",f"/rest/v1/notifications?user_id=eq.{orgId}&type=eq.odeme&select=id",None,orgT)
+    return len(d) if s==200 and isinstance(d,list) else -1
 s,d=req("POST","/rest/v1/rpc/claim_payment_proof",{"p_event":evId,"p_url":"https://example.com/dekont.jpg"},oyT)
-check(f"claim_payment_proof ({s})", s in (200,204))
+check(f"dış bağlantı dekont olarak reddedildi ({s})", s>=400 and "gecersiz_dekont" in str(d))   # odeme-guvenli.sql
+yol=f"{oyId}/dekont-{evId}-e2e.jpg"
+s,d=req("POST","/rest/v1/rpc/claim_payment_proof",{"p_event":evId,"p_url":yol},oyT)
+check(f"claim_payment_proof kendi dekontuyla ({s})", s in (200,204))
 s,d=req("GET",f"/rest/v1/v_event_payments?event_id=eq.{evId}&select=full_name,status,proof_url,amount",None,orgT)
 row=(d or [{}])[0] if s==200 else {}
-check("organizatör listede 'odedim' + dekont + 180₺ görüyor", row.get("status")=="odedim" and row.get("proof_url","").endswith("dekont.jpg") and float(row.get("amount",0))==180)
+check("organizatör listede 'odedim' + dekont + 180₺ görüyor", row.get("status")=="odedim" and (row.get("proof_url") or "").endswith("-e2e.jpg") and float(row.get("amount",0))==180)
+n1=odeme_bildirimi()
+s,_=req("POST","/rest/v1/rpc/claim_payment",{"p_event":evId},oyT)
+check(f"hemen ikinci 'ödedim' yeni bildirim üretmiyor ({s}, {n1}→{odeme_bildirimi()})", s in (200,204) and n1>=1 and odeme_bildirimi()==n1)
 
 print("7) Organizatör onaylar")
 s,d=req("POST","/rest/v1/rpc/confirm_payment",{"p_event":evId,"p_user":oyId,"p_status":"odendi"},orgT)
 s2,d2=req("GET",f"/rest/v1/v_event_payments?event_id=eq.{evId}&select=status",None,oyT)
 check("durum 'odendi'", s2==200 and d2 and d2[0]["status"]=="odendi")
+n2=odeme_bildirimi()
+for _ in range(3): req("POST","/rest/v1/rpc/claim_payment",{"p_event":evId},oyT)
+s2,d2=req("GET",f"/rest/v1/v_event_payments?event_id=eq.{evId}&select=status",None,oyT)
+check(f"onaylanmış kişi 3 kez 'ödedim' → 0 yeni bildirim, durum korunur ({n2}→{odeme_bildirimi()})", odeme_bildirimi()==n2 and d2 and d2[0]["status"]=="odendi")
 
 print("8) Temizlik")
 s,_=req("DELETE",f"/rest/v1/events?id=eq.{evId}",None,orgT,"return=minimal"); check(f"maç silindi ({s})", s==204)

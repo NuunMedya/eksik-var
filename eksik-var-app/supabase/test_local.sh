@@ -13,3 +13,7 @@ for i in 1 2; do run chat-gizli.sql > /dev/null 2>&1 || run chat-gizli.sql; done
 echo "✓ chat-gizli.sql iki kez de sorunsuz (yeniden çalıştırılabilir)"
 run test/guvenlik_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run test/chat_gizli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Ödeme: kolay ödeme → güvenli "ödedim" yaması (iki kez: yeniden çalıştırılabilir olmalı)
+run odeme-kolay.sql > /dev/null
+run odeme-guvenli.sql > /dev/null 2>&1 && run odeme-guvenli.sql > /dev/null 2>&1 && echo "✓ odeme-guvenli.sql iki kez sorunsuz"
+run test/odeme_guvenli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
