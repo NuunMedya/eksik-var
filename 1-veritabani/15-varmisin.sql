@@ -26,7 +26,7 @@ BEGIN
     IF grp IS NULL THEN RAISE EXCEPTION 'GRUP_YOK'; END IF;
     SELECT id INTO pid FROM polls WHERE event_id = p_event AND kind = 'varmisin';
     IF pid IS NOT NULL THEN RETURN pid; END IF;                       -- zaten soruldu
-    q := 'Bu hafta var mısın? · ' || to_char(e.event_date, 'DD.MM HH24:MI');
+    q := 'Bu hafta var mısın? · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI');
     INSERT INTO polls (conversation_id, created_by, question, options, multiple, event_id, kind)
     VALUES (grp, e.organizer_id, q,
             '[{"id":"varim","text":"Varım ✅"},{"id":"yokum","text":"Yokum ❌"},{"id":"belirsiz","text":"Belli değil 🤔"}]'::jsonb,
@@ -34,7 +34,7 @@ BEGIN
     INSERT INTO messages (conversation_id, sender_id, content, poll_id) VALUES (grp, e.organizer_id, '📊 ' || q, pid);
     FOR m IN SELECT user_id FROM conversation_members WHERE conversation_id = grp AND user_id <> e.organizer_id LOOP
         PERFORM notify_user(m.user_id, 'varmisin', 'Bu hafta var mısın?',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' — bir dokunuşla cevapla',
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' — bir dokunuşla cevapla',
             jsonb_build_object('event_id', p_event, 'conversation_id', grp, 'poll_id', pid));
     END LOOP;
     UPDATE events SET availability_asked_at = now() WHERE id = p_event;

@@ -146,16 +146,16 @@ BEGIN
     SELECT * INTO e FROM events WHERE id = NEW.event_id;
     IF NEW.from_waitlist THEN
         PERFORM notify_user(NEW.applicant_id, 'yedek', 'Yer açıldı! 🎉',
-            e.title || ' · ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
+            e.title || ' · ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
+        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
         RETURN NEW;
     END IF;
     IF NEW.invited_by IS NOT NULL THEN
         SELECT full_name INTO oname FROM users WHERE id = NEW.invited_by;
         PERFORM notify_user(NEW.applicant_id, 'davet', split_part(oname, ' ', 1) || ' seni kadroya davet etti',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (NEW.conversation_id, NULL, 'sistem', oname || ' seni "' || e.title || '" kadrosuna davet etti. Kabul edersen yerin kesinleşir.');

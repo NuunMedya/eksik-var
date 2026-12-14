@@ -42,7 +42,7 @@ BEGIN
     IF NEW.invited_by IS NOT NULL THEN
         SELECT full_name INTO oname FROM users WHERE id = NEW.invited_by;
         PERFORM notify_user(NEW.applicant_id, 'davet', split_part(oname, ' ', 1) || ' seni kadroya davet etti',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (NEW.conversation_id, NULL, 'sistem', oname || ' seni "' || e.title || '" kadrosuna davet etti. Kabul edersen yerin kesinleşir.');
@@ -72,7 +72,7 @@ BEGIN
     IF NEW.status = 'onaylandi' AND OLD.status <> 'onaylandi' THEN
         grp := group_conversation_for(NEW.event_id);
         PERFORM notify_user(NEW.applicant_id, 'kadro', 'Kadrodasın! 🎉',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
             jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
         PERFORM notify_user(e.organizer_id, CASE WHEN e.filled_count >= e.needed_count THEN 'doldu' ELSE 'kadro' END,
             CASE WHEN e.filled_count >= e.needed_count THEN 'Kadro tamamlandı 🏆' ELSE 'Kadroya katılım' END,
