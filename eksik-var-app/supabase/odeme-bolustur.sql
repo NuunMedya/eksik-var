@@ -24,7 +24,7 @@ language plpgsql security definer set search_path = public as $$
 declare e record; n int; yeni int;
 begin
   select * into e from public.events where id = p_event;
-  if e is null or e.organizer_id <> auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
   if e.total_cost is null or e.total_cost <= 0 then perform public.hata('toplam_ucret_yok'); end if;
   n := public.odeyen_sayisi(p_event);
   yeni := ceil(e.total_cost / n);

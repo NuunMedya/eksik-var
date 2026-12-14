@@ -15,6 +15,8 @@ create function pg_temp.anon() returns void language plpgsql as $$
 begin execute 'set local role anon'; perform set_config('app.uid', '', true); end $$;
 create function pg_temp.yonetici() returns void language plpgsql as $$
 begin execute 'reset role'; perform set_config('app.uid', '', true); end $$;
+-- setup.sql fonksiyonların varsayılan PUBLIC EXECUTE'unu kaldırdığı için yardımcılara açıkça izin ver
+grant execute on function pg_temp.gec(text), pg_temp.ol(uuid), pg_temp.anon(), pg_temp.yonetici() to public;
 
 do $gizli$
 declare
