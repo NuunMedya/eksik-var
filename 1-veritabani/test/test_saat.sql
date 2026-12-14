@@ -1,4 +1,4 @@
--- Bildirim/sohbet metinlerinde maç saati Türkiye saatiyle yazılır (24-saat-dilimi.sql)
+-- Bildirim/sohbet metinlerinde maç saati Türkiye saatiyle yazılır (25-saat-dilimi.sql)
 SET timezone = 'UTC';   -- Supabase varsayılanı
 DO $$
 DECLARE ali UUID; zey UUID; ev UUID; ev2 UUID; app UUID; b TEXT; t21 timestamptz; t01 timestamptz; gun TEXT;

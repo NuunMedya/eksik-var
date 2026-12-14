@@ -5,7 +5,7 @@
 --  ve kalıcıdır. Maç tamamlanınca gelecek hafta otomatik açılır.
 -- ============================================================
 
--- Türkiye saatiyle biçimleme (bkz. 24-saat-dilimi.sql)
+-- Türkiye saatiyle biçimleme (bkz. 25-saat-dilimi.sql)
 CREATE OR REPLACE FUNCTION public.tr_saat(ts timestamptz, fmt text) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
   SELECT to_char(ts AT TIME ZONE 'Europe/Istanbul', fmt)
