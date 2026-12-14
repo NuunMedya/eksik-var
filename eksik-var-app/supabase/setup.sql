@@ -1881,11 +1881,13 @@ do $$
 begin
   if exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'buckets') then
     insert into storage.buckets (id, name, public) values ('avatars', 'avatars', true) on conflict (id) do nothing;
-    insert into storage.buckets (id, name, public) values ('chat', 'chat', true) on conflict (id) do nothing;
+    -- chat kovası GİZLİ: dekont, ses ve sohbet fotoğrafları yalnız imzalı bağlantıyla açılır (bkz. chat-gizli.sql)
+    insert into storage.buckets (id, name, public) values ('chat', 'chat', false) on conflict (id) do nothing;
+    update storage.buckets set public = false where id = 'chat' and public;
     insert into storage.buckets (id, name, public) values ('sponsors', 'sponsors', true) on conflict (id) do nothing;
     insert into storage.buckets (id, name, public) values ('posts', 'posts', true) on conflict (id) do nothing;
     execute 'drop policy if exists p_storage_read on storage.objects';
-    execute $p$create policy p_storage_read on storage.objects for select using (bucket_id in ('avatars','chat','sponsors','posts'))$p$;
+    execute $p$create policy p_storage_read on storage.objects for select using (bucket_id in ('avatars','sponsors','posts'))$p$;
     execute 'drop policy if exists p_storage_write on storage.objects';
     execute $p$create policy p_storage_write on storage.objects for insert to authenticated
       with check (bucket_id in ('avatars','chat','posts') and (storage.foldername(name))[1] = auth.uid()::text)$p$;
@@ -1910,4 +1912,4 @@ begin
 exception when duplicate_object then null;
 end $$;
 
--- Bitti. Sıradaki adım: seed_iller.sql
+-- Bitti. Sıradaki adımlar: seed_iller.sql, ardından chat-gizli.sql (chat kovası okuma kuralı)
