@@ -15,7 +15,7 @@ export const LIGHT = {
   waBg: "#EAEEF3", waMine: "#E1F2E9", waNotice: "#EAEEF3",
   mist: "#A9B8C9", gray: "#9AA6B4", danger: "#D04A4A",
   placeholder: "#9AA6B4",
-  role: "#5B3FD6", roleSoft: "#EEE9FD",            // hakem/kameraman (görev) hapları
+  role: "#5B3FD6", roleSoft: "#EEE9FD",            // hakem/kameraman (görev): roleSoft üstünde metin AA
   saatZemin: "#1B2838", saatEtiket: "#7FD4A5",     // akış kartındaki saat bloğu
   isDark: false,
 };
@@ -30,7 +30,7 @@ export const DARK = {
   waBg: "#0F1620", waMine: "#173125", waNotice: "#1C2838",
   mist: "#A9B8C9", gray: "#6B7A8C", danger: "#FF7B7B",
   placeholder: "#6B7A8C",
-  role: "#B9A6FF", roleSoft: "#2A2350",
+  role: "#A18BFF", roleSoft: "#2A2350",
   saatZemin: "#1C2838", saatEtiket: "#7FD4A5",
   isDark: true,
 };

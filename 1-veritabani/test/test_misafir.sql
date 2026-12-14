@@ -28,8 +28,9 @@ BEGIN
   UPDATE guest_records SET attendance = 'katildi' WHERE event_id = ser;  GET DIAGNOSTICS n = ROW_COUNT;  ASSERT n = 0, 'üye yoklama yazamaz';
   PERFORM set_config('request.jwt.claim.sub', cem::text, true);
   SELECT count(*) INTO n FROM v_event_guests WHERE event_id = ser;  ASSERT n = 0, 'yabancı göremez';
+  -- (eski hâli kendi RAISE'ini de yakalıyordu; yabancı ekleyebildiği hâlde test geçiyordu)
   BEGIN INSERT INTO guests(owner_id, series_id, name) VALUES (cem, ser, 'Sahte'); RAISE EXCEPTION 'yabancı ekleyememeli';
-  EXCEPTION WHEN insufficient_privilege OR raise_exception THEN NULL; END;
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   RAISE NOTICE '✓ 2  Görünürlük ve yazma yetkisi';
 
   -- 3) Yoklama ve ödeme: organizatör işaretler
