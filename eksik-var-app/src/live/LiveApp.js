@@ -522,18 +522,20 @@ export default function LiveApp() {
   /* ---------- push: belirteci kaydet, dokununca yönlendir ---------- */
   const [pushTap, setPushTap] = useState(null);
   const pushAsked = useRef(false);
+  const [pushKapali, setPushKapali] = useState(false);   // belirteç kaydedilemedi → Ayarlar'da "Bildirimler bu cihazda kapalı"
+  const pushKaydet = async (token) => { if (!token || !meId) return; const r = await api.savePushToken(meId, token).catch((e) => ({ error: e })); setPushKapali(!!r?.error); };
   const askPush = async () => {          // ilk kadroya giriş / ilk ilan sonrasında, gerekçesiyle
     if (pushAsked.current || !meId) return; pushAsked.current = true;
     const flag = await AsyncStorage.getItem("ev_push_asked").catch(() => null);
-    if (flag) { const token = await registerForPush(); if (token) api.savePushToken(meId, token); return; }
+    if (flag) { pushKaydet(await registerForPush()); return; }
     Alert.alert(t("Maçı kaçırma"), t("Başvurun onaylanınca, kadro dolunca ve maça 2 saat kala haber verelim mi?"), [
       { text: t("Şimdi değil"), style: "cancel", onPress: () => { pushAsked.current = false; } },
-      { text: t("Evet, bildir"), onPress: async () => { AsyncStorage.setItem("ev_push_asked", "1").catch(() => {}); const token = await registerForPush(); if (token) api.savePushToken(meId, token); } },
+      { text: t("Evet, bildir"), onPress: async () => { AsyncStorage.setItem("ev_push_asked", "1").catch(() => {}); pushKaydet(await registerForPush()); } },
     ]);
   };
   useEffect(() => {
     if (!meId) return;
-    AsyncStorage.getItem("ev_push_asked").then((f) => { if (f) registerForPush().then((token) => { if (token) api.savePushToken(meId, token); }); }).catch(() => {});
+    AsyncStorage.getItem("ev_push_asked").then((f) => { if (f) registerForPush().then(pushKaydet); }).catch(() => {});
     return onNotificationTap((data) => setPushTap({ ...data, t: Date.now() }));
   }, [meId]);
   useEffect(() => {
@@ -577,7 +579,7 @@ export default function LiveApp() {
   const changePassword = ({ current, next }) => api.changePassword({ phone: session && session.user && session.user.phone ? "+" + String(session.user.phone).replace(/^\+/, "") : "", current, next });
   const changeEmail = async (email) => { await api.changeEmail(meId, email); await refreshEmail(); };
   const verifyEmail = async (email, code) => { await api.verifyEmailCode(meId, email, code); await refreshEmail(); };
-  const logout = async () => { olay("cikis"); await api.signOut(); kimlik(null); setView({ name: "root" }); setTab("home"); };
+  const logout = async () => { olay("cikis"); if (meId) await api.clearPushToken(meId); await api.signOut(); setPushKapali(false); kimlik(null); setView({ name: "root" }); setTab("home"); };
 
   /* ---------- yardımcılar ---------- */
   const groupFor = (ev) => chats.find((c) => c.type === "grup" && (c.eventId === ev.id || (ev.seriesId && c.seriesId === ev.seriesId)));
@@ -1253,7 +1255,7 @@ export default function LiveApp() {
           {view.name === "settings" && (
             <View style={StyleSheet.absoluteFill}>
               <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeletePreview={api.accountDeletionSummary}
-                blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang}
+                blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang} pushKapali={pushKapali}
                 authEmail={emailState.email} pendingEmail={emailState.pending} onChangePassword={changePassword} onChangeEmail={changeEmail} onVerifyEmail={verifyEmail} />
             </View>
           )}
