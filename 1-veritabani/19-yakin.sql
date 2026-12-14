@@ -35,7 +35,7 @@ BEGIN
 
     IF NEW.kind = 'rakip' THEN
         v_title := 'Rakip arayan takım var 🆚';
-        v_body := COALESCE(NEW.team_name, 'Bir takım') || ' · ' || COALESCE(NEW.format, '') || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.venue_name, ''), '');
+        v_body := COALESCE(NEW.team_name, 'Bir takım') || ' · ' || COALESCE(NEW.format, '') || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.venue_name, ''), '');
         FOR u IN SELECT id FROM users
                   WHERE city_id = NEW.city_id AND id <> NEW.organizer_id AND status = 'aktif' AND notif_yakin
                     AND team_name IS NOT NULL AND team_name <> ''
@@ -52,9 +52,9 @@ BEGIN
     free_slots := NEW.needed_count - specified;
     IF pos_keys IS NOT NULL AND array_length(pos_keys, 1) > 0 AND free_slots <= 0 THEN
         SELECT string_agg(k, ' / ') INTO pos_label FROM unnest(pos_keys) k;
-        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || pos_label || ' arıyorlar';
+        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || pos_label || ' arıyorlar';
     ELSE
-        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik';
+        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik';
     END IF;
     v_title := 'Yakınında maç açıldı ⚽';
 

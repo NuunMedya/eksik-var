@@ -1,0 +1,29 @@
+# Akış zaman süzgeci: segment değiştir → görünen kart sayısı rozetle eşleşir
+# Çalıştırma: maestro test .maestro/akis-zaman-suzgeci.yaml  (oturum açık, il seçili cihazda)
+appId: ${APP_ID}
+---
+- launchApp
+- assertVisible:
+    id: "akis-segment"
+- tapOn:
+    id: "segment-tumu"
+- assertVisible:
+    id: "akis-kart"
+- tapOn:
+    id: "segment-bugun"
+# Bugün boşsa boş durum + "İlan ver"; doluysa en az bir kart
+- runFlow:
+    when:
+      visible:
+        id: "akis-bos-segment"
+    commands:
+      - assertVisible:
+          id: "akis-ilan-ver"
+- tapOn:
+    id: "segment-yarin"
+- tapOn:
+    id: "segment-hsonu"
+- tapOn:
+    id: "segment-tumu"
+- assertVisible:
+    id: "akis-kart"

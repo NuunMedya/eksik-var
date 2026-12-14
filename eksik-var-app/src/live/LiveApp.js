@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { C, onThemeChange } from "../theme";
-import { contactRules, DEFAULT_SETTINGS, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, buildMatchSummary, REPORT_REASONS, memberFromOrg, openPositions } from "../data";
+import { contactRules, DEFAULT_SETTINGS, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, buildMatchSummary, REPORT_REASONS, memberFromOrg, openPositions, isPastEvent } from "../data";
 import { useDeepLink, bekleyenDavet, davetTemizle } from "../deeplink";
 import { copyText } from "../clipboard";
 import { pickPhoto } from "../avatar";
@@ -19,11 +19,13 @@ import { Linking, Modal, ScrollView, TextInput, KeyboardAvoidingView, Platform }
 import { t, onLangChange } from "../i18n";
 import { saveTheme, saveLang } from "../prefs";
 import { Toast, PickerSheet, Avatar } from "../components";
+import { usePrompt } from "../components/TextPromptModal";
 import { OfferSheet } from "../screens/sheets";
 import { Alert } from "react-native";
 import * as api from "./api";
 import { DEFAULT_SPONSORS } from "../sponsors";
 import { cloneForRepeat, CATEGORIES, POSITIONS, GUNLER, LEVELS } from "../data";
+import { yanitDurumu, bildirimOlayi } from "../bildirim";
 import * as ImagePicker from "expo-image-picker";
 import { ilceleri } from "../trIlIlce";
 import PostComposer from "../screens/PostComposer";
@@ -96,6 +98,7 @@ const HATA_MESAJI = {
   iban_yok:             "Önce Ayarlar > Ödeme bilgileri'ne IBAN'ını yaz",
   grup_yok:             "Bu maçın grup sohbeti bulunamadı",
   gecersiz_dekont:      "Dekont yüklenemedi, fotoğrafı yeniden seçip tekrar dene",
+  misafir_yetki_yok:    "Bu maça yalnız organizatör misafir ekleyebilir",
 };
 
 const friendly = (e) => {
@@ -153,6 +156,9 @@ export default function LiveApp() {
   const [apps, setApps] = useState([]);
   const [chats, setChats] = useState([]);
   const [notifs, setNotifs] = useState([]);
+  const [notifsLoading, setNotifsLoading] = useState(true);
+  const [notifsError, setNotifsError] = useState(false);
+  const [myComments, setMyComments] = useState([]);
   const [sponsors, setSponsors] = useState(DEFAULT_SPONSORS);   // panel listesi varsayılanı ezer
   const [leagues, setLeagues] = useState([]);
   const [slots, setSlots] = useState([]);
@@ -328,6 +334,7 @@ export default function LiveApp() {
   const [call, setCall] = useState(null);
   const [memberSheet, setMemberSheet] = useState(null);
   const [toast, setToast] = useState(null);
+  const [promptEl, openPrompt] = usePrompt();
   const [blocked, setBlocked] = useState([]);
   const [ratedEvents, setRatedEvents] = useState([]);
   const [mvpVotes, setMvpVotes] = useState({});
@@ -420,18 +427,24 @@ export default function LiveApp() {
   const refreshApps = useCallback(async (uid) => { const id = uid || meId; if (id) { const a = await api.listApplications(id); setApps(a); return a; } return []; }, [meId]);
   const refreshChats = useCallback(async (uid, appList) => {
     const id = uid || meId; if (!id) return;
-    const myApps = (appList || apps).filter((a) => a.who === "me");
+    const myApps = (appList || appsRef.current).filter((a) => a.who === "me");
     setChats(await api.listChats(id, myApps));
-  }, [meId, apps]);
+  }, [meId]);
+  // Gerçek zamanlı abonelik yalnız meId değişince kurulur; içindeki işleyiciler
+  // en güncel listeye ve fonksiyonlara bu ref'lerden ulaşır (eski kapanım hatası).
+  const appsRef = useRef(apps); appsRef.current = apps;
+  const chatsRef = useRef(chats); chatsRef.current = chats;
+  const canliRef = useRef({}); canliRef.current = { refreshChats, refreshEvents, refreshPosts, refreshOffers };
 
   useEffect(() => {
     if (!session) { setMe(null); return; }
     (async () => {
-      try { const raw = await AsyncStorage.getItem("ev_cache"); if (raw) { const c = JSON.parse(raw); if (c.events) setEvents(c.events); if (c.chats) setChats(c.chats); } } catch { /* sessiz */ }
+      try { const raw = await AsyncStorage.getItem("ev_cache"); if (raw) { const c = JSON.parse(raw); if (c.events) setEvents(c.events.map((e) => ({ ...e, ended: isPastEvent(e) }))); if (c.chats) setChats(c.chats); } } catch { /* sessiz */ }
       try {
         const p = await loadProfile(session.user.id);
         const a = await refreshApps(p.id);
-        await Promise.all([refreshEvents(p), refreshChats(p.id, a), api.listNotifications().then(setNotifs),
+        await Promise.all([refreshEvents(p), refreshChats(p.id, a), api.listNotifications().then((ns) => { setNotifs(ns); setNotifsError(false); }).catch(() => setNotifsError(true)).finally(() => setNotifsLoading(false)),
+          api.getPublicProfile(p.id).then((pp) => setMyComments(pp.comments || [])).catch(() => {}),
           api.listBlocked(p.id).then(setBlocked).catch(() => {}), api.listRatedEventIds(p.id).then(setRatedEvents).catch(() => {}),
           api.myMvpVotes(p.id).then(setMvpVotes).catch(() => {}), api.getPaymentDetails(p.id).then(setPaymentDetails).catch(() => {}),
           api.paymentStats(p.id).then((ps) => ps && setMe((m) => (m ? { ...m, paymentStats: ps } : m))).catch(() => {}),
@@ -443,6 +456,12 @@ export default function LiveApp() {
     })();
   }, [session]);
 
+  // Uygulama açıkken başlama saati geçen maçlar "yaklaşan" listesinde kalmasın
+  useEffect(() => {
+    const iv = setInterval(() => setEvents((es) => (es.some((e) => !e.ended && isPastEvent(e)) ? es.map((e) => (e.ended || !isPastEvent(e) ? e : { ...e, ended: true })) : es)), 60000);
+    return () => clearInterval(iv);
+  }, []);
+
   /* ---------- gerçek zamanlı ---------- */
   useEffect(() => {
     if (!meId) return;
@@ -452,7 +471,7 @@ export default function LiveApp() {
         if (!r) return;
         if (p.eventType === "INSERT" && r.callee_id === meId && !r.ended_at) {
           const tumu = [];
-          chats.forEach((c) => { if (c.other) tumu.push(c.other); (c.members || []).forEach((m) => tumu.push(m)); });
+          chatsRef.current.forEach((c) => { if (c.other) tumu.push(c.other); (c.members || []).forEach((m) => tumu.push(m)); });
           const kisi = tumu.find((u) => u.id === r.caller_id);
           setCall({ callId: r.id, live: true, status: "gelen", name: (kisi && kisi.name) || t("Biri"), avatar: kisi && kisi.avatar });
         } else if (r.caller_id === meId || r.callee_id === meId) {
@@ -471,7 +490,7 @@ export default function LiveApp() {
       onMessage: (row) => {
         setChats((cs) => {
           const idx = cs.findIndex((c) => c.id === row.conversation_id);
-          if (idx < 0 || row.poll_id) { refreshChats(); return cs; }
+          if (idx < 0 || row.poll_id) { canliRef.current.refreshChats(); return cs; }
           const c = cs[idx];
           if (c.msgs.some((m) => m.dbId === row.id)) return cs;
           const senderName = (c.members || []).concat(c.other ? [c.other] : []).find((m) => m.id === row.sender_id);
@@ -486,6 +505,7 @@ export default function LiveApp() {
         });
       },
       onChange: async (what) => {
+        const { refreshChats, refreshEvents, refreshPosts, refreshOffers } = canliRef.current;
         if (what === "posts") { refreshPosts(); return; }
         if (what === "offers") { refreshOffers(); try { setNotifs(await api.listNotifications()); } catch { /* sessiz */ } return; }
         if (what === "chats") { if (chatDebounce.current) clearTimeout(chatDebounce.current); chatDebounce.current = setTimeout(async () => { try { await refreshChats(); await refreshEvents(); } catch { /* sessiz */ } }, 400); return; }
@@ -579,7 +599,10 @@ export default function LiveApp() {
   };
 
   /* ---------- akışlar ---------- */
+  const applyingRef = useRef(false);          // çift dokunuş kilidi (başvuru)
   const applyToEvent = async (ev, note, position = null) => {
+    if (applyingRef.current) return;
+    applyingRef.current = true;
     try {
       const r = await api.applyToEvent(meId, ev.id, note, position);
       olay("basvuru", { brans: ev.cat, mevki: position || null, ucretli: ev.price > 0 });
@@ -592,6 +615,7 @@ export default function LiveApp() {
       else { setView({ name: "root" }); }
       showToast(t("Başvurun iletildi 👋"));
     } catch (e) { fail(e); }
+    finally { applyingRef.current = false; }
   };
   const confirmJoin = async (appId) => {
     try { await api.setApplication(appId, { applicant_approved: true }); const a = await refreshApps(); await Promise.all([refreshEvents(), refreshChats(undefined, a)]); showToast(t("Kadrodasın 🎉")); setTimeout(askPush, 1200); }
@@ -639,7 +663,9 @@ export default function LiveApp() {
       if (selected) votes[optionId] = [...(votes[optionId] || []), { id: "me", name: me.name }];
       return { ...m, poll: { ...m.poll, votes } };
     }) }));
-    try { await api.vote(meId, pollId, optionId, selected); } catch (e) { fail(e); await refreshChats(); }
+    const c = chats.find((x) => x.id === chatId);
+    const pm = c && c.msgs.find((m) => m.poll && m.poll.id === pollId);
+    try { await api.vote(meId, pollId, optionId, selected, !!(pm && pm.poll.multiple)); } catch (e) { fail(e); await refreshChats(); }
   };
   const closePoll = async (chatId, pollId) => { try { await api.closePoll(pollId); await refreshChats(); showToast(t("Anket kapatıldı")); } catch (e) { fail(e); } };
 
@@ -649,7 +675,7 @@ export default function LiveApp() {
     const base = ev.availability || { asked: !!ev.availabilityAsked, pollId: null, varim: 0, yokum: 0, belirsiz: 0, cevapsiz: 0, suggested: ev.needed, myAnswer: null };
     const g = groupFor(ev); const msg = g && g.msgs.find((m) => m.poll && m.poll.kind === "varmisin" && m.poll.eventId === ev.id);
     const mine = msg ? Object.entries(msg.poll.votes || {}).find(([, vs]) => vs.some((v) => v.id === "me")) : null;
-    return { ...base, chatId: g ? g.id : null, pollId: base.pollId || (msg ? msg.poll.id : null), myAnswer: mine ? mine[0] : null };
+    return { ...base, chatId: g ? g.id : null, pollId: base.pollId || (msg ? msg.poll.id : null), pollClosed: !!(msg && msg.poll.closed), myAnswer: mine ? mine[0] : null };
   };
   const askAvailability = async (eventId) => { try { await api.askAvailability(eventId); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Sabit kadroya soruldu 📊")); } catch (e) { fail(e); } };
   const answerAvailability = async (eventId, optionId) => {
@@ -753,7 +779,7 @@ export default function LiveApp() {
     try { await api.changeCity(meId, city); const p = await loadProfile(meId); await refreshEvents(p); showToast(t("{p0} etkinlikleri gösteriliyor", { p0: city })); }
     catch (e) { fail(e); }
   };
-  const deleteAccount = async () => { try { await api.deleteAccount(); showToast(t("Hesabın silindi")); } catch (e) { fail(e); } };
+  const deleteAccount = async () => { try { await api.deleteAccount(); showToast(t("Hesabın silindi")); } catch (e) { fail(e); throw e; } };
   const shareEvent = async (ev) => { try { const r = await Share.share({ message: buildShareText(ev, me) }); if (r.action === Share.sharedAction) showToast(t("Paylaşıldı 🚀")); } catch { /* sessiz */ } };
   const inviteFriends = async () => { try { await Share.share({ message: buildInviteText(me) }); } catch { /* sessiz */ } };
 
@@ -795,7 +821,9 @@ export default function LiveApp() {
     olay("odedim", { dekont: !!dekontUri }); await refreshEvents().catch(() => {});
     showToast(dekontUri ? t("Ödemen ve dekontun organizatöre iletildi") : t("Organizatöre bildirildi"));
   };
-  const dekontAc = (url) => Linking.openURL(url).catch(() => showToast(t("Dekont açılamadı")));
+  const dekontAc = async (src) => {   // gizli kova: dekont süreli imzalı bağlantıyla açılır
+    try { await Linking.openURL(await api.chatDosyaUrl(src, { yenile: true })); } catch { showToast(t("Dekont açılamadı")); }
+  };
   const yenidenBol = (eventId) => {
     const ev = events.find((e) => e.id === eventId);
     Alert.alert(t("Gelenlere göre yeniden böl"), t("Saha ücreti şu anki katılımcı sayısına bölünür; payı değişenlere bildirim gider."), [
@@ -832,16 +860,23 @@ export default function LiveApp() {
     if (c && c.type === "grup" && (c.seriesId || c.eventId)) api.seasonTable(meId, c.seriesId || c.eventId).then((rows) => setSeasons((x) => ({ ...x, [c.id]: rows })));
   }, [view]);  
 
+  const payingRef = useRef(false);
   const confirmAllPayments = (eventId) => {
     const ev = events.find((e) => e.id === eventId); const pend = ((ev && ev.payments) || []).filter((p) => p.status === "bekliyor" || p.status === "odedim");
     Alert.alert(t("Herkes ödedi"), `${pend.length} kişi 'ödendi' olarak işaretlenecek.`, [{ text: t("Vazgeç"), style: "cancel" }, { text: t("İşaretle"), onPress: async () => {
-      try { for (const p of pend) await api.confirmPayment(eventId, p.id, "odendi"); await refreshEvents(); showToast(t("Tüm ödemeler işaretlendi ✓")); } catch (e) { fail(e); }
+      if (payingRef.current) return; payingRef.current = true;
+      try {
+        const r = await Promise.allSettled(pend.map((p) => api.confirmPayment(eventId, p.id, "odendi")));
+        const hata = r.filter((x) => x.status === "rejected");
+        await refreshEvents().catch(() => {});
+        if (hata.length) fail(hata[0].reason); else showToast(t("Tüm ödemeler işaretlendi ✓"));
+      } finally { payingRef.current = false; }
     } }]);
   };
   const confirmPayment = async (eventId, userId, status) => { try { await api.confirmPayment(eventId, userId, status); await refreshEvents(); } catch (e) { fail(e); } };
   const sendIban = async (eventId) => { if (!paymentDetails) { showToast(t("Önce Ayarlar > Ödeme bilgileri'ne IBAN'ını yaz")); setView({ name: "settings" }); return; } try { await api.sendIban(eventId); await refreshChats(); showToast(t("IBAN gruba gönderildi 💳")); } catch (e) { fail(e); } };
   const remindPayments = async (eventId) => { try { const n = await api.remindPayments(eventId); await refreshEvents(); showToast(n ? `${n} kişiye hatırlatma gönderildi` : "Bekleyen ödeme yok ya da 24 saat dolmadı"); } catch (e) { fail(e); } };
-  const saveIban = async (d) => { try { await api.savePaymentDetails(meId, d); setPaymentDetails(d); showToast(t("Ödeme bilgilerin kaydedildi 💳")); } catch (e) { fail(e); } };
+  const saveIban = async (d) => { try { await api.savePaymentDetails(meId, d); setPaymentDetails(d); showToast(t("Ödeme bilgilerin kaydedildi 💳")); } catch (e) { fail(e); return false; } };
   const recordScore = async (eventId, home, away) => { try { await api.recordScore(eventId, home, away); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Skor kaydedildi · {p0} – {p1}", { p0: home, p1: away })); } catch (e) { fail(e); } };
   const submitRatings = async (eventId, ratings, mvpId = null) => {
     try {
@@ -854,8 +889,11 @@ export default function LiveApp() {
     } catch (e) { fail(e); }
   };
   const updateEvent = async (id, f) => {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
     try { await api.updateEvent(id, f); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Değişiklikler kaydedildi · kadroya duyuruldu")); setView({ name: "event", id }); }
     catch (e) { fail(e); }
+    finally { creatingRef.current = false; }
   };
   const cancelEvent = (id) => {
     const ev = events.find((e) => e.id === id); if (!ev) return;
@@ -930,6 +968,38 @@ export default function LiveApp() {
     setView({ name: "root" });
   };
   const readAllNotifs = () => { setNotifs((ns) => ns.map((x) => ({ ...x, read: true }))); api.markAllNotifsRead(); };
+  const refreshNotifs = async () => {
+    try { setNotifs(await api.listNotifications()); setNotifsError(false); }
+    catch (e) { setNotifsError(true); throw e; }
+    finally { setNotifsLoading(false); }
+  };
+  // Bildirim satırından "Varım / Yokum": durum bildirime değil maçın ve davetin bugünkü hâline göre
+  const inviteAppFor = (n) => { const d = n.data || {}; const evId = bildirimOlayi(n);
+    return apps.find((a) => a.who === "me" && (a.id === d.application_id || (a.invited && a.eventId === evId))) || null; };
+  const notifAnswer = (n) => {
+    const ev = events.find((e) => e.id === bildirimOlayi(n)) || null;
+    if (n.type === "varmisin") { const av = ev ? availabilityFor(ev) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null, pollClosed: !!(av && av.pollClosed) }); }
+    return yanitDurumu(n, { ev, app: inviteAppFor(n) });
+  };
+  const respondNotif = async (n, answer) => {
+    setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+    if (n.dbId) api.markNotifRead(n.dbId);
+    try {
+      if (n.type === "varmisin") {
+        const ev = events.find((e) => e.id === bildirimOlayi(n)); const av = ev ? availabilityFor(ev) : null;
+        const pollId = (n.data && n.data.poll_id) || (av && av.pollId);
+        if (!pollId) throw new Error("Anket bulunamadı");
+        await api.vote(meId, pollId, answer, true);
+        await Promise.all([refreshEvents(), refreshChats()]);
+        showToast(answer === "varim" ? t("Varım olarak işaretlendin ✅") : t("Yokum olarak işaretlendin — organizatör eksiği güncelleyebilir"));
+      } else {
+        const app = inviteAppFor(n); if (!app) throw new Error("Davet bulunamadı");
+        await api.setApplication(app.id, answer === "varim" ? { applicant_approved: true } : { status: "reddedildi" });
+        const a = await refreshApps(); await Promise.all([refreshEvents(), refreshChats(undefined, a)]);
+        showToast(answer === "varim" ? t("Kadrodasın 🎉") : t("Davet reddedildi"));
+      }
+    } catch (e) { fail(e); throw e; }
+  };
 
   useEffect(() => { if (meId && user) refreshMarket(); }, [meId, user && user.city]);
   useEffect(() => { if (meId && user) refreshPosts(); }, [meId, user && user.city]);
@@ -1038,7 +1108,7 @@ export default function LiveApp() {
   const lineupChat = view.name === "lineup" ? chats.find((c) => c.id === view.id) : null;
   const totalUnread = chats.reduce((s, c) => s + (c.unread || 0), 0);
   const unreadNotifs = notifs.filter((n) => !n.read).length;
-  const hideTabs = ["chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
+  const hideTabs = ["event", "chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
   const ustEkran = ["hub", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name) || !!activeEvent || !!call;
   const user = { ...me, city: me.city || "Ankara" };
 
@@ -1063,7 +1133,7 @@ export default function LiveApp() {
           {tab === "search" && !ustEkran && (
             <SearchScreen onSearchUsers={searchUsers} onSearchEvents={searchEvents} suggestions={suggestions}
               onCommentsPost={acYorumlar}
-              onEditPost={(p) => Alert.prompt ? Alert.prompt(t("Düzenle"), t("Açıklamayı güncelle"), [{ text: t("Vazgeç"), style: "cancel" }, { text: t("Kaydet"), onPress: async (v) => { try { await api.updatePostCaption(p.id, (v || "").trim()); refreshPosts(); showToast(t("Kaydedildi ✓")); } catch (e) { fail(e); } } }], "plain-text", p.caption || "") : showToast(t("Düzenleme iOS'ta"))}
+              onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 2200, initial: p.caption || "" }], onSubmit: async ({ caption }) => { try { await api.updatePostCaption(p.id, caption); refreshPosts(); showToast(t("Kaydedildi ✓")); } catch (e) { fail(e); throw e; } } })}
               onArchivePost={async (p) => { try { await api.archivePost(p.id); refreshPosts(); showToast(t("Arşivlendi 🗄")); } catch (e) { fail(e); } }}
               recent={recentSearches} onAddRecent={addRecent} onOpenUser={openProfile} onOpenEvent={openSearchedEvent}
               posts={posts} onLikePost={likePost} onDeletePost={removePost} onCompose={vitrinAtolyeAc} onOfferPost={teklifGonder} onMessagePost={async (p) => { try { const id = await api.openDirectChat(meId, p.userId); await refreshChats(); openChat(id); } catch (e) { fail(e); } }} cityName={user.city} />
@@ -1079,6 +1149,7 @@ export default function LiveApp() {
           {tab === "chats" && view.name === "chat" && activeChat && (
             <ChatRoomScreen chat={activeChat} apps={apps} rules={rulesFor(activeChat)} onCall={() => startCall(activeChat)}
               onSendVoice={async (cid, uri, sec) => { try { await api.sendVoiceMessage(meId, cid, uri, sec); } catch (e) { fail(e); } }}
+              onResolveFile={api.chatDosyaUrl}
               onInfo={() => openInfo(activeChat)}
               onLineup={() => setView({ name: "lineup", id: activeChat.id })}
               onCreatePoll={createPoll} onVote={vote} onClosePoll={closePoll} onCopy={copyToClipboard} onReact={reactToMessage}
@@ -1098,7 +1169,8 @@ export default function LiveApp() {
               onPositionsChange={async (list) => { setMe((m) => ({ ...m, positions: list })); try { await api.updatePositions(meId, list); } catch (e) { fail(e); } }}
               marketMine={myListing} onMarket={() => setView({ name: "editProfile" })}
               onEdit={() => setView({ name: "editProfile", bolum: "kimlik" })} onBringTeam={() => setView({ name: "create", preset: "ekip" })}
-              onSettings={() => setView({ name: "settings" })} onInvite={inviteFriends} onAvatar={changeAvatar} onLogout={logout} onBosSaat={() => setView({ name: "bosSaat" })} />
+              onSettings={() => setView({ name: "settings" })} onInvite={inviteFriends} onAvatar={changeAvatar} onLogout={logout} onBosSaat={() => setView({ name: "bosSaat" })}
+              comments={myComments} />
           )}
 
           {activeEvent && (
@@ -1117,7 +1189,7 @@ export default function LiveApp() {
                 paymentDetails={paymentDetails} onSaveIban={saveIban}
                 onCalendar={calendarFor} onDirections={directionsFor} onAddGuest={addGuest} onUpdateNeeds={async (id, needs) => { try { await api.updateEventNeeds(id, needs); await refreshEvents(); showToast(t("İhtiyaç güncellendi \u2713")); } catch (e) { fail(e); } }}
                 onStopSeries={async (id) => { try { await api.stopSeries(id); await refreshEvents(); showToast(t("Seri durduruldu — bu hafta son \u23F9")); } catch (e) { fail(e); } }}
-                onUpdateDesc={async (id, d) => { try { await api.updateEventDesc(id, d); await refreshEvents(); showToast(t("Kaydedildi \u2713")); } catch (e) { fail(e); } }} onAddGuests={async (evId, list) => { const e = events.find((x) => x.id === evId); if (!e) return; try { for (const p of list) await api.addGuest(meId, e, p.name); await refreshEvents(); } catch (er) { fail(er); } }} onRepeat={(ev) => setView({ name: "create", repeat: true, initial: cloneForRepeat(ev) })} onRemoveGuest={removeGuest} onToggleGuest={toggleGuest}
+                onUpdateDesc={async (id, d) => { try { await api.updateEventDesc(id, d); await refreshEvents(); showToast(t("Kaydedildi \u2713")); } catch (e) { fail(e); return false; } }} onAddGuests={async (evId, list) => { const e = events.find((x) => x.id === evId); if (!e) return; try { for (const p of list) await api.addGuest(meId, e, p.name); await refreshEvents(); } catch (er) { fail(er); } }} onRepeat={(ev) => setView({ name: "create", repeat: true, initial: cloneForRepeat(ev) })} onRemoveGuest={removeGuest} onToggleGuest={toggleGuest}
                 onCheckIn={checkIn} disputes={disputes[activeEvent.id] || []} onFixAttendance={fixAttendance} onConfirmAllPayments={confirmAllPayments}
                 statRoster={rosterWithGuests(activeEvent)} onSetStat={setStat} onShareSummary={shareSummary}
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
@@ -1180,7 +1252,7 @@ export default function LiveApp() {
           {view.name === "kadroDene" && <KadroDeneScreen onSearch={(q) => api.searchUsers(q)} meName={me && me.name} onBack={() => setView({ name: "hub" })} />}
           {view.name === "settings" && (
             <View style={StyleSheet.absoluteFill}>
-              <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount}
+              <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeletePreview={api.accountDeletionSummary}
                 blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang}
                 authEmail={emailState.email} pendingEmail={emailState.pending} onChangePassword={changePassword} onChangeEmail={changeEmail} onVerifyEmail={verifyEmail} />
             </View>
@@ -1225,7 +1297,9 @@ export default function LiveApp() {
           )}
           {view.name === "notifications" && (
             <View style={StyleSheet.absoluteFill}>
-              <NotificationsScreen attendance={events.filter((e) => e.mine && e.ended && e.status !== "tamamlandi")} onAttendance={(id) => setView({ name: "attendance", id })} notifications={notifs} onBack={() => setView({ name: "root" })} onOpen={openNotif} onReadAll={readAllNotifs} onSettings={() => setView({ name: "settings" })} />
+              <NotificationsScreen attendance={events.filter((e) => e.mine && e.ended && e.status !== "tamamlandi")} onAttendance={(id) => setView({ name: "attendance", id })} notifications={notifs} onBack={() => setView({ name: "root" })} onOpen={openNotif} onReadAll={readAllNotifs} onSettings={() => setView({ name: "settings" })}
+                answerFor={notifAnswer} onRespond={respondNotif} onRefresh={refreshNotifs} loading={notifsLoading} error={notifsError} onRetry={() => refreshNotifs().catch(() => {})}
+                onFindMatch={() => { setTab("search"); setView({ name: "root" }); }} />
             </View>
           )}
           {attendanceEvent && (
@@ -1405,6 +1479,7 @@ export default function LiveApp() {
             onClose={() => setOdemeEv(null)} loadIban={api.organizerIban}
             onCopy={(v) => copyText(v)} onPickProof={pickPhoto} onClaim={odemeOnayla}
             onAskGroup={() => { const g = odemeEv && groupFor(odemeEv); setOdemeEv(null); if (g) openChat(g.id); else showToast(friendly({ message: "grup_yok" })); }} />
+          {promptEl}
           <Toast text={toast} />
 
           {!hideTabs && (

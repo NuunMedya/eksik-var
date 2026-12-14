@@ -2,7 +2,7 @@
 // demo modundaki nesnelerle birebir aynı alan adları korunur.
 import { supabase } from "../supabase";
 import { PLAKA } from "../trIlIlce";
-import { fmtEventDate, toDateISO } from "../data";
+import { fmtEventDate, toDateISO, chatYolu } from "../data";
 import { sikistir, BOYUT } from "../sikistir";
 
 /* ---------- eşleme yardımcıları ---------- */
@@ -11,16 +11,25 @@ const LEVEL_TO_DB = { Farketmez: "farketmez", Başlangıç: "baslangic", Orta: "
 const pad = (n) => String(n).padStart(2, "0");
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
+// Takvim günü farkı (geçen saat değil): Salı 23:00'teki mesaj Perşembe 08:00'de "Dün" değil "Sal" görünür.
+const gun0 = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
 export const fmtTime = (iso) => {
   if (!iso) return "";
   const d = new Date(iso);
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) return hhmm(d);
-  const diff = (now - d) / 86400000;
-  if (diff < 1.5) return "Dün";
-  if (diff < 7) return ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"][d.getDay()];
+  const fark = Math.round((gun0(new Date()) - gun0(d)) / 86400000);
+  if (fark === 0) return hhmm(d);
+  if (fark === 1) return "Dün";
+  if (fark > 1 && fark < 7) return ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"][d.getDay()];
   return `${d.getDate()}.${pad(d.getMonth() + 1)}`;
+};
+// Gelecekteki bir son saat için: "23:30" ya da "Yarın 01:00" (fmtTime geçmiş içindir)
+export const fmtDeadline = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const fark = Math.round((gun0(d) - gun0(new Date())) / 86400000);
+  if (fark <= 0) return hhmm(d);
+  if (fark === 1) return "Yarın " + hhmm(d);
+  return `${d.getDate()}.${pad(d.getMonth() + 1)} ${hhmm(d)}`;
 };
 
 const USER_COLS = "id, full_name, username, bio, skill_level, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, events_organized, no_show_count, city_id, district_id, positions, fav_cat, fav_cats, cat_levels, team_name, mvp_count, is_verified, status, status_reason, suspended_until, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end, notif_basvuru, notif_mesaj, notif_hatirlatma, notif_yakin, hesap_turu, hesap_onay, alarm_gunler, alarm_saat_bas, alarm_saat_bit, alarm_tum_il, odeme_pct, odeme_sayisi, katilim_seri, guven_puani, kurucu, davet_sayisi, cities(name), districts(name)";
@@ -97,7 +106,7 @@ export function mapApplication(a, meId) {
   return {
     id: a.id, eventId: a.event_id, conversationId: a.conversation_id,
     who: a.applicant_id === meId ? "me" : mapUser(a.applicant), position: a.position || null, invited: !!a.invited_by,
-    fromWaitlist: !!a.from_waitlist, offerExpiresAt: a.offer_expires_at ? fmtTime(a.offer_expires_at) : null,
+    fromWaitlist: !!a.from_waitlist, offerExpiresAt: a.offer_expires_at ? fmtDeadline(a.offer_expires_at) : null,
     note: a.message || "", status: mapApplicationStatus(a),
     organizerApproved: !!a.organizer_approved, applicantApproved: !!a.applicant_approved,
   };
@@ -287,6 +296,13 @@ export async function uploadAvatar(uid, uri) {
   await supabase.from("users").update({ avatar_url: url }).eq("id", uid);
   return url;
 }
+// Onay penceresi için: kaç yaklaşan maç iptal edilecek / kaç maçta yer boşaltılacak (24. migrasyon)
+export async function accountDeletionSummary() {
+  const { data, error } = await supabase.rpc("account_deletion_summary");
+  if (error) throw error;
+  const r = Array.isArray(data) ? data[0] : data;
+  return { organized: (r && r.organized_upcoming) || 0, joined: (r && r.joined_upcoming) || 0 };
+}
 export async function deleteAccount() {
   const { error } = await supabase.rpc("delete_own_account");
   if (error) throw error;
@@ -383,8 +399,8 @@ export async function createEvent(meId, f) {
     venue_lat: f.venueLat ?? null, venue_lng: f.venueLng ?? null,
     gorev_hakem: !!f.gorevHakem, gorev_medya: !!f.gorevMedya,
   }).select("id").single();
-  if (f.kind === "rakip" && f.teamName) await supabase.from("users").update({ team_name: f.teamName }).eq("id", meId);
   if (error) throw error;
+  if (f.kind === "rakip" && f.teamName) await supabase.from("users").update({ team_name: f.teamName }).eq("id", meId);
   return data.id;
 }
 
@@ -428,10 +444,11 @@ export async function listChats(meId, myApps) {
     });
   }
   const ctx = { meId, myApps, participantsByEvent, polls };
-  return data.map((c) => mapChat(c, ctx)).sort((a, b) => {
-    const la = a.msgs.length ? a.msgs[a.msgs.length - 1].dbId || 0 : 0, lb = b.msgs.length ? b.msgs[b.msgs.length - 1].dbId || 0 : 0;
-    return lb - la;
-  });
+  // Onay kartı (dbId'siz sahte mesaj) sona eklenir; sıralama son GERÇEK mesaja göre yapılır,
+  // yoksa "onayla" bekleyen sohbet listenin dibine düşer.
+  const sonId = (c) => { for (let i = c.msgs.length - 1; i >= 0; i--) if (c.msgs[i].dbId) return c.msgs[i].dbId; return 0; };
+  const bekleyen = (c) => (c.msgs.some((m) => m.from === "approval") ? 1 : 0);
+  return data.map((c) => mapChat(c, ctx)).sort((a, b) => bekleyen(b) - bekleyen(a) || sonId(b) - sonId(a));
 }
 /* ---------- takım + teklifler + kulüp ---------- */
 export async function myTeam(meId) {
@@ -518,7 +535,7 @@ export async function updateEventNeeds(id, needs) {
   if (error) throw error;
 }
 export async function stopSeries(id) {
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = toDateISO(new Date());   // yerel gün (UTC değil: 00:00–03:00 arası dünü yazıyordu)
   const { error } = await supabase.from("events").update({ recurrence_until: bugun }).eq("id", id);
   if (error) throw error;
 }
@@ -816,8 +833,16 @@ export async function openDirectChat(meId, otherId) {
   return c.id;
 }
 export async function removeMember(eventId, conversationId, userId) {
-  await supabase.from("participants").delete().eq("event_id", eventId).eq("user_id", userId);
-  await supabase.from("conversation_members").delete().eq("conversation_id", conversationId).eq("user_id", userId);
+  let silindi = 0;
+  if (eventId) {
+    // trg_participant_after_delete grup üyeliğini de siler; bu yüzden katılımcı silindiyse işlem başarılıdır
+    const { data, error } = await supabase.from("participants").delete().eq("event_id", eventId).eq("user_id", userId).select("user_id");
+    if (error) throw error; silindi += (data || []).length;
+  }
+  const { data, error } = await supabase.from("conversation_members").delete().eq("conversation_id", conversationId).eq("user_id", userId).select("user_id");
+  if (error) throw error; silindi += (data || []).length;
+  // RLS satırı sessizce eleyebilir: hiçbir şey silinmediyse başarı gösterme
+  if (!silindi) throw new Error("Bu üyeyi çıkarma yetkin yok ya da üye zaten grupta değil");
 }
 
 /* ---------- yoklama ---------- */
@@ -840,7 +865,7 @@ export async function disputeAttendance(meId, eventId, organizerId) {
 export async function listNotifications() {
   const { data, error } = await supabase.from("notifications").select("*").order("created_at", { ascending: false }).limit(50);
   if (error) throw error;
-  return data.map((n) => ({ id: String(n.id), dbId: n.id, type: n.type, title: n.title, body: n.body || "", time: fmtTime(n.created_at), read: !!n.is_read, data: n.data || {} }));
+  return data.map((n) => ({ id: String(n.id), dbId: n.id, type: n.type, title: n.title, body: n.body || "", time: fmtTime(n.created_at), at: n.created_at, read: !!n.is_read, data: n.data || {} }));
 }
 export const markNotifRead = (dbId) => supabase.from("notifications").update({ is_read: true }).eq("id", dbId);
 export const savePushToken = (uid, token) => supabase.from("users").update({ push_token: token }).eq("id", uid);
@@ -954,13 +979,14 @@ export async function getPublicProfile(userId) {
     .eq("rated_id", userId).order("created_at", { ascending: false }).limit(30);
   return {
     user: mapUser(u),
-    comments: (rs || []).map((r) => ({ from: r.rater ? r.rater.full_name : "Kullanıcı", avatar: r.rater ? r.rater.avatar_url : null,
+    comments: (rs || []).map((r) => ({ from: r.rater ? r.rater.full_name : "Silinmiş oyuncu", avatar: r.rater ? r.rater.avatar_url : null,
       stars: r.score, text: r.comment, event: r.event ? r.event.title : "", time: fmtTime(r.created_at) })),
   };
 }
 
 /* ---------- arama ---------- */
-const esc = (t) => String(t).replace(/[%_,]/g, "");
+// PostgREST .or() sözdizimini bozan karakterler: , ( ) " \ ve ilike jokerleri
+const esc = (t) => String(t).replace(/[%_,()"\\]/g, "");
 export async function searchUsers(term) {
   const t = esc(term);
   const { data, error } = await supabase.from("users").select(USER_COLS)
@@ -1006,12 +1032,30 @@ export async function createPoll(conversationId, question, options, multiple) {
   if (error) throw error;
   return data;
 }
-export async function vote(meId, pollId, optionId, selected) {
-  const q = selected
-    ? supabase.from("poll_votes").upsert({ poll_id: pollId, user_id: meId, option_id: optionId }, { onConflict: "poll_id,user_id" })
-    : supabase.from("poll_votes").delete().eq("poll_id", pollId).eq("user_id", meId).eq("option_id", optionId);
-  const { error } = await q;
-  if (error) throw error;
+// poll_votes birincil anahtarı (poll_id, user_id, option_id); (poll_id, user_id) üzerinde tekil kısıt
+// yok, bu yüzden eski upsert(onConflict:"poll_id,user_id") her oyda 42P10 hatası veriyordu.
+// Tek seçimli ankette önce eski oy silinir, sonra yenisi eklenir (UPDATE politikası da yok).
+// Aynı ankete art arda dokunuşlar sıraya alınır: iki sil+ekle iç içe geçerse tek seçimli ankette iki oy kalabilirdi.
+const oySirasi = new Map();
+export function vote(meId, pollId, optionId, selected, multiple = false) {
+  const once = oySirasi.get(pollId) || Promise.resolve();
+  const bu = once.catch(() => {}).then(() => oyYaz(meId, pollId, optionId, selected, multiple));
+  oySirasi.set(pollId, bu);
+  bu.finally(() => { if (oySirasi.get(pollId) === bu) oySirasi.delete(pollId); }).catch(() => {});
+  return bu;
+}
+async function oyYaz(meId, pollId, optionId, selected, multiple) {
+  const t = () => supabase.from("poll_votes");
+  if (!selected) {
+    const { error } = await t().delete().eq("poll_id", pollId).eq("user_id", meId).eq("option_id", optionId);
+    if (error) throw error; return;
+  }
+  if (!multiple) {
+    const { error } = await t().delete().eq("poll_id", pollId).eq("user_id", meId).neq("option_id", optionId);
+    if (error) throw error;
+  }
+  const { error } = await t().insert({ poll_id: pollId, user_id: meId, option_id: optionId });
+  if (error && error.code !== "23505") throw error;   // aynı seçenek zaten seçiliyse sorun değil
 }
 export async function closePoll(pollId) {
   const { error } = await supabase.from("polls").update({ closed_at: new Date().toISOString() }).eq("id", pollId);
@@ -1055,7 +1099,7 @@ export async function claimPaymentWithProof(meId, eventId, uri) {
     const blob = await (await fetch(await sikistir(uri, 1280, 0.7))).blob();
     const { error: e1 } = await supabase.storage.from("chat").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: true });
     if (e1) throw e1;
-    url = supabase.storage.from("chat").getPublicUrl(path).data.publicUrl;
+    url = path;   // gizli kova: adres değil yol saklanır; organizatör imzalı bağlantıyla açar
   }
   const { error } = await supabase.rpc("claim_payment_proof", { p_event: eventId, p_url: url });
   if (error) throw error;
@@ -1117,6 +1161,7 @@ export async function updateProfileInfo(uid, f) {
 export async function addGuest(meId, ev, name, position = null) {
   const row = ev.seriesId ? { owner_id: meId, series_id: ev.seriesId, name, position } : { owner_id: meId, event_id: ev.id, name, position };
   const { error } = await supabase.from("guests").insert(row);
+  if (error && /row-level security/i.test(error.message || "")) throw new Error("misafir_yetki_yok");
   if (error) throw error;
 }
 export async function removeGuest(guestId) { const { error } = await supabase.from("guests").delete().eq("id", guestId); if (error) throw error; }
@@ -1128,12 +1173,11 @@ export async function setGuestRecord(eventId, guestId, patch) {
 /* ---------- sohbet: sabitleme, fotoğraf, eski mesajlar, sessize alma; sahadayım; itirazlar ---------- */
 export async function pinMessage(conversationId, messageDbId) { const { error } = await supabase.rpc("pin_message", { p_conversation: conversationId, p_message: messageDbId }); if (error) throw error; }
 export async function sendImage(meId, conversationId, uri) {
-  const path = `${meId}/${Date.now()}.jpg`;
+  const path = `${meId}/resim-${conversationId}-${Date.now()}.jpg`;
   const blob = await (await fetch(await sikistir(uri, BOYUT.sohbet))).blob();
   const { error: e1 } = await supabase.storage.from("chat").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: true });
   if (e1) throw e1;
-  const url = supabase.storage.from("chat").getPublicUrl(path).data.publicUrl;
-  const { error } = await supabase.from("messages").insert({ conversation_id: conversationId, sender_id: meId, type: "resim", image_url: url });
+  const { error } = await supabase.from("messages").insert({ conversation_id: conversationId, sender_id: meId, type: "resim", image_url: path });
   if (error) throw error;
 }
 export async function sendVoiceMessage(meId, conversationId, uri, sec) {
@@ -1141,8 +1185,21 @@ export async function sendVoiceMessage(meId, conversationId, uri, sec) {
   const path = `${meId}/ses-${conversationId}-${Date.now()}.m4a`;
   const { error: e1 } = await supabase.storage.from("chat").upload(path, blob, { contentType: "audio/m4a", upsert: true });
   if (e1) throw e1;
-  const url = supabase.storage.from("chat").getPublicUrl(path).data.publicUrl;
-  return sendMessage(meId, conversationId, `\u{1F399}VOICE|${url}|${Math.max(1, Math.round(sec))}`);
+  return sendMessage(meId, conversationId, `\u{1F399}VOICE|${path}|${Math.max(1, Math.round(sec))}`);
+}
+// Gizli chat kovasındaki dosya için süreli imzalı bağlantı. Yol başına önbellek: aynı yol aynı adresi
+// döndürür (görsel önbelleği bozulmaz), bitişe 5 dk kala ya da yenile:true ile yeniden imzalanır.
+const IMZA_SN = 3600;
+const imzaOnbellek = new Map();   // yol → { url, bitis }
+export async function chatDosyaUrl(src, { yenile = false } = {}) {
+  const yol = chatYolu(src);
+  if (!yol) return src || null;   // kova dışı adres (demo / yerel dosya) olduğu gibi
+  const c = imzaOnbellek.get(yol);
+  if (!yenile && c && c.bitis - Date.now() > 5 * 60 * 1000) return c.url;
+  const { data, error } = await supabase.storage.from("chat").createSignedUrl(yol, IMZA_SN);
+  if (error || !data || !data.signedUrl) throw error || new Error("dosya_acilamadi");
+  imzaOnbellek.set(yol, { url: data.signedUrl, bitis: Date.now() + IMZA_SN * 1000 });
+  return data.signedUrl;
 }
 export async function olderMessages(conversationId, beforeDbId) {
   const { data, error } = await supabase.from("messages").select("id, sender_id, type, content, image_url, created_at, poll_id, reply_to_id, users!messages_sender_id_fkey(full_name), message_reactions(user_id, emoji)")
@@ -1178,7 +1235,7 @@ export async function listSavedVenues(uid) {
   const { data } = await supabase.from("saved_venues")
     .select("name, venue_id, lat, lng, category_id, used_count")
     .eq("user_id", uid).order("used_count", { ascending: false }).limit(8);
-  return (data || []).map((v) => ({ ...v, lat: Number(v.lat), lng: Number(v.lng) }));
+  return (data || []).map((v) => ({ ...v, lat: v.lat == null ? null : Number(v.lat), lng: v.lng == null ? null : Number(v.lng) }));
 }
 export async function toggleSavedVenue(uid, v, categoryId, kayitli) {
   if (kayitli) {

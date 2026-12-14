@@ -8,11 +8,16 @@ import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { CATEGORIES, GUNLER_UZUN, sortDistricts, needsSummary, venueModeLabel, costModeLabel, formatLabel, relInfo, relColor } from "../data";
 import { ILLER, ilceleri } from "../trIlIlce";
-import { Avatar, Stars, SquadDots, EksikBadge, Chip, PickerSheet, GuvenRozeti } from "../components";
+import { Stars, EksikBadge, Chip, PickerSheet, GuvenRozeti } from "../components";
 import MarketCard from "./MarketCard";
 import LigKart from "./LigKart";
 import BosSaatSerit from "./BosSaatSerit";
 import { marketFilter, posLabel } from "../data";
+import { saatBlogu, segmentSayilari, segmenteUyar, varsayilanSegment, sonrakiDoluSegment, gruplaBasliklarla } from "../zaman";
+import { olay } from "../izleme";
+
+const SEG_AD = { bugun: "Bugün", yarin: "Yarın", hsonu: "H. sonu", tumu: "Tümü" };
+const SEG_UZUN = { bugun: "Bugün", yarin: "Yarın", hsonu: "Hafta sonu", tumu: "" };
 
 function RakipCard({ ev, onOpen }) {
   const cat = CATEGORIES.find((c) => c.id === ev.cat);
@@ -35,84 +40,69 @@ function RakipCard({ ev, onOpen }) {
   );
 }
 
+// Sol saat bloğu: maçın ne zaman olduğu ilk bakışta okunur; başlamasına <2 saat kalan yeşil
+function SaatBlok({ ev }) {
+  const b = saatBlogu(ev);
+  return (
+    <View style={[st.saatBlok, b.yaklasan && { backgroundColor: C.pitch }]} testID={b.yaklasan ? "saat-blok-yaklasan" : "saat-blok"}>
+      {!!b.ust && <Text style={[st.saatUst, b.yaklasan && { color: "#fff" }]} numberOfLines={1}>{t(b.ust)}</Text>}
+      <Text style={st.saat}>{b.saat}</Text>
+      {!!b.alt && <Text style={[st.saatAlt, b.yaklasan && { color: "rgba(255,255,255,0.85)" }]} numberOfLines={1}>{t(b.alt)}</Text>}
+    </View>
+  );
+}
+
 function EventCard({ ev, onOpen }) {
-  const cat = CATEGORIES.find((c) => c.id === ev.cat);
   const done = ev.status === "doldu";
   return (
     <TouchableOpacity
       onPress={() => onOpen(ev.id)}
       activeOpacity={0.85}
-      style={[st.card, done && !ev.joined && { opacity: 0.65 }]}
+      style={[st.card, st.cardSatir, done && !ev.joined && { opacity: 0.65 }]}
+      testID="akis-kart"
     >
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <View style={{ flexDirection: "row", gap: 10, flex: 1, paddingRight: 8 }}>
-          <View style={st.catBox}>
-            <Text style={{ fontSize: 20 }}>{cat?.icon}</Text>
+      <SaatBlok ev={ev} />
+      <View style={{ flex: 1 }}>
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <Text style={st.title} numberOfLines={2}>{ev.title}</Text>
+            {ev.mine && (
+              <View style={st.mineTag}>
+                <Text style={{ fontSize: 9, fontWeight: "800", color: C.kit }}>{t("SENİN")}</Text>
+              </View>
+            )}
           </View>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <Text style={st.title}>{ev.title}</Text>
-              {ev.mine && (
-                <View style={st.mineTag}>
-                  <Text style={{ fontSize: 9, fontWeight: "800", color: C.kit }}>{t("SENİN")}</Text>
-                </View>
-              )}
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 3, marginTop: 2 }}>
-              <Ionicons name="location-outline" size={12} color={C.faint} />
-              <Text style={st.sub}>{ev.venue.split(",")[0]} · {ev.district || ev.city}</Text>
-            </View>
-            <View style={{ flexDirection: "row", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-              <View style={[st.pill, { backgroundColor: ev.price === 0 ? C.pitchSoft : C.chalk }]}><Text style={[st.pillText, ev.price === 0 && { color: C.pitch }]}>{ev.price === 0 ? "Ücretsiz" : `${ev.price}₺/kişi`}</Text></View>
-              {ev.level && ev.level !== "Farketmez" && <View style={[st.pill, { backgroundColor: C.chalk }]}><Text style={st.pillText}>{ev.level}</Text></View>}
-              {ev.gorev && ev.gorev.hakem && !ev.hakem && <View style={[st.pill, { backgroundColor: "#EEE9FD" }]}><Text style={[st.pillText, { color: "#5B3FD6" }]}>🟣 {t("Hakem aranıyor")}</Text></View>}
-              {ev.gorev && ev.gorev.medya && !ev.medya && <View style={[st.pill, { backgroundColor: "#EEE9FD" }]}><Text style={[st.pillText, { color: "#5B3FD6" }]}>🎥 {t("Kameraman aranıyor")}</Text></View>}
-            </View>
-          </View>
+          <EksikBadge ev={ev} />
         </View>
-        <EksikBadge ev={ev} />
-      </View>
-
-      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 6, marginTop: 10 }}>
-        <View style={st.meta}>
-          <Ionicons name="calendar-outline" size={13} color={C.faint} />
-          <Text style={st.metaText}>{ev.date}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 3, marginTop: 3 }}>
+          <Ionicons name="location-outline" size={12} color={C.faint} />
+          <Text style={st.sub} numberOfLines={1}>{ev.venue.split(",")[0]} · {ev.district || ev.city}</Text>
         </View>
-        <View style={st.meta}>
-          <Ionicons name="people-outline" size={13} color={C.faint} />
-          <Text style={st.metaText}>{ev.format ? `${formatLabel(ev.cat, ev.format)} · ` : ""}{ev.capacity} kişi</Text>
+        <View style={{ flexDirection: "row", gap: 6, marginTop: 7, flexWrap: "wrap" }}>
+          <View style={[st.pill, { backgroundColor: ev.price === 0 ? C.pitchSoft : C.chalk }]}><Text style={[st.pillText, ev.price === 0 && { color: C.pitch }]}>{ev.price === 0 ? t("Ücretsiz") : `${ev.price}₺/kişi`}</Text></View>
+          {ev.level && ev.level !== "Farketmez" && <View style={[st.pill, { backgroundColor: C.chalk }]}><Text style={st.pillText}>{ev.level}</Text></View>}
+          {ev.format ? <View style={[st.pill, { backgroundColor: C.chalk }]}><Text style={st.pillText}>{formatLabel(ev.cat, ev.format)}</Text></View> : null}
+          {ev.recurrence === "haftalik" && <View style={[st.pill, { backgroundColor: C.chalk }]}><Text style={[st.pillText, { color: C.turfText }]}>↻ Her {GUNLER_UZUN[ev.weekday]}</Text></View>}
+          {ev.gorev && ev.gorev.hakem && !ev.hakem && <View style={[st.pill, { backgroundColor: C.roleSoft }]}><Text style={[st.pillText, { color: C.role }]}>🟣 {t("Hakem aranıyor")}</Text></View>}
+          {ev.gorev && ev.gorev.medya && !ev.medya && <View style={[st.pill, { backgroundColor: C.roleSoft }]}><Text style={[st.pillText, { color: C.role }]}>🎥 {t("Kameraman aranıyor")}</Text></View>}
         </View>
-        {ev.recurrence === "haftalik" && (
-          <View style={st.meta}>
-            <Ionicons name="repeat" size={13} color={C.turfText} />
-            <Text style={[st.metaText, { color: C.turfText }]}>Her {GUNLER_UZUN[ev.weekday]}</Text>
-          </View>
+        {needsSummary(ev) && (
+          <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit, marginTop: 7 }}>{needsSummary(ev)}</Text>
         )}
-      </View>
-
-      {needsSummary(ev) && (
-        <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit, marginTop: 8 }}>{needsSummary(ev)}</Text>
-      )}
-      {ev.status === "doldu" && !ev.joined && (
-        <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 8 }}>
-          ⏳ {ev.myWaitlist ? "Yedek listesindesin" : ev.waitlistCount ? `${ev.waitlistCount} yedek bekliyor · yedek olabilirsin` : "Yedek olabilirsin"}
-        </Text>
-      )}
-      <View style={{ marginTop: 10 }}>
-        <SquadDots capacity={ev.capacity} needed={ev.needed} filled={ev.filled} />
-      </View>
-
-      <View style={st.footer}>
+        {ev.status === "doldu" && !ev.joined && (
+          <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 7 }}>
+            ⏳ {ev.myWaitlist ? "Yedek listesindesin" : ev.waitlistCount ? `${ev.waitlistCount} yedek bekliyor · yedek olabilirsin` : "Yedek olabilirsin"}
+          </Text>
+        )}
         {ev.mine ? (
-          <Text style={{ fontSize: 12, fontWeight: "800", color: C.turfText }}>{t("Organizatör: Sen")}</Text>
-        ) : (
-          <>
-            <Avatar name={ev.org.name} size={22} />
-            <Text style={{ fontSize: 12, fontWeight: "800", color: C.ink }}>{ev.org.name}</Text>
-            <Stars value={ev.org.rating} size={10} />
+          <Text style={st.orgSatir}>{t("Organizatör: Sen")}</Text>
+        ) : ev.org ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 7 }}>
+            <Text style={[st.orgSatir, { marginTop: 0 }]} numberOfLines={1}>{ev.org.name}</Text>
+            <Stars value={ev.org.rating} size={9} />
             <GuvenRozeti user={ev.org} small />
-          </>
-        )}
+          </View>
+        ) : null}
       </View>
     </TouchableOpacity>
   );
@@ -122,10 +112,13 @@ function Skeleton() {
   return (
     <View>
       {[0, 1, 2].map((k) => (
-        <View key={k} style={[st.card, { opacity: 0.6 }]}>
-          <View style={{ height: 14, width: "55%", backgroundColor: C.line, borderRadius: 6 }} />
-          <View style={{ height: 10, width: "40%", backgroundColor: C.line, borderRadius: 6, marginTop: 8 }} />
-          <View style={{ height: 10, width: "70%", backgroundColor: C.line, borderRadius: 6, marginTop: 14 }} />
+        <View key={k} style={[st.card, st.cardSatir, { opacity: 0.6 }]}>
+          <View style={[st.saatBlok, { backgroundColor: C.line }]} />
+          <View style={{ flex: 1 }}>
+            <View style={{ height: 14, width: "60%", backgroundColor: C.line, borderRadius: 6 }} />
+            <View style={{ height: 10, width: "75%", backgroundColor: C.line, borderRadius: 6, marginTop: 10 }} />
+            <View style={{ height: 18, width: "45%", backgroundColor: C.line, borderRadius: 9, marginTop: 12 }} />
+          </View>
         </View>
       ))}
     </View>
@@ -168,10 +161,20 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
   const canli = events.filter((e) => !e.ended && e.status !== "iptal" && e.city === user.city && !(e.org && blockedIds.includes(e.org.id)));
   const oyuncuSay = canli.filter((e) => (e.kind || "oyuncu") === "oyuncu").length;
   const rakipSay = canli.filter((e) => e.kind === "rakip").length;
-  const list = events.filter(
+  const tumList = events.filter(
     (e) => !e.ended && e.status !== "iptal" && (e.kind || "oyuncu") === kind && e.city === user.city && !(e.org && blockedIds.includes(e.org.id)) &&
       (district === "Tümü" || e.district === district) && (cat === 0 || e.cat === cat)
   );
+  // Zaman süzgeci: sayılar ekrandaki listeyle (tür + ilçe + kategori) aynı kümeden sayılır, rozet = kart sayısı
+  const segSay = segmentSayilari(tumList);
+  const [segSecim, setSegSecim] = useState(null);   // null = otomatik (bugün maç varsa "Bugün")
+  const seg = segSecim || varsayilanSegment(segSay);
+  const segSec = (s2) => { setSegSecim(s2); olay("akis_segment", { segment: s2, sayi: segSay[s2] }); };
+  const zamanli = kind !== "pazar";
+  const list = zamanli ? tumList.filter((e) => segmenteUyar(e, seg)) : tumList;
+  const acDetay = (id) => { olay("akis_detay_ac", { segment: zamanli ? seg : "pazar" }); onOpen(id); };
+  const yer = district === "Tümü" ? user.city : district;
+  const sonraki = zamanli && seg !== "tumu" ? sonrakiDoluSegment(seg, segSay) : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
@@ -213,6 +216,19 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
             <Ionicons name="chevron-down" size={13} color={C.mist} />
           </TouchableOpacity>
         </View>
+        {zamanli && (
+          <View style={st.segment} testID="akis-segment">
+            {["bugun", "yarin", "hsonu", "tumu"].map((k3) => (
+              <TouchableOpacity key={k3} onPress={() => segSec(k3)} testID={"segment-" + k3}
+                accessibilityRole="button" accessibilityState={{ selected: seg === k3 }}
+                style={[st.segBtn, seg === k3 && { backgroundColor: C.pitch }]}>
+                <Text style={[st.segText, seg === k3 && { color: "#fff" }]} numberOfLines={1}>
+                  {t(SEG_AD[k3])}{k3 !== "tumu" ? ` · ${segSay[k3]}` : ""}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
       </View>
 
       <View style={{ flexDirection: "row", marginHorizontal: 16, marginTop: 10, backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.line, padding: 4, gap: 4 }}>
@@ -245,11 +261,12 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
       )}
       {loading && list.length === 0 ? <View style={{ padding: 16 }}><Skeleton /></View> : null}
       <FlatList
-        data={kind === "pazar" ? pazarAra(marketFilter(market, { cat, district })) : loading && list.length === 0 ? [] : ligSerpistir(list, leagues, kind)}
+        data={kind === "pazar" ? pazarAra(marketFilter(market, { cat, district })) : loading && list.length === 0 ? [] : ligSerpistir(gruplaBasliklarla(list), leagues, kind)}
         keyExtractor={(e) => e.id}
         renderItem={({ item }) => kind === "pazar" ? <MarketCard p={item} onOpen={() => onOpenPlayer(item)} onOffer={onOfferPlayer} />
           : item.kind === "lig" ? <LigKart lig={item.lig} onApply={onLeagueApply} onOpen={onLeagueOpen} />
-          : item.kind === "rakip" ? <RakipCard ev={item} onOpen={onOpen} /> : <EventCard ev={item} onOpen={onOpen} />}
+          : item.kind === "baslik" ? <Text style={st.bolum}>{t(item.baslik).toLocaleUpperCase("tr")}</Text>
+          : item.kind === "rakip" ? <RakipCard ev={item} onOpen={acDetay} /> : <EventCard ev={item} onOpen={acDetay} />}
         contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
         ListHeaderComponent={
           <View>
@@ -299,6 +316,24 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
         }
         ListEmptyComponent={loading ? null :
           <View>
+          {zamanli && seg !== "tumu" && tumList.length > 0 ? (
+          <View style={st.empty} testID="akis-bos-segment">
+            <Text style={{ fontWeight: "800", color: C.ink, textAlign: "center" }}>
+              {`${t(SEG_UZUN[seg])} ${yer}'da ${kind === "rakip" ? "rakip arayan yok" : "eksik yok"}`}
+            </Text>
+            {sonraki && (
+              <TouchableOpacity onPress={() => segSec(sonraki)} style={{ marginTop: 6 }} testID="akis-sonraki-segment">
+                <Text style={{ color: C.pitch, fontWeight: "800", fontSize: 13 }}>
+                  {sonraki === "tumu" ? `Tüm günlerde ${segSay.tumu} maç var →` : `${t(SEG_UZUN[sonraki])} ${segSay[sonraki]} maç var →`}
+                </Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={kind === "rakip" ? onCreateRakip : onCreate} style={st.emptyBtn} testID="akis-ilan-ver">
+              <Ionicons name="add" size={18} color="#fff" />
+              <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>{t("İlan ver")}</Text>
+            </TouchableOpacity>
+          </View>
+          ) : (
           <View style={st.empty}>
             <Text style={{ fontWeight: "800", color: C.ink }}>
               {kind === "pazar" ? t("Takım arayan oyuncu yok") : kind === "rakip" ? "Rakip arayan takım yok" : district === "Tümü" ? `${user.city}'da henüz açık talep yok` : `${district}'da açık talep yok`}
@@ -308,6 +343,7 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
             </Text>
 
           </View>
+          )}
           </View>
         }
       />
@@ -346,6 +382,16 @@ const mkSt = () => StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   title: { fontWeight: "800", fontSize: 15, color: C.ink },
+  cardSatir: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
+  saatBlok: { width: 72, minHeight: 72, borderRadius: 14, backgroundColor: C.saatZemin, alignItems: "center", justifyContent: "center", paddingVertical: 8, paddingHorizontal: 2 },
+  saatUst: { fontSize: 10.5, fontWeight: "800", color: C.saatEtiket },
+  saat: { fontSize: 22, fontWeight: "900", color: "#fff", letterSpacing: -0.8, marginVertical: 1 },
+  saatAlt: { fontSize: 10.5, fontWeight: "700", color: C.mist },
+  orgSatir: { fontSize: 11.5, fontWeight: "700", color: C.faint, marginTop: 7, flexShrink: 1 },
+  segment: { flexDirection: "row", backgroundColor: C.isDark ? C.turfLight : "#28394F", borderRadius: 999, padding: 4, marginTop: 12, gap: 2 },
+  segBtn: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 999 },
+  segText: { fontSize: 12.5, fontWeight: "900", color: "#C9D3DF" },
+  bolum: { fontSize: 11.5, fontWeight: "900", letterSpacing: 0.8, color: C.faint, marginTop: 4, marginBottom: 8 },
   mineTag: { backgroundColor: C.kitSoft, borderRadius: 5, paddingHorizontal: 5, paddingVertical: 2 },
   sub: { fontSize: 12, color: C.faint },
   meta: { flexDirection: "row", alignItems: "center", gap: 4 },

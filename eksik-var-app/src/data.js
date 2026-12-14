@@ -262,7 +262,7 @@ export const nowTime = () =>
 export const uid = () => Math.random().toString(36).slice(2, 9);
 
 export const initials = (name) =>
-  (name || "?").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  (name || "?").trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toLocaleUpperCase("tr");
 
 const AVATAR_BG = ["#0B3D2E", "#1D5FBF", "#7C3AED", "#B4232A", "#B45309"];
 export const avatarBg = (name) =>
@@ -319,6 +319,8 @@ export const GUNLER_UZUN = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşe
 export const AYLAR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
 
 const pad = (n) => String(n).padStart(2, "0");
+// Maç saati geçti mi? (önbellekten gelen ya da uygulama açıkken saati geçen ilanlar için)
+export const isPastEvent = (e) => !!e && (!!e.ended || (!!e.dateISO && !!e.time && new Date(`${e.dateISO}T${e.time}:00`) < new Date()));
 export const toDateISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return toDateISO(d); };
 // Tekrarla: aynı haftanın günü, bugünden sonraki ilk tarih
@@ -342,8 +344,60 @@ export function nextDates(n = 14) {
   return out;
 }
 
+// Seçilebilir saatler: 08:00–23:30, ardından gece yarısı sonrası seanslar 00:00–01:30
 export const TIMES = [];
 for (let h = 8; h <= 23; h++) { TIMES.push(`${pad(h)}:00`); TIMES.push(`${pad(h)}:30`); }
+for (let h = 0; h <= 1; h++) { TIMES.push(`${pad(h)}:00`); TIMES.push(`${pad(h)}:30`); }
+
+// Saat dilimi segmentleri ("Ne zaman?" kartı)
+const between = (a, b) => TIMES.filter((tm) => tm >= a && tm < b);
+export const TIME_SLOTS = [
+  { id: "gunduz", label: "Gündüz", times: between("08:00", "18:00") },
+  { id: "aksam", label: "Akşam 18–21", times: between("18:00", "21:00") },
+  { id: "gece", label: "Gece 21–24", times: between("21:00", "24:00") },
+  { id: "geceyarisi", label: "00–02", times: between("00:00", "02:00") },
+];
+export const slotOfTime = (time) => (TIME_SLOTS.find((s) => s.times.includes(time)) || { id: "gece" }).id;
+
+// Gece yarısından sonraki seans (00:00–05:59) seçilen günün gecesine aittir; maç ertesi güne yazılır.
+export const isAfterMidnight = (time) => !!time && Number(String(time).slice(0, 2)) < 6;
+// Takvimde seçilen gün + saat → maçın gerçek tarihi (tek kaydırma noktası)
+export const matchDateISO = (dayISO, time) => (isAfterMidnight(time) ? addDays(dayISO, 1) : dayISO);
+// Gerçek tarih + saat → takvimde işaretlenecek gün (düzenlemede geri çevirmek için)
+export const pickerDayISO = (dateISO, time) => (isAfterMidnight(time) ? addDays(dateISO, -1) : dateISO);
+// Seçilen gün + saat geçmişte mi? (gerçek tarihe göre)
+export const isPastSlot = (dayISO, time, now = new Date()) =>
+  !!dayISO && !!time && new Date(`${matchDateISO(dayISO, time)}T${time}:00`) <= now;
+// "Perşembe 10 Ara · 21:00"
+export const fmtLongDate = (iso, time) => {
+  const d = new Date(iso + "T12:00:00");
+  return `${GUNLER_UZUN[d.getDay()]} ${d.getDate()} ${AYLAR[d.getMonth()]}${time ? ` · ${time}` : ""}`;
+};
+
+// Pazartesiden başlayan 7 sütunlu gün ızgarası: bu haftanın pazartesisinden en az `days` gün sonrasını
+// (ve verilirse `includeISO` gününü) kapsayan haftalar. { iso, day, weekday, today, past, selectable }
+export function calendarWeeks(days = 14, includeISO = null, now = new Date()) {
+  const todayISO = toDateISO(now);
+  const lastISO = addDays(todayISO, days - 1);
+  const end = includeISO && includeISO > lastISO ? includeISO : lastISO;
+  // Gece yarısından sonra dünün gecesindeki (00–02) seanslar hâlâ gelecekteyse dün de seçilebilir
+  const yesterdayISO = addDays(todayISO, -1);
+  const lastNight = TIME_SLOTS.find((s) => s.id === "geceyarisi").times;
+  const firstISO = isPastSlot(yesterdayISO, lastNight[lastNight.length - 1], now) ? todayISO : yesterdayISO;
+  const dow = (new Date(firstISO + "T12:00:00").getDay() + 6) % 7; // pazartesi = 0
+  let iso = addDays(firstISO, -dow);
+  const weeks = [];
+  while (iso <= end) {
+    const week = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(iso + "T12:00:00");
+      week.push({ iso, day: d.getDate(), weekday: d.getDay(), today: iso === todayISO, past: iso < firstISO, selectable: iso >= firstISO && (iso <= lastISO || iso === includeISO) });
+      iso = addDays(iso, 1);
+    }
+    weeks.push(week);
+  }
+  return weeks;
+}
 
 // "Bugün · 21:00", "Yarın · 21:00", "Çar · 21:00" (7 gün içinde), "Çar 3 Eyl · 21:00"
 export function fmtEventDate(iso, time) {
@@ -639,7 +693,7 @@ export function availabilityFor(ev, chats) {
   const inSet = new Set(["me", ...(votes.varim || []).map((v) => v.id), ...members.filter((m) => m.via === "uygulama").map((m) => m.id)]);
   const suggested = Math.max(ev.capacity - (ev.offlineRegulars || 0) - inSet.size, ev.filled, 0);
   const mine = Object.entries(votes).find(([, vs]) => vs.some((v) => v.id === "me"));
-  return { asked: !!poll || !!ev.availabilityAsked, pollId: poll ? poll.id : null, chatId: g ? g.id : null, varim, yokum, belirsiz, cevapsiz, suggested, myAnswer: mine ? mine[0] : null };
+  return { asked: !!poll || !!ev.availabilityAsked, pollId: poll ? poll.id : null, pollClosed: !!(poll && poll.closed), chatId: g ? g.id : null, varim, yokum, belirsiz, cevapsiz, suggested, myAnswer: mine ? mine[0] : null };
 }
 
 /* ---------- ödeme takibi ---------- */
@@ -651,6 +705,32 @@ export function paymentSummary(list) {
 }
 export const isValidIban = (v) => /^TR\d{24}$/.test(String(v || "").replace(/\s/g, "").toUpperCase());
 export const formatIban = (v) => String(v || "").replace(/\s/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
+/* IBAN mod-97 (ISO 13616): ilk 4 karakter sona, harfler A=10…Z=35, kalan 1 olmalı */
+export function ibanChecksumOk(v) {
+  const raw = String(v || "").replace(/\s/g, "").toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(raw)) return false;
+  const moved = raw.slice(4) + raw.slice(0, 4);
+  let rem = 0;
+  for (const ch of moved) {
+    const n = /\d/.test(ch) ? ch : String(ch.charCodeAt(0) - 55);
+    for (const d of n) rem = (rem * 10 + Number(d)) % 97;
+  }
+  return rem === 1;
+}
+/* Giriş sırasında IBAN alanı: "TR" ön eki sabit, yalnız rakam, 4'lü gruplama (en çok 26 karakter) */
+export function maskIban(v) {
+  const digits = String(v || "").toUpperCase().replace(/^\s*T?R?/, "").replace(/\D/g, "").slice(0, 24);
+  return formatIban("TR" + digits);
+}
+/* Satır içi hata metni (null = geçerli). Boş IBAN ayrıca "zorunlu" kuralıyla ele alınır. */
+export function ibanError(v) {
+  const raw = String(v || "").replace(/\s/g, "").toUpperCase();
+  if (!raw || raw === "TR") return null;
+  if (!/^TR\d*$/.test(raw)) return "IBAN TR ile başlamalı ve yalnız rakam içermeli";
+  if (raw.length < 26) return `IBAN 26 karakter olmalı (${raw.length}/26)`;
+  if (!ibanChecksumOk(raw)) return "IBAN geçersiz — rakamları kontrol et";
+  return null;
+}
 
 /* ---------- spor formatları (kadro sayısı formattan gelir) ---------- */
 export const SPORT_FORMATS = {
@@ -745,3 +825,24 @@ export function buildMatchSummary(ev, { stats = [], mine = false } = {}) {
   return lines.join("\n");
 }
 export const statsFor = (ev) => ev.stats || [];
+
+/* ---------- sohbet dosyaları (gizli 'chat' kovası) ----------
+   Mesajda dosya, kova içi YOL olarak saklanır ("<uid>/resim-<sohbet>-<zaman>.jpg").
+   Eski mesajlarda herkese açık adres var; ikisinden de yolu çıkarırız. Başka adres (demo, yerel uri) → null. */
+export function chatYolu(src) {
+  const s = String(src || "").trim();
+  if (!s) return null;
+  const m = s.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/chat\/([^?#]+)/);
+  if (m) return m[1];
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return null;
+  const yol = s.split("?")[0].replace(/^\/+/, "");
+  return yol && yol.indexOf("/") > 0 && yol.indexOf("..") === -1 ? yol : null;
+}
+// "🎙VOICE|<adres ya da yol>|<sn>" → { src, sec } | null
+export function sesParse(text) {
+  const t0 = String(text || "");
+  const k = t0.indexOf("VOICE|");
+  if (k === -1 || k > 6) return null;
+  const p = t0.slice(k + 6).split("|");
+  return p[0] && (p[0].startsWith("http") || chatYolu(p[0])) ? { src: p[0], sec: p[1] || "0" } : null;
+}

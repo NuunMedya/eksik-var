@@ -8,7 +8,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { C, onThemeChange } from "./theme";
-import { SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, SEED_MARKET, SEED_POSTS, CATEGORIES } from "./data";
+import { SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, SEED_MARKET, SEED_POSTS, CATEGORIES, MY_COMMENTS } from "./data";
+import { yanitDurumu, bildirimOlayi } from "./bildirim";
 import { MY_TEAM } from "./team";
 import { DEFAULT_SPONSORS } from "./sponsors";
 import { filterVenues, mergeVenues } from "./venues";
@@ -21,6 +22,7 @@ import { Linking } from "react-native";
 import { t, onLangChange } from "./i18n";
 import { saveTheme, saveLang } from "./prefs";
 import { Toast, PickerSheet } from "./components";
+import { usePrompt } from "./components/TextPromptModal";
 import AuthScreen from "./screens/AuthScreen";
 import HomeScreen from "./screens/HomeScreen";
 import EventDetailScreen from "./screens/EventDetailScreen";
@@ -136,6 +138,7 @@ export default function DemoApp() {
   const [inviteTarget, setInviteTarget] = useState(null);     // davet edilecek kişi (etkinlik seçimi bekliyor)
   const [waitEvent, setWaitEvent] = useState(null);           // yedek olunacak etkinlik (mevki seçimi bekliyor)
   const [toast, setToast] = useState(null);
+  const [promptEl, openPrompt] = usePrompt();
   const [authError, setAuthError] = useState(null);
   const [onboarded, setOnboarded] = useState(false);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS); // iletişim + bildirim tercihleri
@@ -908,7 +911,7 @@ export default function DemoApp() {
   const applyEvent = view.name === "apply" ? events.find((e) => e.id === view.id) : null;
   const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me");
   const totalUnread = chats.reduce((s, c) => s + (c.unread || 0), 0);
-  const hideTabs = ["chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
+  const hideTabs = ["event", "chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
   const ustEkran = ["hub", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name) || !!activeEvent || !!call;
 
   return (
@@ -934,7 +937,7 @@ export default function DemoApp() {
           {tab === "search" && !ustEkran && (
             <SearchScreen onSearchUsers={searchUsers} onSearchEvents={searchEvents} suggestions={suggestions}
               onCommentsPost={(p) => setYorumlar({ post: p, rows: demoYorum[p.id] || [], busy: false })}
-              onEditPost={(p) => Alert.prompt && Alert.prompt(t("Düzenle"), t("Açıklamayı güncelle"), [{ text: t("Vazgeç"), style: "cancel" }, { text: t("Kaydet"), onPress: (v) => setPosts((ps) => ps.map((pp) => pp.id === p.id ? { ...pp, caption: (v || "").trim() } : pp)) }], "plain-text", p.caption || "")}
+              onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 2200, initial: p.caption || "" }], onSubmit: ({ caption }) => setPosts((ps) => ps.map((pp) => pp.id === p.id ? { ...pp, caption } : pp)) })}
               onArchivePost={(p) => { setPosts((ps) => ps.filter((pp) => pp.id !== p.id)); showToast(t("Arşivlendi 🗄")); }}
               posts={posts} onLikePost={likePost} onDeletePost={removePost} onCompose={() => setComposer(true)}
               onOfferPost={() => showToast(t("💌 Teklif DM olarak iletildi (demo)"))}
@@ -989,6 +992,7 @@ export default function DemoApp() {
               onInvite={inviteFriends}
               onAvatar={(uri) => { setUser((u) => ({ ...u, avatar: uri })); showToast(uri ? "Fotoğrafın güncellendi 📸" : "Fotoğraf kaldırıldı"); }}
               onLogout={() => { setUser(null); setView({ name: "root" }); setTab("home"); }}
+              comments={MY_COMMENTS}
             />
           )}
 
@@ -1168,6 +1172,20 @@ export default function DemoApp() {
                 onOpen={openNotif}
                 onReadAll={readAllNotifs}
                 onSettings={() => setView({ name: "settings" })}
+                answerFor={(n) => {
+                  const ev = events.find((e) => e.id === bildirimOlayi(n)) || null;
+                  if (n.type === "varmisin") { const av = ev ? availabilityFor(ev, chats) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null, pollClosed: !!(av && av.pollClosed) }); }
+                  return yanitDurumu(n, { ev, app: apps.find((a) => a.who === "me" && a.invited && a.eventId === bildirimOlayi(n)) || null });
+                }}
+                onRespond={async (n, answer) => {
+                  setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+                  if (n.type === "varmisin") { answerAvailability(bildirimOlayi(n), answer); return; }
+                  const app = apps.find((a) => a.who === "me" && a.invited && a.eventId === bildirimOlayi(n));
+                  if (!app) throw new Error("Davet bulunamadı");
+                  if (answer === "varim") confirmJoin(app.id); else declineInvite(app.id);
+                }}
+                onRefresh={async () => { await new Promise((r) => setTimeout(r, 600)); }}
+                onFindMatch={() => { setTab("search"); setView({ name: "root" }); }}
               />
             </View>
           )}
@@ -1280,6 +1298,7 @@ export default function DemoApp() {
       )}
       <PostComposer visible={composer} onClose={() => setComposer(false)}
         hasListing={!!(myListing && myListing.active !== false)} onShare={sharePost} />
+      {promptEl}
       <Toast text={toast} />
 
           {/* alt sekme çubuğu */}

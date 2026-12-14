@@ -14,6 +14,8 @@ begin execute 'reset role'; perform set_config('app.uid', '', true); end $$;
 -- Organizatörün ödeme bildirimi sayısı (yönetici olarak okunur)
 create function pg_temp.bildirim(kim uuid) returns bigint language sql as $$
   select count(*) from public.notifications where user_id = kim and type = 'odeme' $$;
+-- setup.sql fonksiyonların varsayılan PUBLIC EXECUTE'unu kaldırdığı için yardımcılara açıkça izin ver
+grant execute on function pg_temp.gec(text), pg_temp.ol(uuid), pg_temp.yonetici(), pg_temp.bildirim(uuid) to public;
 
 do $testler$
 declare
