@@ -6,10 +6,10 @@ import { C, onThemeChange } from "../theme";
 import { MODE_LABEL, DEFAULT_SETTINGS } from "../data";
 import { badgesFor } from "../badges";
 import { guvenInfo } from "../data";
-import { AvatarPicker, RolRozeti, GuvenRozeti } from "../components";
+import { AvatarPicker, RolRozeti, GuvenRozeti, Stars } from "../components";
 import { chooseAvatar } from "../avatar";
 
-export default function ProfileScreen({ user, pendingRate, onRate, onLogout, onSettings, onInvite, onAvatar, settings = DEFAULT_SETTINGS, events = [], team = null, onTeam = () => {}, marketMine = null, onMarket = () => {}, onOpenEvent = () => {}, onPositionsChange = () => {}, onEdit = () => {}, onBringTeam = () => {}, onBosSaat = () => {} }) {
+export default function ProfileScreen({ user, pendingRate, onRate, onLogout, onSettings, onInvite, onAvatar, settings = DEFAULT_SETTINGS, events = [], team = null, onTeam = () => {}, marketMine = null, onMarket = () => {}, onOpenEvent = () => {}, onPositionsChange = () => {}, onEdit = () => {}, onBringTeam = () => {}, onBosSaat = () => {}, comments = [] }) {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: C.chalk }} contentContainerStyle={{ paddingBottom: 120 }}>
       <View style={st.header}>
@@ -62,6 +62,21 @@ export default function ProfileScreen({ user, pendingRate, onRate, onLogout, onS
         <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>{t("Profili düzenle")}</Text>
       </TouchableOpacity>
 
+
+      {comments.length > 0 && (
+        <View style={st.card} testID="profil-yorumlar">
+          <Text style={st.cardTitle}>💬 {t("HAKKINDA SÖYLENENLER")}</Text>
+          {comments.slice(0, 3).map((c, i, arr) => (
+            <View key={i} style={{ paddingVertical: 6, borderBottomWidth: i === arr.length - 1 ? 0 : 1, borderBottomColor: C.line }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text style={{ fontWeight: "800", fontSize: 12.5, color: C.ink }}>{c.from}</Text>
+                <Stars value={c.stars} size={11} />
+              </View>
+              {!!c.text && <Text style={{ fontSize: 12.5, color: C.faint, marginTop: 2 }}>"{c.text}"</Text>}
+            </View>
+          ))}
+        </View>
+      )}
 
       {(() => { const list = badgesFor(user); const earned = list.filter((b) => b.earned).length; return (
         <View style={st.card}>
