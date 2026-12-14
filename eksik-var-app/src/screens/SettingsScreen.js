@@ -21,7 +21,7 @@ const SCOPES = [
 const STARTS = ["21:00", "22:00", "23:00", "00:00"];
 const ENDS = ["07:00", "08:00", "09:00", "10:00"];
 
-// Onay penceresi metni: veritabanındaki delete_own_account() davranışıyla birebir (1-veritabani/24-hesap-silme-iptal.sql)
+// Onay penceresi metni: veritabanındaki delete_own_account() davranışıyla birebir (1-veritabani/26-hesap-silme-iptal.sql)
 export function deleteMessage(ozet) {
   const satirlar = [t("Hesabın ve profil bilgilerin (ad, telefon, fotoğraf) silinecek.")];
   if (ozet && ozet.organized > 0) satirlar.push(t("Düzenlediğin {p0} yaklaşan maç iptal edilecek ve oyunculara haber verilecek.", { p0: ozet.organized }));

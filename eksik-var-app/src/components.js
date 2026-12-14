@@ -168,18 +168,25 @@ export function EksikBadge({ ev }) {
 }
 
 /* ---------- Filtre çipi ---------- */
-export function Chip({ active, label, onPress }) {
+// grid: ızgara hücresi (genişliği saran View belirler); disabled: soluk + üstü çizili, dokunulamaz
+export function Chip({ active, label, onPress, grid = false, disabled = false, testID }) {
   return (
     <TouchableOpacity
       onPress={onPress}
+      disabled={disabled}
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active, disabled: !!disabled }}
       style={{
-        paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999,
-        borderWidth: 1, marginRight: 8,
+        paddingHorizontal: 12, paddingVertical: grid ? 10 : 7, borderRadius: 999,
+        borderWidth: 1, marginRight: grid ? 0 : 8,
+        alignItems: grid ? "center" : undefined,
         backgroundColor: active ? C.turfText : C.surface,
         borderColor: active ? C.turf : C.line,
+        opacity: disabled ? 0.45 : 1,
       }}
     >
-      <Text style={{ fontSize: 13, fontWeight: "700", color: active ? (C.isDark ? C.turf : "#fff") : C.ink }}>
+      <Text style={{ fontSize: grid ? 14 : 13, fontWeight: grid ? "800" : "700", color: active ? (C.isDark ? C.turf : "#fff") : disabled ? C.faint : C.ink, textDecorationLine: disabled ? "line-through" : "none" }}>
         {label}
       </Text>
     </TouchableOpacity>
@@ -187,10 +194,11 @@ export function Chip({ active, label, onPress }) {
 }
 
 /* ---------- Form alanı ---------- */
-export function Field({ label, children }) {
+// error: eksik/hatalı alan — etiket C.danger
+export function Field({ label, children, error = false }) {
   return (
     <View style={{ marginBottom: 14 }}>
-      <Text style={st.fieldLabel}>{label}</Text>
+      <Text style={[st.fieldLabel, error && { color: C.danger }]}>{label}</Text>
       {children}
     </View>
   );

@@ -9,4 +9,7 @@ run test/auth_stub.sql
 run setup.sql 2>&1 | grep -v "skipping" || true
 run setup.sql > /dev/null 2>&1 && echo "✓ setup.sql ikinci kez de sorunsuz (yeniden çalıştırılabilir)"
 run seed_iller.sql
+for i in 1 2; do run chat-gizli.sql > /dev/null 2>&1 || run chat-gizli.sql; done   # hata olursa ikinci deneme çıktıyı gösterip durdurur
+echo "✓ chat-gizli.sql iki kez de sorunsuz (yeniden çalıştırılabilir)"
 run test/guvenlik_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+run test/chat_gizli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'

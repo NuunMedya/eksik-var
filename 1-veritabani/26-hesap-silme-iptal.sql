@@ -1,5 +1,5 @@
 -- ============================================================
---  EKSİK VAR — 24. migrasyon: Hesap silme — yaklaşan maçları iptal et, geçmişi anonimleştir
+--  EKSİK VAR — 26. migrasyon: Hesap silme — yaklaşan maçları iptal et, geçmişi anonimleştir
 --  Sorun: delete_own_account() doğrudan auth.users satırını siliyordu; organizatörün yaklaşan
 --  maçları kimseye haber verilmeden, kadro ve puan kayıtları da CASCADE ile siliniyordu.
 --  Geriye uyumlu: alan silinmez; yalnız iki NOT NULL gevşer ve iki FK SET NULL olur

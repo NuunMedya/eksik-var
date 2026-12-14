@@ -9,6 +9,7 @@ const tmp = path.join(here, "_data.mjs");
 fs.writeFileSync(tmp, fs.readFileSync(path.join(here, "../src/data.js"), "utf8").replace('from "./theme"', 'from "../src/theme.js"').replace('from "./i18n"', 'from "../src/i18n.js"'));
 const d = await import(tmp); fs.unlinkSync(tmp);
 const lineup = await import("../src/lineup.js");
+const jr = await import("../src/journey.js");
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("✓", name); };
 
 t("normalizePhone: Türkiye cep biçimleri", () => {
@@ -217,5 +218,175 @@ t("arena bankası ve mantığı", () => {
   assert.equal(new Set(sec.map((x) => x.q)).size, 10);           // tekrarsız
   assert.equal(ar.dogruMu(ar.SORULAR[0], ar.SORULAR[0].d), true);
   assert.equal(ar.dogruMu(ar.SORULAR[0], (ar.SORULAR[0].d + 1) % 4), false);
+});
+t("Ne zaman? kartı: gece seansları, tarih kaydırma, geçmiş saat, gün ızgarası", () => {
+  assert.ok(d.TIMES.includes("00:00") && d.TIMES.includes("01:30") && !d.TIMES.includes("02:00"));
+  assert.equal(d.TIMES.indexOf("08:00"), 0); assert.equal(d.TIMES.length, 36);
+  assert.deepEqual(d.TIME_SLOTS.find((s) => s.id === "gece").times, ["21:00", "21:30", "22:00", "22:30", "23:00", "23:30"]);
+  assert.deepEqual(d.TIME_SLOTS.find((s) => s.id === "geceyarisi").times, ["00:00", "00:30", "01:00", "01:30"]);
+  assert.equal(d.TIME_SLOTS.reduce((a, s) => a + s.times.length, 0), d.TIMES.length);   // her saat tek segmentte
+  assert.equal(d.slotOfTime("19:30"), "aksam"); assert.equal(d.slotOfTime(""), "gece");
+  assert.equal(d.matchDateISO("2026-12-10", "00:30"), "2026-12-11");
+  assert.equal(d.matchDateISO("2026-12-31", "01:00"), "2027-01-01");                      // yıl dönümü
+  assert.equal(d.matchDateISO("2026-12-10", "21:00"), "2026-12-10");
+  assert.equal(d.pickerDayISO("2026-12-11", "00:30"), "2026-12-10");
+  assert.equal(d.pickerDayISO(d.matchDateISO("2026-12-10", "01:30"), "01:30"), "2026-12-10");
+  const now = new Date("2026-12-10T22:15:00");
+  assert.equal(d.isPastSlot("2026-12-10", "21:00", now), true);
+  assert.equal(d.isPastSlot("2026-12-10", "22:30", now), false);
+  assert.equal(d.isPastSlot("2026-12-10", "00:30", now), false);                          // ertesi gün 00:30
+  assert.equal(d.isPastSlot("2026-12-11", "08:00", now), false);
+  assert.equal(d.fmtLongDate("2026-12-10", "21:00"), "Perşembe 10 Ara · 21:00");
+  const w = d.calendarWeeks(14, null, new Date("2026-12-10T10:00:00"));                 // perşembe
+  assert.equal(w[0][0].iso, "2026-12-07"); assert.equal(w[0][0].weekday, 1);              // pazartesiden başlar
+  assert.ok(w.every((r) => r.length === 7));
+  const flat = w.flat();
+  assert.equal(flat.filter((c) => c.selectable).length, 14);
+  assert.equal(flat.find((c) => c.today).iso, "2026-12-10");
+  assert.equal(flat.find((c) => c.iso === "2026-12-09").past, true);
+  const w2 = d.calendarWeeks(14, "2027-01-08", new Date("2026-12-10T10:00:00"));        // düzenlemede uzak tarih de görünür
+  assert.ok(w2.flat().some((c) => c.iso === "2027-01-08" && c.selectable));
+  // gece yarısından sonra (Pzt 14 Ara 00:15): dünün 00–02 seansları için Pazar 13 seçilebilir, ızgara önceki haftadan başlar
+  const gece = new Date("2026-12-14T00:15:00");
+  const w3 = d.calendarWeeks(14, null, gece).flat();
+  assert.equal(w3[0].iso, "2026-12-07");
+  assert.ok(w3.some((c) => c.iso === "2026-12-13" && c.selectable && !c.today));
+  assert.equal(d.isPastSlot("2026-12-13", "00:30", gece), false);               // → 14 Ara 00:30
+  assert.equal(d.isPastSlot("2026-12-13", "00:00", gece), true);
+  assert.equal(d.isPastSlot("2026-12-13", "21:00", gece), true);
+  // 02:00'dan sonra dün kapanır
+  const w4 = d.calendarWeeks(14, null, new Date("2026-12-14T02:05:00")).flat();
+  assert.ok(!w4.some((c) => c.iso === "2026-12-13" && c.selectable));
+  assert.equal(w4[0].iso, "2026-12-14");
+});
+// Akış zaman süzgeci ve saat bloğu (Perşembe 10 Ara 2026, 19:15 yerel)
+const z = await import("../src/zaman.js");
+{
+  const now = new Date(2026, 11, 10, 19, 15);
+  const ev = (dateISO, time) => ({ dateISO, time });
+  const aksam = ev("2026-12-10", "20:00"), gece = ev("2026-12-11", "00:30"), yarin = ev("2026-12-11", "21:00"),
+        cmt = ev("2026-12-12", "18:00"), paz = ev("2026-12-14", "02:00"), sonra = ev("2026-12-16", "21:00");
+  t("oyun günü: 00:00–03:59 maçı önceki geceye sayılır", () => {
+    assert.equal(z.oyunGunu(gece), "2026-12-10"); assert.equal(z.oyunGunu(yarin), "2026-12-11");
+    assert.equal(z.oyunGunu(paz), "2026-12-13");
+  });
+  t("segmentler: bugün / yarın / hafta sonu sayıları", () => {
+    assert.deepEqual(z.segmentleri(aksam, now), ["bugun"]);
+    assert.deepEqual(z.segmentleri(gece, now), ["bugun"]);
+    assert.deepEqual(z.segmentleri(cmt, now), ["hsonu"]);
+    assert.deepEqual(z.segmentleri(paz, now), ["hsonu"]);        // Pazartesi 02:00 → Pazar gecesi
+    const say = z.segmentSayilari([aksam, gece, yarin, cmt, paz, sonra], now);
+    assert.deepEqual(say, { bugun: 2, yarin: 1, hsonu: 2, tumu: 6 });
+    assert.equal(z.varsayilanSegment(say), "bugun");
+    assert.equal(z.varsayilanSegment({ bugun: 0, yarin: 1, hsonu: 0, tumu: 1 }), "tumu");
+    assert.equal(z.sonrakiDoluSegment("bugun", { bugun: 0, yarin: 2, hsonu: 0, tumu: 2 }), "yarin");
+    assert.equal(z.sonrakiDoluSegment("yarin", { bugun: 0, yarin: 0, hsonu: 0, tumu: 3 }), "tumu");
+  });
+  t("hafta sonu: Cumartesi günü bugün+yarın, Pazar günü yalnız bugün", () => {
+    const cmtNow = new Date(2026, 11, 12, 10, 0), pazNow = new Date(2026, 11, 13, 10, 0);
+    assert.deepEqual(z.segmentleri(cmt, cmtNow), ["bugun", "hsonu"]);
+    assert.ok(z.segmentleri(ev("2026-12-13", "20:00"), cmtNow).includes("hsonu"));
+    assert.ok(!z.segmentleri(ev("2026-12-19", "20:00"), pazNow).includes("hsonu"));
+  });
+  t("bölümler: Bu akşam, Gece yarısı sonrası, Yarın — başlangıca göre sıralı", () => {
+    const g = z.gruplaBasliklarla([yarin, gece, aksam, { title: "tarihsiz" }], now);
+    assert.deepEqual(g.map((x) => x.kind === "baslik" ? "#" + x.baslik : x.time || x.title),
+      ["#Bu akşam", "20:00", "#Gece yarısı sonrası", "00:30", "#Yarın", "21:00", "tarihsiz"]);
+  });
+  t("saat bloğu: yaklaşan yeşil, gece takvim günüyle, uzak gün tarihle", () => {
+    assert.deepEqual(z.saatBlogu(aksam, now), { ust: "45 dk sonra", saat: "20:00", alt: "Bugün", yaklasan: true });
+    assert.deepEqual(z.saatBlogu(ev("2026-12-10", "21:00"), now), { ust: "1 sa 45 dk sonra", saat: "21:00", alt: "Bugün", yaklasan: true });
+    assert.deepEqual(z.saatBlogu(ev("2026-12-10", "22:00"), now), { ust: "Bugün", saat: "22:00", alt: "Perş.", yaklasan: false });
+    assert.deepEqual(z.saatBlogu(gece, now), { ust: "Cuma", saat: "00:30", alt: "gece", yaklasan: false });
+    assert.deepEqual(z.saatBlogu(sonra, now), { ust: "Çar", saat: "21:00", alt: "16 Ara", yaklasan: false });
+    assert.equal(z.saatBlogu({ date: "Çar · 21:00" }, now).saat, "21:00");   // demo verisi (dateISO yok)
+  });
+}
+t("journeySteps: faza göre adım durumları", () => {
+  const st = (ph, rk) => jr.journeySteps(ph, rk).map((s) => s.state[0]).join("");
+  assert.equal(st("acik"), "datt" + "t");
+  assert.equal(st("dolu"), "ddatt"); assert.equal(st("bugun"), "ddatt");
+  assert.equal(st("oynandi"), "dddat"); assert.equal(st("tamamlandi"), "ddddd");
+  assert.equal(st("iptal"), "iiiii");
+  assert.equal(jr.journeySteps("acik", true).length, 3);
+  assert.equal(st("acik", true), "att"); assert.equal(st("dolu", true), "dda"); assert.equal(st("tamamlandi", true), "ddd");
+});
+t("primaryActionFor: her eventPhase × rol için tek ana düğme", () => {
+  const org = { mine: true, needed: 3, filled: 1, status: "acik" };
+  const k = (ev, ctx) => { const a = jr.primaryActionFor(ev, ctx); return a ? a.kind : null; };
+  // organizatör
+  assert.equal(k(org, { phase: "acik" }), "share");
+  assert.equal(jr.primaryActionFor(org, { phase: "acik" }).label, "Eksikleri paylaş");
+  assert.equal(k({ ...org, filled: 3 }, { phase: "acik" }), "chat");
+  assert.equal(k({ ...org, status: "doldu", filled: 3 }, { phase: "dolu" }), "chat");
+  assert.equal(k(org, { phase: "bugun" }), "code");
+  assert.equal(k(org, { phase: "oynandi" }), "attendance");
+  assert.equal(k(org, { phase: "tamamlandi" }), "rate");
+  assert.equal(k(org, { phase: "tamamlandi", rated: true, hasRepeat: true }), "repeat");
+  assert.equal(k(org, { phase: "tamamlandi", rated: true }), "rated");
+  assert.equal(k(org, { phase: "iptal" }), null);
+  assert.equal(k({ ...org, kind: "rakip" }, { phase: "acik" }), "share");
+  // oyuncu
+  const p = { mine: false, needed: 3, filled: 1, status: "acik", price: 150 };
+  assert.equal(k(p, { phase: "acik" }), "apply");
+  assert.equal(jr.primaryActionFor(p, { phase: "acik" }).label, "Başvur · 150₺/kişi");
+  assert.equal(k({ ...p, kind: "rakip" }, { phase: "acik" }), "apply");
+  assert.equal(k({ ...p, status: "doldu" }, { phase: "dolu" }), "waitlist");
+  assert.equal(k({ ...p, myWaitlist: true, status: "doldu" }, { phase: "dolu" }), "waitlisted");
+  assert.equal(k(p, { phase: "acik", myApp: { status: "beklemede" } }), "applied");
+  assert.equal(k(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true } }), "invite");
+  assert.equal(jr.primaryActionFor(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true, fromWaitlist: true } }).offer, true);
+  const j = { ...p, joined: true };
+  assert.equal(k(j, { phase: "acik" }), "chat"); assert.equal(jr.primaryActionFor(j, { phase: "bugun" }).canLeave, true);
+  assert.equal(jr.primaryActionFor({ ...j, ended: true }, { phase: "oynandi" }).canLeave, false);
+  assert.equal(k(j, { phase: "tamamlandi" }), "rate"); assert.equal(k(j, { phase: "tamamlandi", rated: true }), "rated");
+  assert.equal(k(p, { phase: "tamamlandi" }), null); assert.equal(k({ ...p, ended: true }, { phase: "oynandi" }), null);
+  assert.equal(k(j, { phase: "iptal" }), null);
+});
+t("nextStepFor: sıradaki adım metni", () => {
+  assert.deepEqual(jr.nextStepFor({ mine: true, needed: 4, filled: 2 }, { phase: "acik" }), { title: "2 kişi eksik", next: "ilanı gruplarda paylaş" });
+  assert.equal(jr.nextStepFor({ mine: true, time: "21:00" }, { phase: "bugun" }).title, "Maç bugün 21:00");
+  assert.equal(jr.nextStepFor({ mine: true }, { phase: "oynandi" }).next, "yoklama al ve maçı tamamla");
+  assert.equal(jr.nextStepFor({ mine: true }, { phase: "iptal" }), null);
+  assert.equal(jr.nextStepFor({ joined: true }, { phase: "dolu" }).title, "Kadrodasın");
+  assert.equal(jr.nextStepFor({ needed: 2, filled: 2, status: "doldu" }, { phase: "dolu" }).title, "Kadro dolu");
+});
+t("chatYolu / sesParse: gizli kova yolu eski adresten ve çıplak yoldan çıkar", () => {
+  const u = "8c1f5b6e-0000-4000-8000-000000000001";
+  assert.equal(d.chatYolu(`https://x.supabase.co/storage/v1/object/public/chat/${u}/1700.jpg`), `${u}/1700.jpg`);
+  assert.equal(d.chatYolu(`https://x.supabase.co/storage/v1/object/sign/chat/${u}/ses-5-1.m4a?token=abc`), `${u}/ses-5-1.m4a`);
+  assert.equal(d.chatYolu(`${u}/resim-5-1.jpg`), `${u}/resim-5-1.jpg`);
+  assert.equal(d.chatYolu("https://picsum.photos/200"), null);           // kova dışı adres
+  assert.equal(d.chatYolu("file:///tmp/a.jpg"), null);
+  assert.equal(d.chatYolu(`${u}/../x.jpg`), null);
+  assert.equal(d.chatYolu(""), null);
+  assert.deepEqual(d.sesParse(`\u{1F399}VOICE|${u}/ses-5-1.m4a|7`), { src: `${u}/ses-5-1.m4a`, sec: "7" });
+  assert.deepEqual(d.sesParse("\u{1F399}VOICE|https://x.supabase.co/storage/v1/object/public/chat/a/b.m4a|3"), { src: "https://x.supabase.co/storage/v1/object/public/chat/a/b.m4a", sec: "3" });
+  assert.equal(d.sesParse("VOICE|merhaba"), null);
+  assert.equal(d.sesParse("selam dostum VOICE|a/b|2 diye yazdım"), null);
+});
+t("kadro çözümleyici: Türkçe başlık satırları (maç, listesi) oyuncu sayılmaz", () => {
+  const p = ro.parseRoster("Pazar maç\nMaç günü\nKadro listesi\nYedekler:\n1. Ali ✅\n2- Maçka Veli\n3) Hasan (kaleci)");
+  assert.deepEqual(p.map((x) => x.name), ["Ali", "Maçka Veli", "Hasan"]);
+});
+t("initials: Türkçe büyük harf", () => {
+  assert.equal(d.initials("ismail kaya"), "İK"); assert.equal(d.initials("  ılgın  şen "), "IŞ");
+});
+t("isPastEvent: saati geçen maç", () => {
+  assert.equal(d.isPastEvent({ dateISO: "2000-01-01", time: "21:00" }), true);
+  assert.equal(d.isPastEvent({ dateISO: d.nextDates(3)[2].iso, time: "21:00" }), false);
+  assert.equal(d.isPastEvent({ ended: true }), true);
+});
+t("IBAN: mod-97, maske ve satır içi hata", () => {
+  assert.equal(d.ibanChecksumOk("TR33 0006 1005 1978 6457 8413 26"), true);   // geçerli örnek IBAN
+  assert.equal(d.ibanChecksumOk("TR34 0006 1005 1978 6457 8413 26"), false);  // kontrol hanesi bozuk
+  assert.equal(d.ibanChecksumOk("GB82WEST12345698765432"), true);             // harfli ülke kodu dönüşümü
+  assert.equal(d.maskIban("330006100519786457841326"), "TR33 0006 1005 1978 6457 8413 26");
+  assert.equal(d.maskIban("tr33 0006-1005"), "TR33 0006 1005");
+  assert.equal(d.maskIban(""), "TR"); assert.equal(d.maskIban("TR" + "1".repeat(40)).replace(/\s/g, "").length, 26);
+  assert.equal(d.ibanError("TR"), null); assert.equal(d.ibanError(""), null);
+  assert.match(d.ibanError("TR33 0006"), /26 karakter/);
+  assert.match(d.ibanError("TR34 0006 1005 1978 6457 8413 26"), /geçersiz/);
+  assert.equal(d.ibanError("TR33 0006 1005 1978 6457 8413 26"), null);
 });
 console.log(`\n${n} test geçti`);
