@@ -432,4 +432,16 @@ t("IBAN: mod-97, maske ve satır içi hata", () => {
   assert.match(d.ibanError("TR34 0006 1005 1978 6457 8413 26"), /geçersiz/);
   assert.equal(d.ibanError("TR33 0006 1005 1978 6457 8413 26"), null);
 });
+const lg = await import("../src/ligGorunum.js");
+t("lig gösterimi: görünür oran ve görünen lig kartları", () => {
+  assert.equal(lg.gorunurOran(0, 200, 0, 800), 1);            // tamamen ekranda
+  assert.equal(lg.gorunurOran(700, 200, 0, 800), 0.5);        // yarısı ekranda
+  assert.equal(lg.gorunurOran(900, 200, 0, 800), 0);          // ekranın altında, hiç görünmüyor
+  assert.equal(lg.gorunurOran(0, 200, 150, 800), 0.25);       // yukarı kaydırılmış
+  assert.equal(lg.gorunurOran(0, 200, 0, 0), 0);              // liste ölçülmemiş → sayma
+  assert.equal(lg.LIG_GORUNURLUK.itemVisiblePercentThreshold, 50);
+  assert.equal(lg.LIG_GORUNURLUK.minimumViewTime, 1000);
+  const l = { id: "x" };
+  assert.deepEqual(lg.gorunenLigler([{ isViewable: true, item: { kind: "lig", lig: l } }, { isViewable: true, item: { kind: "oyuncu" } }, { isViewable: false, item: { kind: "lig", lig: { id: "y" } } }]), [l]);
+});
 console.log(`\n${n} test geçti`);

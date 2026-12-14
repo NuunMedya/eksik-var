@@ -435,15 +435,20 @@ async function loadLeagues(){
   await ligIller();
   $("ligList").innerHTML = '<div class="empty">Yükleniyor…</div>';
   const { data, error } = await db.from("lig_ilanlari")
-    .select("id, baslik, aktif, odendi, oncelik, bitis, baslangic, kontenjan, goster, tikla, basvuru, created_at, cities(name), districts(name)")
+    .select("*, cities(name), districts(name)")
     .order("aktif", { ascending:false }).order("oncelik").order("created_at", { ascending:false });
+  // tekil kişi sayıları (lig-sayac-tekil.sql); yama çalıştırılmadıysa boş geçer
+  const tekil = {};
+  const tk = await db.rpc("lig_tekil_sayilar");
+  if (!tk.error && tk.data) tk.data.forEach(r => tekil[r.lig_id] = r);
   if (error) return $("ligList").innerHTML = `<div class="empty">Hata: ${esc(error.message)} — SQL yaması (lig-vitrini.sql) çalıştırıldı mı?</div>`;
   if (!data.length) return $("ligList").innerHTML = '<div class="empty">Henüz ilan yok.</div>';
   $("ligList").innerHTML = data.map(l => `
     <div class="item">
       <h4>${esc(l.baslik)} ${l.aktif ? '<span class="badge s-aktif">yayında</span>' : '<span class="badge s-askida">kapalı</span>'} ${l.odendi ? '💰' : ''}</h4>
       <div class="meta">${esc(l.cities ? l.cities.name : "Tüm Türkiye")}${l.districts ? " / " + esc(l.districts.name) : ""} · öncelik ${l.oncelik}${l.baslangic ? " · başlangıç " + l.baslangic : ""}${l.bitis ? " · bitiş " + l.bitis : ""}</div>
-      <div class="meta"><span class="ligStat">👁 ${l.goster} gösterim</span><span class="ligStat">👆 ${l.tikla} tıklama</span><span class="ligStat">📨 ${l.basvuru} başvuru</span></div>
+      <div class="meta"><span class="ligStat">👁 ${l.goster} gösterim${tekil[l.id] ? ` · ${tekil[l.id].goster_kisi} kişi` : ""}</span><span class="ligStat">👆 ${l.tikla} tıklama${tekil[l.id] ? ` · ${tekil[l.id].tikla_kisi} kişi` : ""}</span><span class="ligStat">📨 ${l.basvuru} başvuru</span></div>
+      ${tk.error ? "" : `<div class="meta">Sayaçlar kişi başı günde 1 kez artar.${l.tekil_sayim_baslangic ? ` Yeni sayım ${new Date(l.tekil_sayim_baslangic).toLocaleDateString("tr-TR")} tarihinden beri; öncesindeki sayılar şişik olabilir.` : ""}</div>`}
       <div class="row">
         <button class="b-tur" onclick="ligBasvurular('${l.id}','${esc(l.baslik)}')">📨 Başvuruları gör</button>
         <button class="b-sar" onclick="ligGuncelle('${l.id}',{aktif:${!l.aktif}})">${l.aktif ? "⏸ Yayından kaldır" : "▶️ Yayına al"}</button>
