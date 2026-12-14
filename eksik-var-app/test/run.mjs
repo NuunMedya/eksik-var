@@ -34,6 +34,15 @@ t("positionSlots / matchesMyPositions", () => {
   assert.equal(d.matchesMyPositions(ev, ["forvet"]), true);      // serbest yer var
   assert.equal(d.matchesMyPositions({ needed: 1, needs: { kaleci: 1 }, filledPos: {} }, ["forvet"]), false);
 });
+t("guestPositionOptions: misafir mevki çipleri ve eksik rozetleri", () => {
+  const ev = { cat: 1, needed: 3, needs: { kaleci: 1, defans: 1, forvet: 1 }, filledPos: { defans: 1 } };
+  const o = d.guestPositionOptions(ev);
+  assert.deepEqual(o.map((x) => x.id), ["kaleci", "defans", "orta", "forvet"]);   // futbolun 4 mevkisi de seçilebilir (Alert'teki 3 düğme sınırı yok)
+  assert.deepEqual(o.map((x) => [x.missing, x.full]), [[1, false], [0, true], [0, false], [1, false]]);
+  assert.equal(d.guestPositionOptions({ cat: 3, needs: { libero: 2 }, filledPos: { libero: 1 } }).find((x) => x.id === "libero").missing, 1);
+  assert.deepEqual(d.guestPositionOptions({ cat: 99 }), []);                       // mevkisiz branş → satır gizlenir
+  assert.equal(d.guestPositionOptions({ cat: 1 }).every((x) => x.missing === 0 && !x.full), true);
+});
 t("sportFormats / inferFormat", () => {
   assert.equal(d.formatPlayers(4, "1v1"), 2); assert.equal(d.formatPlayers(2, "3x3"), 6);
   assert.equal(d.inferFormat(1, 14), "7v7"); assert.equal(d.inferFormat(4, 2), "1v1");
