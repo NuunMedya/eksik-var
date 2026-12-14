@@ -17,3 +17,8 @@ run test/chat_gizli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run odeme-kolay.sql > /dev/null
 run odeme-guvenli.sql > /dev/null 2>&1 && run odeme-guvenli.sql > /dev/null 2>&1 && echo "✓ odeme-guvenli.sql iki kez sorunsuz"
 run test/odeme_guvenli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Lig Vitrini: kişi başı günde 1 sayaç (iki kez: yeniden çalıştırılabilir olmalı)
+run test/admin_stub.sql > /dev/null
+run lig-vitrini.sql > /dev/null 2>&1 || run lig-vitrini.sql
+run lig-sayac-tekil.sql > /dev/null 2>&1 && run lig-sayac-tekil.sql > /dev/null 2>&1 && echo "✓ lig-sayac-tekil.sql iki kez sorunsuz" || run lig-sayac-tekil.sql
+run test/lig_sayac_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'

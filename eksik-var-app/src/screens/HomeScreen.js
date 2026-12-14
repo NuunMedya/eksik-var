@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   View, Text, TouchableOpacity, FlatList, ScrollView, StyleSheet,
   TextInput,
@@ -15,6 +15,7 @@ import BosSaatSerit from "./BosSaatSerit";
 import { marketFilter, posLabel } from "../data";
 import { saatBlogu, segmentSayilari, segmenteUyar, varsayilanSegment, sonrakiDoluSegment, gruplaBasliklarla } from "../zaman";
 import { olay } from "../izleme";
+import { LIG_GORUNURLUK, LIG_GORUNUR_ORAN, LIG_GORUNUR_MS, gorunurOran, gorunenLigler } from "../ligGorunum";
 
 const SEG_AD = { bugun: "Bugün", yarin: "Yarın", hsonu: "H. sonu", tumu: "Tümü" };
 const SEG_UZUN = { bugun: "Bugün", yarin: "Yarın", hsonu: "Hafta sonu", tumu: "" };
@@ -133,11 +134,26 @@ function ligSerpistir(list, leagues, kind) {
   return out;
 }
 
-export default function HomeScreen({ user, events, onOpen, onAttendance, onChangeCity, onNotifications, unreadCount = 0, blockedIds = [], onCreate = () => {}, onBringTeam = () => {}, loading = false, offline = false, sponsors = [], onSponsor = () => {}, market = [], onOpenPlayer = () => {}, onEditListing = () => {}, onOfferPlayer = null, initialKind = "oyuncu" , onCreateRakip, onMatches = () => {}, onOpenShowcase = () => {}, leagues = [], onLeagueApply = () => {}, onLeagueOpen = () => {}, slots = [], onTakeSlot = () => {} }) {
+export default function HomeScreen({ user, events, onOpen, onAttendance, onChangeCity, onNotifications, unreadCount = 0, blockedIds = [], onCreate = () => {}, onBringTeam = () => {}, loading = false, offline = false, sponsors = [], onSponsor = () => {}, market = [], onOpenPlayer = () => {}, onEditListing = () => {}, onOfferPlayer = null, initialKind = "oyuncu" , onCreateRakip, onMatches = () => {}, onOpenShowcase = () => {}, leagues = [], onLeagueApply = () => {}, onLeagueOpen = () => {}, onLeagueSeen = () => {}, slots = [], onTakeSlot = () => {} }) {
   const [district, setDistrict] = useState("Tümü");
   const [cat, setCat] = useState(1); // açılış: ⚽ seçili
   const [kind, setKind] = useState(initialKind);
   const [cityPicker, setCityPicker] = useState(false);
+  // Lig gösterimi: yalnız kart ekranda %50 / 1 sn göründüğünde (ligGorunum.js)
+  const ligGorulduRef = useRef(onLeagueSeen); ligGorulduRef.current = onLeagueSeen;
+  const akisGorunur = useRef(({ viewableItems }) => { gorunenLigler(viewableItems).forEach((l) => ligGorulduRef.current(l)); }).current;
+  const oneLig = kind === "oyuncu" && leagues.length > 0 ? leagues[0] : null;
+  const oneOlcu = useRef(null), kaydirma = useRef(0), listeH = useRef(0), oneSayac = useRef(null);
+  const oneKontrol = () => {
+    const o = oneOlcu.current;
+    const gorunur = !!(oneLig && o && gorunurOran(o.y, o.h, kaydirma.current, listeH.current) >= LIG_GORUNUR_ORAN);
+    if (gorunur && !oneSayac.current) {
+      const lig = oneLig;
+      oneSayac.current = setTimeout(() => { oneSayac.current = null; ligGorulduRef.current(lig); }, LIG_GORUNUR_MS);
+    } else if (!gorunur && oneSayac.current) { clearTimeout(oneSayac.current); oneSayac.current = null; }
+  };
+  useEffect(() => { if (oneSayac.current) { clearTimeout(oneSayac.current); oneSayac.current = null; } oneKontrol(); }, [oneLig && oneLig.id]);
+  useEffect(() => () => { if (oneSayac.current) clearTimeout(oneSayac.current); }, []);
   const counts = {};
   events.forEach((e) => {
     if (e.ended || e.status === "iptal" || e.city !== user.city) return;
@@ -268,13 +284,21 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
           : item.kind === "baslik" ? <Text style={st.bolum}>{t(item.baslik).toLocaleUpperCase("tr")}</Text>
           : item.kind === "rakip" ? <RakipCard ev={item} onOpen={acDetay} /> : <EventCard ev={item} onOpen={acDetay} />}
         contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
+        viewabilityConfig={LIG_GORUNURLUK}
+        onViewableItemsChanged={akisGorunur}
+        onLayout={(e) => { listeH.current = e.nativeEvent.layout.height; oneKontrol(); }}
+        onScroll={(e) => { kaydirma.current = e.nativeEvent.contentOffset.y; oneKontrol(); }}
+        scrollEventThrottle={100}
         ListHeaderComponent={
           <View>
             {kind === "oyuncu" && (
               <BosSaatSerit slots={slots.filter((s) => s.cat === cat && (district === "Tümü" || s.district === district))} onTake={onTakeSlot} />
             )}
-            {kind === "oyuncu" && leagues.length > 0 && (
-              <LigKart lig={leagues[0]} featured onApply={onLeagueApply} onOpen={onLeagueOpen} />
+            {oneLig && (
+              // y: başlık, içerik dolgusunun (16) altında başlar
+              <View onLayout={(e) => { const { y, height } = e.nativeEvent.layout; oneOlcu.current = { y: y + 16, h: height }; oneKontrol(); }}>
+                <LigKart lig={oneLig} featured onApply={onLeagueApply} onOpen={onLeagueOpen} />
+              </View>
             )}
             {kind === "pazar" && (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, marginBottom: 12 }}>
