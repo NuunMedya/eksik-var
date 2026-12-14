@@ -47,22 +47,29 @@ export function belirtmeEki(kelime) {
   return /[aeıioöuü]$/.test(k) ? "y" + ek : ek;
 }
 
+// Metinde tam kelime olarak geçen ilçe ("Kale", "Pamukkale"nin içinde eşleşmesin); uzun adlar önce denenir.
+export function metindekiIlce(term, ilceler) {
+  const t = " " + trKucuk(term).replace(/[^a-zçğıöşü0-9]+/g, " ") + " ";
+  return [...(ilceler || [])].sort((a, b) => b.length - a.length).find((d) => t.includes(" " + trKucuk(d) + " ")) || null;
+}
+
 // Gerçekten sonuç yokken önerilecek ilçeler (il içi; komşuluk verisi yok):
 // aranan metindeki ilçe hariç, önce kullanıcının ilçesi, sonra paylaşım yoğunluğu, sonra listedeki sıra.
 export function ilceOnerileri({ ilceler = [], term = "", kendiIlcem = "", yogunluk = {}, adet = 3 }) {
-  const t = trKucuk(term);
-  const arananda = (d) => t.includes(trKucuk(d));
-  const aday = ilceler.filter((d) => !arananda(d));
+  const aranan = metindekiIlce(term, ilceler);
+  const aday = ilceler.filter((d) => d !== aranan);
   const sirali = [...aday].sort((a, b) =>
     (b === kendiIlcem) - (a === kendiIlcem) || (yogunluk[b] || 0) - (yogunluk[a] || 0) || aday.indexOf(a) - aday.indexOf(b));
   return sirali.slice(0, adet);
 }
 
-// İlçe önerisine dokununca yeni arama metni: metindeki ilçeyi değiştir, yoksa yalnız ilçeyi ara.
+// İlçe önerisine dokununca yeni arama metni: metindeki ilçeyi (tam kelime) değiştir, yoksa yalnız ilçeyi ara.
 export function ilceyleAra(term, ilceler, yeni) {
-  const t = trKucuk(term);
-  const eski = (ilceler || []).find((d) => t.includes(trKucuk(d)));
+  const eski = metindekiIlce(term, ilceler);
   if (!eski) return yeni;
-  const i = t.indexOf(trKucuk(eski));
+  const t = trKucuk(term), k = trKucuk(eski);
+  const re = new RegExp("(^|[^a-zçğıöşü0-9])" + k + "(?=$|[^a-zçğıöşü0-9])");
+  const m = re.exec(t);
+  const i = m.index + m[1].length;
   return term.slice(0, i) + yeni + term.slice(i + eski.length);
 }

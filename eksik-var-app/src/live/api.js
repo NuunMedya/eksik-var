@@ -1,7 +1,8 @@
 // Eksik Var — canlı veri katmanı (Supabase). Ekranlar bu dosyanın döndürdüğü şekilleri kullanır;
 // demo modundaki nesnelerle birebir aynı alan adları korunur.
 import { supabase } from "../supabase";
-import { PLAKA } from "../trIlIlce";
+import { PLAKA, ILCELER } from "../trIlIlce";
+import { metindekiIlce } from "../aramaDurum";
 import { fmtEventDate, toDateISO, chatYolu } from "../data";
 import { sikistir, BOYUT } from "../sikistir";
 
@@ -994,14 +995,31 @@ export async function searchUsers(term) {
   if (error) throw error;
   return data.map(mapUser).filter(Boolean);
 }
+const TUM_ILCELER = [...new Set(Object.values(ILCELER).flat())];
 export async function searchEvents(meId, term) {
   const t = esc(term);
-  const { data, error } = await supabase.from("events").select(EVENT_COLS)
-    .or(`title.ilike.%${t}%,venue_name.ilike.%${t}%`).in("status", ["acik", "doldu"]).gte("event_date", new Date().toISOString())
+  const simdi = new Date().toISOString();
+  const metin = supabase.from("events").select(EVENT_COLS)
+    .or(`title.ilike.%${t}%,venue_name.ilike.%${t}%`).in("status", ["acik", "doldu"]).gte("event_date", simdi)
     .order("event_date").limit(25);
-  if (error) throw error;
+  // Metinde tam ilçe adı geçiyorsa ("Maltepe halı saha") o ilçedeki maçlar da gelsin; ilçe başlık/sahada yazmasa bile.
+  const ilce = metindekiIlce(term, TUM_ILCELER);
+  const ilceSorgu = ilce ? (async () => {
+    const { data: ds, error: de } = await supabase.from("districts").select("id").eq("name", ilce);
+    if (de) throw de;
+    const ids = (ds || []).map((d) => d.id);
+    if (!ids.length) return { data: [] };
+    return supabase.from("events").select(EVENT_COLS).in("district_id", ids).in("status", ["acik", "doldu"]).gte("event_date", simdi)
+      .order("event_date").limit(25);
+  })() : Promise.resolve({ data: [] });
+  const [a, b] = await Promise.all([metin, ilceSorgu]);
+  if (a.error) throw a.error;
+  if (b.error) throw b.error;
+  const gorulen = new Set(); const data = [];
+  [...(a.data || []), ...(b.data || [])].forEach((e) => { if (!gorulen.has(e.id)) { gorulen.add(e.id); data.push(e); } });
+  data.sort((x, y) => String(x.event_date).localeCompare(String(y.event_date)));
   const ctx = { meId, joinedIds: new Set(), attendance: {} };
-  return data.map((e) => mapEvent(e, ctx));
+  return data.slice(0, 25).map((e) => mapEvent(e, ctx));
 }
 
 export async function updatePositions(uid, positions) {

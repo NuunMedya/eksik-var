@@ -454,5 +454,12 @@ t("arama: belirtme eki ve ilçe önerileri", () => {
   assert.equal(arm.ilceyleAra("kadıköy halı saha", ilceler, "Maltepe"), "Maltepe halı saha");
   assert.equal(arm.ilceyleAra("gece maçı", ilceler, "Ataşehir"), "Ataşehir");
   assert.equal(arm.ilceyleAra("ÜSKÜDAR", ilceler, "Ataşehir"), "Ataşehir");
+  // Bir ilçe adı ötekinin içinde geçebilir: Denizli'de "Kale" ⊂ "Pamukkale"
+  const den = ["Acıpayam", "Kale", "Pamukkale", "Tavas"];
+  assert.equal(arm.metindekiIlce("Pamukkale halı saha", den), "Pamukkale");
+  assert.equal(arm.ilceyleAra("Pamukkale halı saha", den, "Acıpayam"), "Acıpayam halı saha");
+  assert.equal(arm.ilceyleAra("kale maçı", den, "Tavas"), "Tavas maçı");
+  assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
+  assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
 });
 console.log(`\n${n} test geçti`);
