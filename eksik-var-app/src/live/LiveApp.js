@@ -886,7 +886,7 @@ export default function LiveApp() {
       await refreshEvents();
       await refreshChats();
       showToast(t("{p0} puan kaydedildi ⭐", { p0: n })); setView({ name: "event", id: eventId });
-    } catch (e) { fail(e); }
+    } catch (e) { hata(e); throw e; } // RateScreen hatayı düğmenin üstünde gösterir, girilen puanlar korunur
   };
   const updateEvent = async (id, f) => {
     if (creatingRef.current) return;

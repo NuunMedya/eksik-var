@@ -1,0 +1,34 @@
+# Puanlama ekranı: aç → 2 kişiyi puanla → gönder.
+# Çalıştırma: APP_ID=<bundle id> maestro test .maestro/puanla.yaml   (önce: maestro check-syntax)
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Profil"
+- scrollUntilVisible:
+    element:
+      id: "profile-rate-now"
+- tapOn:
+    id: "profile-rate-now"
+# Açılışta kimse puanlı değil; gönder düğmesi pasif ve ipucu görünür
+- assertVisible: "En az bir kişiyi puanla"
+- assertVisible:
+    text: ".*0 / .* puanlandı"
+# Toplu işlem + geri al
+- tapOn:
+    id: "rate-all-5"
+- assertVisible:
+    id: "rate-undo-bar"
+- tapOn:
+    id: "rate-undo"
+- assertVisible: "En az bir kişiyi puanla"
+# İlk iki kartta yıldız ver
+- tapOn:
+    id: "star-.*-5"
+    index: 0
+- tapOn:
+    id: "star-.*-3"
+    index: 1
+- assertVisible: "2 puanı gönder.*"
+- tapOn:
+    id: "rate-submit"
+- assertVisible: ".*puan kaydedildi.*"
