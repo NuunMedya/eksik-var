@@ -268,4 +268,42 @@ t("nextStepFor: sıradaki adım metni", () => {
   assert.equal(jr.nextStepFor({ joined: true }, { phase: "dolu" }).title, "Kadrodasın");
   assert.equal(jr.nextStepFor({ needed: 2, filled: 2, status: "doldu" }, { phase: "dolu" }).title, "Kadro dolu");
 });
+t("chatYolu / sesParse: gizli kova yolu eski adresten ve çıplak yoldan çıkar", () => {
+  const u = "8c1f5b6e-0000-4000-8000-000000000001";
+  assert.equal(d.chatYolu(`https://x.supabase.co/storage/v1/object/public/chat/${u}/1700.jpg`), `${u}/1700.jpg`);
+  assert.equal(d.chatYolu(`https://x.supabase.co/storage/v1/object/sign/chat/${u}/ses-5-1.m4a?token=abc`), `${u}/ses-5-1.m4a`);
+  assert.equal(d.chatYolu(`${u}/resim-5-1.jpg`), `${u}/resim-5-1.jpg`);
+  assert.equal(d.chatYolu("https://picsum.photos/200"), null);           // kova dışı adres
+  assert.equal(d.chatYolu("file:///tmp/a.jpg"), null);
+  assert.equal(d.chatYolu(`${u}/../x.jpg`), null);
+  assert.equal(d.chatYolu(""), null);
+  assert.deepEqual(d.sesParse(`\u{1F399}VOICE|${u}/ses-5-1.m4a|7`), { src: `${u}/ses-5-1.m4a`, sec: "7" });
+  assert.deepEqual(d.sesParse("\u{1F399}VOICE|https://x.supabase.co/storage/v1/object/public/chat/a/b.m4a|3"), { src: "https://x.supabase.co/storage/v1/object/public/chat/a/b.m4a", sec: "3" });
+  assert.equal(d.sesParse("VOICE|merhaba"), null);
+  assert.equal(d.sesParse("selam dostum VOICE|a/b|2 diye yazdım"), null);
+});
+t("kadro çözümleyici: Türkçe başlık satırları (maç, listesi) oyuncu sayılmaz", () => {
+  const p = ro.parseRoster("Pazar maç\nMaç günü\nKadro listesi\nYedekler:\n1. Ali ✅\n2- Maçka Veli\n3) Hasan (kaleci)");
+  assert.deepEqual(p.map((x) => x.name), ["Ali", "Maçka Veli", "Hasan"]);
+});
+t("initials: Türkçe büyük harf", () => {
+  assert.equal(d.initials("ismail kaya"), "İK"); assert.equal(d.initials("  ılgın  şen "), "IŞ");
+});
+t("isPastEvent: saati geçen maç", () => {
+  assert.equal(d.isPastEvent({ dateISO: "2000-01-01", time: "21:00" }), true);
+  assert.equal(d.isPastEvent({ dateISO: d.nextDates(3)[2].iso, time: "21:00" }), false);
+  assert.equal(d.isPastEvent({ ended: true }), true);
+});
+t("IBAN: mod-97, maske ve satır içi hata", () => {
+  assert.equal(d.ibanChecksumOk("TR33 0006 1005 1978 6457 8413 26"), true);   // geçerli örnek IBAN
+  assert.equal(d.ibanChecksumOk("TR34 0006 1005 1978 6457 8413 26"), false);  // kontrol hanesi bozuk
+  assert.equal(d.ibanChecksumOk("GB82WEST12345698765432"), true);             // harfli ülke kodu dönüşümü
+  assert.equal(d.maskIban("330006100519786457841326"), "TR33 0006 1005 1978 6457 8413 26");
+  assert.equal(d.maskIban("tr33 0006-1005"), "TR33 0006 1005");
+  assert.equal(d.maskIban(""), "TR"); assert.equal(d.maskIban("TR" + "1".repeat(40)).replace(/\s/g, "").length, 26);
+  assert.equal(d.ibanError("TR"), null); assert.equal(d.ibanError(""), null);
+  assert.match(d.ibanError("TR33 0006"), /26 karakter/);
+  assert.match(d.ibanError("TR34 0006 1005 1978 6457 8413 26"), /geçersiz/);
+  assert.equal(d.ibanError("TR33 0006 1005 1978 6457 8413 26"), null);
+});
 console.log(`\n${n} test geçti`);
