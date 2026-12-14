@@ -6,6 +6,13 @@
 -- ============================================================
 BEGIN;
 
+-- Bildirim/sohbet metinlerindeki saatler Türkiye saatiyle yazılır (event_date timestamptz, veritabanı UTC).
+-- Veritabanının timezone ayarı bilerek değiştirilmez: current_date / ::date davranışı gizlice kayardı.
+CREATE OR REPLACE FUNCTION public.tr_saat(ts timestamptz, fmt text) returns text
+language sql stable set search_path = pg_catalog as $$
+  select to_char(ts at time zone 'Europe/Istanbul', fmt)
+$$;
+
 -- ============================================================
 --  EKSİK VAR — Veritabanı Şeması (PostgreSQL 13+ / Supabase)
 -- ============================================================
@@ -949,7 +956,7 @@ BEGIN
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (v_chat_id, NULL, 'sistem',
                 format('Haftaya aynı saat: %s · %s eksik, başvurular açık',
-                       to_char(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
+                       public.tr_saat(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
     END IF;
     UPDATE users SET events_organized = events_organized + 1 WHERE id = NEW.organizer_id;
     RETURN NEW;
@@ -1021,7 +1028,7 @@ BEGIN
     -- Haftalık seri: gelecek hafta (süre dolmadıysa)
     v_next_date := e.event_date + INTERVAL '7 days';
     IF e.recurrence = 'haftalik'
-       AND (e.recurrence_until IS NULL OR v_next_date::date <= e.recurrence_until) THEN
+       AND (e.recurrence_until IS NULL OR (v_next_date at time zone 'Europe/Istanbul')::date <= e.recurrence_until) THEN
         INSERT INTO events (organizer_id, category_id, city_id, title, description, venue_name, address,
                             latitude, longitude, event_date, total_capacity, needed_count, price_per_person,
                             skill_level, status, recurrence, recurrence_until, series_id)
@@ -2332,7 +2339,7 @@ BEGIN
     grp := group_conversation_for(p_event);
     IF grp IS NOT NULL THEN
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (grp, NULL, 'sistem', format('Maç iptal edildi (%s)%s', to_char(e.event_date, 'DD.MM HH24:MI'),
+        VALUES (grp, NULL, 'sistem', format('Maç iptal edildi (%s)%s', public.tr_saat(e.event_date, 'DD.MM HH24:MI'),
                 CASE WHEN p_reason IS NULL OR p_reason = '' THEN '' ELSE ': ' || p_reason END));
     END IF;
     INSERT INTO notifications (user_id, type, title, body, data)
@@ -2380,7 +2387,7 @@ BEGIN
     IF grp IS NOT NULL THEN
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (grp, NULL, 'sistem', format('Etkinlik güncellendi: %s · %s · %s eksik',
-                to_char(e.event_date, 'DD.MM HH24:MI'), COALESCE(e.venue_name, ''), GREATEST(0, e.needed_count - e.filled_count)));
+                public.tr_saat(e.event_date, 'DD.MM HH24:MI'), COALESCE(e.venue_name, ''), GREATEST(0, e.needed_count - e.filled_count)));
     END IF;
 END $$;
 
@@ -2448,7 +2455,7 @@ BEGIN
     IF NEW.status = 'onaylandi' AND OLD.status <> 'onaylandi' THEN
         grp := group_conversation_for(NEW.event_id);
         PERFORM notify_user(NEW.applicant_id, 'kadro', 'Kadrodasın! 🎉',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
             jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
         PERFORM notify_user(e.organizer_id, CASE WHEN e.filled_count >= e.needed_count THEN 'doldu' ELSE 'kadro' END,
             CASE WHEN e.filled_count >= e.needed_count THEN 'Kadro tamamlandı 🏆' ELSE 'Kadroya katılım' END,
@@ -2497,10 +2504,10 @@ BEGIN
         INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (v_chat_id, NEW.organizer_id, 'yonetici');
     ELSE
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (v_chat_id, NULL, 'sistem', format('Haftaya aynı saat: %s · %s eksik, başvurular açık', to_char(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
+        VALUES (v_chat_id, NULL, 'sistem', format('Haftaya aynı saat: %s · %s eksik, başvurular açık', public.tr_saat(NEW.event_date, 'DD.MM HH24:MI'), NEW.needed_count));
         FOR m IN SELECT user_id FROM conversation_members WHERE conversation_id = v_chat_id AND user_id <> NEW.organizer_id LOOP
             PERFORM notify_user(m.user_id, 'tekrar', 'Haftaya aynı saat',
-                NEW.title || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik, başvurular açık',
+                NEW.title || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik, başvurular açık',
                 jsonb_build_object('event_id', NEW.id, 'conversation_id', v_chat_id));
         END LOOP;
     END IF;
@@ -2516,10 +2523,10 @@ BEGIN
     FOR e IN SELECT * FROM events WHERE status IN ('acik', 'doldu') AND reminded_at IS NULL
               AND event_date BETWEEN now() + INTERVAL '90 minutes' AND now() + INTERVAL '3 hours' LOOP
         PERFORM notify_user(e.organizer_id, 'hatirlatma', 'Maç 2 saat sonra',
-            e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || to_char(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
+            e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || public.tr_saat(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
         FOR p IN SELECT user_id FROM participants WHERE event_id = e.id LOOP
             PERFORM notify_user(p.user_id, 'hatirlatma', 'Maç 2 saat sonra',
-                e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || to_char(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
+                e.title || ' · ' || COALESCE(e.venue_name, '') || ' · ' || public.tr_saat(e.event_date, 'HH24:MI'), jsonb_build_object('event_id', e.id));
         END LOOP;
         UPDATE events SET reminded_at = now() WHERE id = e.id;
         n := n + 1;
@@ -2669,7 +2676,7 @@ BEGIN
     IF NEW.invited_by IS NOT NULL THEN
         SELECT full_name INTO oname FROM users WHERE id = NEW.invited_by;
         PERFORM notify_user(NEW.applicant_id, 'davet', split_part(oname, ' ', 1) || ' seni kadroya davet etti',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (NEW.conversation_id, NULL, 'sistem', oname || ' seni "' || e.title || '" kadrosuna davet etti. Kabul edersen yerin kesinleşir.');
@@ -2699,7 +2706,7 @@ BEGIN
     IF NEW.status = 'onaylandi' AND OLD.status <> 'onaylandi' THEN
         grp := group_conversation_for(NEW.event_id);
         PERFORM notify_user(NEW.applicant_id, 'kadro', 'Kadrodasın! 🎉',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
             jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
         PERFORM notify_user(e.organizer_id, CASE WHEN e.filled_count >= e.needed_count THEN 'doldu' ELSE 'kadro' END,
             CASE WHEN e.filled_count >= e.needed_count THEN 'Kadro tamamlandı 🏆' ELSE 'Kadroya katılım' END,
@@ -2866,16 +2873,16 @@ BEGIN
     SELECT * INTO e FROM events WHERE id = NEW.event_id;
     IF NEW.from_waitlist THEN
         PERFORM notify_user(NEW.applicant_id, 'yedek', 'Yer açıldı! 🎉',
-            e.title || ' · ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
+            e.title || ' · ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
+        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
         RETURN NEW;
     END IF;
     IF NEW.invited_by IS NOT NULL THEN
         SELECT full_name INTO oname FROM users WHERE id = NEW.invited_by;
         PERFORM notify_user(NEW.applicant_id, 'davet', split_part(oname, ' ', 1) || ' seni kadroya davet etti',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (NEW.conversation_id, NULL, 'sistem', oname || ' seni "' || e.title || '" kadrosuna davet etti. Kabul edersen yerin kesinleşir.');
@@ -3018,16 +3025,16 @@ BEGIN
     SELECT * INTO e FROM events WHERE id = NEW.event_id;
     IF NEW.from_waitlist THEN
         PERFORM notify_user(NEW.applicant_id, 'yedek', 'Yer açıldı! 🎉',
-            e.title || ' · ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
+            e.title || ' · ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesin',
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
-        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || to_char(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
+        VALUES (NEW.conversation_id, NULL, 'sistem', 'Yedek listesinden yer açıldı: "' || e.title || '". ' || public.tr_saat(NEW.offer_expires_at, 'HH24:MI') || '''ye kadar onaylarsan yerin kesinleşir.');
         RETURN NEW;
     END IF;
     IF NEW.invited_by IS NOT NULL THEN
         SELECT full_name INTO oname FROM users WHERE id = NEW.invited_by;
         PERFORM notify_user(NEW.applicant_id, 'davet', split_part(oname, ' ', 1) || ' seni kadroya davet etti',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.position, ''), ''),
             jsonb_build_object('event_id', NEW.event_id, 'application_id', NEW.id, 'conversation_id', NEW.conversation_id));
         INSERT INTO messages (conversation_id, sender_id, type, content)
         VALUES (NEW.conversation_id, NULL, 'sistem', oname || ' seni "' || e.title || '" kadrosuna davet etti. Kabul edersen yerin kesinleşir.');
@@ -3062,18 +3069,18 @@ BEGIN
     IF NEW.status = 'onaylandi' AND OLD.status <> 'onaylandi' THEN
         grp := group_conversation_for(NEW.event_id);
         IF e.kind = 'rakip' THEN
-            PERFORM notify_user(NEW.applicant_id, 'kadro', 'Maç ayarlandı! 🆚', e.team_name || ' ile ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, 'saha konuşulacak'),
+            PERFORM notify_user(NEW.applicant_id, 'kadro', 'Maç ayarlandı! 🆚', e.team_name || ' ile ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, 'saha konuşulacak'),
                 jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
-            PERFORM notify_user(e.organizer_id, 'doldu', 'Rakip bulundu! 🆚', team_label(NEW.applicant_id) || ' takımıyla maç kesinleşti · ' || to_char(e.event_date, 'DD.MM HH24:MI'),
+            PERFORM notify_user(e.organizer_id, 'doldu', 'Rakip bulundu! 🆚', team_label(NEW.applicant_id) || ' takımıyla maç kesinleşti · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI'),
                 jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
             IF grp IS NOT NULL THEN
                 INSERT INTO messages (conversation_id, sender_id, type, content)
-                VALUES (grp, NULL, 'sistem', 'Maç kesinleşti: ' || e.team_name || ' 🆚 ' || team_label(NEW.applicant_id) || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || '. Saha ve ücret detaylarını burada netleştirin.');
+                VALUES (grp, NULL, 'sistem', 'Maç kesinleşti: ' || e.team_name || ' 🆚 ' || team_label(NEW.applicant_id) || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || '. Saha ve ücret detaylarını burada netleştirin.');
             END IF;
             RETURN NEW;
         END IF;
         PERFORM notify_user(NEW.applicant_id, 'kadro', 'Kadrodasın! 🎉',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' · ' || COALESCE(e.venue_name, ''),
             jsonb_build_object('event_id', NEW.event_id, 'conversation_id', grp));
         PERFORM notify_user(e.organizer_id, CASE WHEN e.filled_count >= e.needed_count THEN 'doldu' ELSE 'kadro' END,
             CASE WHEN e.filled_count >= e.needed_count THEN 'Kadro tamamlandı 🏆' ELSE 'Kadroya katılım' END,
@@ -3198,7 +3205,7 @@ BEGIN
     IF grp IS NULL THEN RAISE EXCEPTION 'GRUP_YOK'; END IF;
     SELECT id INTO pid FROM polls WHERE event_id = p_event AND kind = 'varmisin';
     IF pid IS NOT NULL THEN RETURN pid; END IF;                       -- zaten soruldu
-    q := 'Bu hafta var mısın? · ' || to_char(e.event_date, 'DD.MM HH24:MI');
+    q := 'Bu hafta var mısın? · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI');
     INSERT INTO polls (conversation_id, created_by, question, options, multiple, event_id, kind)
     VALUES (grp, e.organizer_id, q,
             '[{"id":"varim","text":"Varım ✅"},{"id":"yokum","text":"Yokum ❌"},{"id":"belirsiz","text":"Belli değil 🤔"}]'::jsonb,
@@ -3206,7 +3213,7 @@ BEGIN
     INSERT INTO messages (conversation_id, sender_id, content, poll_id) VALUES (grp, e.organizer_id, '📊 ' || q, pid);
     FOR m IN SELECT user_id FROM conversation_members WHERE conversation_id = grp AND user_id <> e.organizer_id LOOP
         PERFORM notify_user(m.user_id, 'varmisin', 'Bu hafta var mısın?',
-            e.title || ' · ' || to_char(e.event_date, 'DD.MM HH24:MI') || ' — bir dokunuşla cevapla',
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') || ' — bir dokunuşla cevapla',
             jsonb_build_object('event_id', p_event, 'conversation_id', grp, 'poll_id', pid));
     END LOOP;
     UPDATE events SET availability_asked_at = now() WHERE id = p_event;
@@ -3699,7 +3706,7 @@ BEGIN
 
     IF NEW.kind = 'rakip' THEN
         v_title := 'Rakip arayan takım var 🆚';
-        v_body := COALESCE(NEW.team_name, 'Bir takım') || ' · ' || COALESCE(NEW.format, '') || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.venue_name, ''), '');
+        v_body := COALESCE(NEW.team_name, 'Bir takım') || ' · ' || COALESCE(NEW.format, '') || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || COALESCE(' · ' || NULLIF(NEW.venue_name, ''), '');
         FOR u IN SELECT id FROM users
                   WHERE city_id = NEW.city_id AND id <> NEW.organizer_id AND status = 'aktif' AND notif_yakin
                     AND team_name IS NOT NULL AND team_name <> ''
@@ -3716,9 +3723,9 @@ BEGIN
     free_slots := NEW.needed_count - specified;
     IF pos_keys IS NOT NULL AND array_length(pos_keys, 1) > 0 AND free_slots <= 0 THEN
         SELECT string_agg(k, ' / ') INTO pos_label FROM unnest(pos_keys) k;
-        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || pos_label || ' arıyorlar';
+        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || pos_label || ' arıyorlar';
     ELSE
-        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || to_char(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik';
+        v_body := COALESCE(NULLIF(NEW.venue_name, ''), NEW.title) || ' · ' || public.tr_saat(NEW.event_date, 'DD.MM HH24:MI') || ' · ' || NEW.needed_count || ' eksik';
     END IF;
     v_title := 'Yakınında maç açıldı ⚽';
 
@@ -4082,6 +4089,85 @@ BEGIN
 END $$;
 CREATE TRIGGER events_remember_venue AFTER INSERT ON events FOR EACH ROW EXECUTE FUNCTION trg_remember_venue();
 
+-- ============================================================
+--  EKSİK VAR — 24. migrasyon: Hesap silme — yaklaşan maçları iptal et, geçmişi anonimleştir
+--  Sorun: delete_own_account() doğrudan auth.users satırını siliyordu; organizatörün yaklaşan
+--  maçları kimseye haber verilmeden, kadro ve puan kayıtları da CASCADE ile siliniyordu.
+--  Geriye uyumlu: alan silinmez; yalnız iki NOT NULL gevşer ve iki FK SET NULL olur
+--  (FK adları korunur: istemci `ratings_rater_id_fkey` ile birleştirme yapıyor).
+-- ============================================================
+
+-- a) Geçmiş kadro ve verilen puanlar kişiyle birlikte silinmesin, anonim kalsın
+ALTER TABLE participants ALTER COLUMN user_id DROP NOT NULL;
+ALTER TABLE participants DROP CONSTRAINT IF EXISTS participants_user_id_fkey;
+ALTER TABLE participants ADD CONSTRAINT participants_user_id_fkey
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ratings ALTER COLUMN rater_id DROP NOT NULL;
+ALTER TABLE ratings DROP CONSTRAINT IF EXISTS ratings_rater_id_fkey;
+ALTER TABLE ratings ADD CONSTRAINT ratings_rater_id_fkey
+    FOREIGN KEY (rater_id) REFERENCES users(id) ON DELETE SET NULL;
+
+-- b) Anonim kadro satırına bildirim üretilmesin: kadrodan toplu bildirim üreten
+--    fonksiyonlar (iptal, puanlama, hatırlatma…) user_id NULL satırı sessizce atlar.
+CREATE OR REPLACE FUNCTION trg_notification_skip_anonymous() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.user_id IS NULL THEN RETURN NULL; END IF;
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS a_notifications_skip_anonymous ON notifications;
+CREATE TRIGGER a_notifications_skip_anonymous BEFORE INSERT ON notifications
+    FOR EACH ROW EXECUTE FUNCTION trg_notification_skip_anonymous();
+
+-- c) Onay penceresi için özet: kaç yaklaşan maç iptal edilecek, kaç maçın kadrosundan çıkılacak
+CREATE OR REPLACE FUNCTION account_deletion_summary()
+RETURNS TABLE (organized_upcoming INT, joined_upcoming INT)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT
+      (SELECT count(*)::INT FROM events
+        WHERE organizer_id = auth.uid() AND event_date > now() AND status NOT IN ('iptal', 'tamamlandi')),
+      (SELECT count(*)::INT FROM participants p JOIN events e ON e.id = p.event_id
+        WHERE p.user_id = auth.uid() AND e.organizer_id <> auth.uid()
+          AND e.event_date > now() AND e.status NOT IN ('iptal', 'tamamlandi'))
+    WHERE auth.uid() IS NOT NULL;
+$$;
+GRANT EXECUTE ON FUNCTION account_deletion_summary() TO authenticated;
+
+-- d) Hesap silme
+--    1) Organizatörü olduğu yaklaşan maçlar cancel_event ile iptal → oyunculara 'etkinlik_iptal' bildirimi (push).
+--       (Maç kaydı organizatörle birlikte silinir; bildirim oyuncunun kendi kaydı olduğu için kalır.)
+--    2) Yaklaşan maçlardaki kendi kadro yeri leave_event ile boşaltılır → organizatöre haber, yedek listesi çalışır.
+--    3) Tamamlanmamış geçmiş maçlardaki kadro satırı silinir (yoklama/ödeme akışı bozulmasın).
+--    4) auth.users silinir → profil (ad, telefon, avatar adresi) CASCADE ile gider;
+--       tamamlanmış maçlardaki kadro satırları ve verdiği puanlar user_id/rater_id NULL ile kalır.
+CREATE OR REPLACE FUNCTION delete_own_account() RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $$
+DECLARE me UUID := auth.uid(); r RECORD;
+BEGIN
+    IF me IS NULL THEN RAISE EXCEPTION 'YETKI_YOK'; END IF;
+
+    FOR r IN SELECT id FROM events
+              WHERE organizer_id = me AND event_date > now() AND status NOT IN ('iptal', 'tamamlandi')
+              ORDER BY event_date LOOP
+        PERFORM cancel_event(r.id, 'Organizatör hesabını sildi');
+    END LOOP;
+
+    FOR r IN SELECT p.event_id FROM participants p JOIN events e ON e.id = p.event_id
+              WHERE p.user_id = me AND e.event_date > now() AND e.status NOT IN ('iptal', 'tamamlandi') LOOP
+        PERFORM leave_event(r.event_id);
+    END LOOP;
+
+    DELETE FROM participants p USING events e
+     WHERE e.id = p.event_id AND p.user_id = me AND e.status <> 'tamamlandi';
+
+    DELETE FROM auth.users WHERE id = me;
+END $$;
+GRANT EXECUTE ON FUNCTION delete_own_account() TO authenticated;
+
+-- ============================================================
+--  Ortak yetkiler
+-- ============================================================
 -- f) Data API yetkileri (Supabase 2026: yeni projelerde açıkça verilmeli;
 --    satır bazında kim neyi görür sorusunu yukarıdaki RLS kuralları belirler)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
@@ -4112,3 +4198,132 @@ GRANT SELECT ON banned_identifiers TO authenticated;          -- RLS: yalnızca 
 GRANT SELECT ON v_report_queue TO authenticated;              -- security_invoker: RLS uygulanır
 GRANT EXECUTE ON FUNCTION is_admin() TO authenticated;
 REVOKE EXECUTE ON FUNCTION send_payment_reminders() FROM PUBLIC, anon, authenticated;
+
+-- ============================================================
+--  EKSİK VAR — Oturumsuz (anon) çağrı ve misafir yetkisi düzeltmesi
+--  23-sezon.sql'den SONRA çalıştırın. Yeniden çalıştırmak güvenlidir.
+--
+--  1) "IF auth.uid() IS NOT NULL AND auth.uid() <> e.organizer_id" kalıbı JWT
+--     yokken (auth.uid() = NULL) kontrolü atlıyordu: anon anahtarı + maç
+--     kimliğini bilen biri complete_event / ask_availability / remind_payments
+--     çağırabiliyordu. Artık NULL kimlik de reddedilir.
+--  2) Cron yolu için istemciye kapalı iç fonksiyonlar (_*_sys) açılır;
+--     auto_complete_events, send_availability_asks, send_payment_reminders
+--     bunları çağırır (otomatik tamamlama ve hatırlatmalar durmaz).
+--  3) Yönetici yaptırımları (ban/suspend/reinstate) JWT'siz yalnız SQL
+--     editöründen (postgres/service_role) çalışır; anon/authenticated rolünde
+--     kimliksiz çağrı reddedilir.
+--  4) Fonksiyonların anon/PUBLIC EXECUTE yetkisi kaldırılır; bugünkü
+--     authenticated/service_role yetkisi aynen korunur.
+--  5) Misafiri yalnız maçın/serinin organizatörü ekler; organizatör kendi
+--     maçındaki misafiri silebilir.
+--  Alan/tablo silinmez, istemci imzaları değişmez (geriye uyumlu).
+--  Canlı tanım hangi dosyadan gelmiş olursa olsun (3-yoklama / 4-tekrar …)
+--  gövde korunur; yalnız yetki satırı ve çağrılan ad değiştirilir.
+-- ============================================================
+
+-- 1–3) Fonksiyon gövdelerini yerinde düzelt
+DO $$
+DECLARE f TEXT; v_def TEXT; r RECORD;
+BEGIN
+    -- a) İç (cron) kopyalar: bugünkü gövde, yalnız adı değişir; istemciye kapalı
+    FOREACH f IN ARRAY ARRAY['complete_event', 'ask_availability', 'remind_payments'] LOOP
+        IF to_regprocedure(format('public._%s_sys(uuid)', f)) IS NULL THEN
+            v_def := pg_get_functiondef(format('public.%s(uuid)', f)::regprocedure);
+            v_def := regexp_replace(v_def, format('FUNCTION public\.%s\(', f), format('FUNCTION public._%s_sys(', f));
+            EXECUTE v_def;
+        END IF;
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION public._%s_sys(uuid) FROM PUBLIC, anon, authenticated', f);
+    END LOOP;
+
+    -- b) İstemci fonksiyonları: NULL kimlik reddedilir
+    FOR r IN SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+              WHERE n.nspname = 'public' AND p.proname IN ('complete_event', 'ask_availability', 'remind_payments')
+                AND p.prosrc ~* 'auth\.uid\(\)\s+IS\s+NOT\s+NULL\s+AND\s+auth\.uid\(\)\s*<>\s*e\.organizer_id' LOOP
+        v_def := regexp_replace(pg_get_functiondef(r.oid),
+                    'auth\.uid\(\)\s+IS\s+NOT\s+NULL\s+AND\s+auth\.uid\(\)\s*<>\s*e\.organizer_id',
+                    'auth.uid() IS NULL OR auth.uid() <> e.organizer_id', 'gi');
+        EXECUTE v_def;                                   -- CREATE OR REPLACE: ACL korunur
+    END LOOP;
+
+    -- c) Cron fonksiyonları iç kopyaları çağırır
+    FOR r IN SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+              WHERE n.nspname = 'public' AND p.proname IN ('auto_complete_events', 'send_availability_asks', 'send_payment_reminders') LOOP
+        v_def := pg_get_functiondef(r.oid);
+        v_def := regexp_replace(v_def, '([^_a-z])(complete_event|ask_availability|remind_payments)\(', '\1_\2_sys(', 'g');
+        EXECUTE v_def;
+    END LOOP;
+
+    -- d) Yönetici yaptırımları: kimliksiz çağrı yalnız istemci dışı rolden
+    FOR r IN SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+              WHERE n.nspname = 'public' AND p.proname IN ('ban_user', 'suspend_user', 'reinstate_user')
+                AND p.prosrc ~* 'IF\s+auth\.uid\(\)\s+IS\s+NOT\s+NULL\s+AND\s+NOT\s+is_admin\(\)' LOOP
+        v_def := regexp_replace(pg_get_functiondef(r.oid),
+                    'IF\s+auth\.uid\(\)\s+IS\s+NOT\s+NULL\s+AND\s+NOT\s+is_admin\(\)',
+                    $r$IF (auth.uid() IS NOT NULL OR current_setting('role', true) IN ('anon', 'authenticated')) AND NOT is_admin()$r$, 'gi');
+        EXECUTE v_def;
+    END LOOP;
+
+    -- Kontrol: kimliksiz geçen organizatör kontrolü kalmamalı
+    IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'public' AND p.proname NOT LIKE '\_%\_sys'
+                  AND p.prosrc ~* 'auth\.uid\(\)\s+IS\s+NOT\s+NULL\s+AND\s+auth\.uid\(\)\s*<>\s*e\.organizer_id') THEN
+        RAISE EXCEPTION 'kimliksiz geçen organizatör kontrolü hâlâ var';
+    END IF;
+END $$;
+
+-- 5) Misafir: yalnız maçın/serinin organizatörü ekler; organizatör siler
+CREATE OR REPLACE FUNCTION is_series_organizer(p_series UUID) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT auth.uid() IS NOT NULL AND EXISTS (
+        SELECT 1 FROM events WHERE (series_id = p_series OR id = p_series) AND organizer_id = auth.uid());
+$$;
+DROP POLICY IF EXISTS guests_write ON guests;
+CREATE POLICY guests_write ON guests FOR ALL TO authenticated
+    USING (owner_id = auth.uid())
+    WITH CHECK (owner_id = auth.uid() AND is_active_user()
+                AND (event_id IS NULL OR is_event_organizer(event_id))
+                AND (series_id IS NULL OR is_series_organizer(series_id)));
+DROP POLICY IF EXISTS guests_organizer_delete ON guests;
+CREATE POLICY guests_organizer_delete ON guests FOR DELETE TO authenticated
+    USING ((event_id IS NOT NULL AND is_event_organizer(event_id))
+        OR (series_id IS NOT NULL AND is_series_organizer(series_id)));
+
+-- 4) Fonksiyon yetkileri: anon/PUBLIC kapalı, authenticated/service_role bugünkü hâliyle
+DO $$
+DECLARE r RECORD; v_service BOOLEAN := EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role');
+BEGIN
+    FOR r IN
+        SELECT p.oid::regprocedure AS f,
+               has_function_privilege('authenticated', p.oid, 'execute') AS auth_ok,
+               v_service AND has_function_privilege('service_role', p.oid, 'execute') AS svc_ok
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public' AND p.prokind IN ('f', 'p')
+           AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass
+                            AND d.objid = p.oid AND d.deptype = 'e')      -- eklenti fonksiyonlarına dokunma
+    LOOP
+        IF r.auth_ok AND r.f::text NOT LIKE '\_%\_sys(%' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', r.f); END IF;
+        IF r.svc_ok THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', r.f); END IF;
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon', r.f);
+    END LOOP;
+    -- PUBLIC'in varsayılan EXECUTE'u şemaya özgü değil, küresel: şema düzeyinde REVOKE onu kaldıramaz
+    EXECUTE 'ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO authenticated';
+    IF v_service THEN
+        EXECUTE 'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO service_role';
+    END IF;
+END $$;
+
+-- Kontrol (elle): hepsi false dönmeli
+--   SELECT has_function_privilege('anon', 'complete_event(uuid)', 'execute'),
+--          has_function_privilege('anon', 'ask_availability(uuid)', 'execute'),
+--          has_function_privilege('anon', 'remind_payments(uuid)', 'execute');
+-- Göçten sonra cron yolunu bir kez elle deneyin:  SELECT auto_complete_events();
+
+-- Temizlik (elle, önce inceleyin): sahibi maçın/serinin organizatörü olmayan misafirler.
+-- Silme kararı ürün sahibinindir; satırları gözden geçirip gerekirse SELECT yerine DELETE yazın.
+--   SELECT g.* FROM guests g
+--    WHERE (g.event_id  IS NOT NULL AND NOT EXISTS (SELECT 1 FROM events e WHERE e.id = g.event_id AND e.organizer_id = g.owner_id))
+--       OR (g.series_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM events e WHERE (e.series_id = g.series_id OR e.id = g.series_id)
+--                                                                         AND e.organizer_id = g.owner_id));
