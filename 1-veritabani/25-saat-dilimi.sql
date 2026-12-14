@@ -1,5 +1,5 @@
 -- ============================================================
---  EKSİK VAR — 24. migrasyon: Bildirim ve sohbet metinlerinde Türkiye saati
+--  EKSİK VAR — 25. migrasyon: Bildirim ve sohbet metinlerinde Türkiye saati
 --  Sorun: events.event_date / offer_expires_at timestamptz; veritabanı UTC.
 --  to_char(e.event_date, 'DD.MM HH24:MI') TSİ 21:00 maçı "18:00" yazıyordu,
 --  gece yarısından sonraki maçlarda gün de kayıyordu.
