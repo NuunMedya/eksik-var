@@ -89,6 +89,7 @@ export function mapEvent(e, ctx) {
     attendance: null, myAttendance: ctx.attendance ? ctx.attendance[e.id] || null : null, checkedIn: !!(ctx.checked && ctx.checked[e.id]),
     checkedIns: (ctx.checkedIns && ctx.checkedIns[e.id]) || [],
     checkedInsKodsuz: (ctx.checkedInsKodsuz && ctx.checkedInsKodsuz[e.id]) || [],
+    checkedInsKodlu: (ctx.checkedInsKodlu && ctx.checkedInsKodlu[e.id]) || [],
     // Organizatör yoklama kodu açtıysa (6 saat geçerli) "Sahadayım" yalnız kodla; kodun kendisi istemciye inmez
     kodAcik: !!e.checkin_opened_at && Date.now() - new Date(e.checkin_opened_at).getTime() < 6 * 3600000,
     gorev: { hakem: !!e.gorev_hakem, medya: !!e.gorev_medya },
@@ -365,13 +366,15 @@ export async function listEvents(meId, cityId) {
   const payments = {};
   const { data: pays } = await supabase.from("v_event_payments").select("*").in("event_id", ids);
   (pays || []).forEach((p) => { (payments[p.event_id] = payments[p.event_id] || []).push({ id: p.user_id, name: p.full_name, avatar: p.avatar_url, amount: Number(p.amount), status: p.status, proof: p.proof_url || null, claimedAt: p.claimed_at || null }); });
-  const checkedIns = {}, checkedInsKodsuz = {};
+  const checkedIns = {}, checkedInsKodsuz = {}, checkedInsKodlu = {};
   const mineIds = [...byId.values()].filter((e) => e.organizer_id === meId).map((e) => e.id);
   if (mineIds.length) {
     const { data: ci } = await supabase.from("participants").select("event_id, user_id, checkin_kodlu").in("event_id", mineIds).not("checked_in_at", "is", null);
     (ci || []).forEach((r) => {
       (checkedIns[r.event_id] = checkedIns[r.event_id] || []).push(r.user_id);
+      // null: göçten önceki kayıt (yöntem bilinmiyor) — "kodla" diye gösterilmez
       if (r.checkin_kodlu === false) (checkedInsKodsuz[r.event_id] = checkedInsKodsuz[r.event_id] || []).push(r.user_id);
+      if (r.checkin_kodlu === true) (checkedInsKodlu[r.event_id] = checkedInsKodlu[r.event_id] || []).push(r.user_id);
     });
   }
   const stats = {};
@@ -385,7 +388,7 @@ export async function listEvents(meId, cityId) {
   (gs || []).forEach((g) => { (guests[g.event_id] = guests[g.event_id] || []).push({ id: g.guest_id, name: g.name, position: g.position || null, available: g.available, attendance: g.attendance, payment: g.payment_status, amount: Number(g.amount) }); });
   // misafir ödemeleri organizatörün ödeme listesine eklenir
   Object.keys(guests).forEach((eid) => { guests[eid].forEach((g) => { if (g.amount > 0) (payments[eid] = payments[eid] || []).push({ id: "g:" + g.id, name: g.name, amount: g.amount, status: g.payment, guest: true }); }); });
-  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, availability, mvp, payments, guests, checked, checkedIns, checkedInsKodsuz, stats };
+  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, availability, mvp, payments, guests, checked, checkedIns, checkedInsKodsuz, checkedInsKodlu, stats };
   return [...byId.values()].map((e) => mapEvent(e, ctx)).sort((a, b) => (a.dateISO + a.time).localeCompare(b.dateISO + b.time));
 }
 

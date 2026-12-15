@@ -692,7 +692,7 @@ export default function LiveApp() {
   const addGuest = async (eventId, name, pos = null) => { const ev = events.find((e) => e.id === eventId); try { await api.addGuest(meId, ev, name, pos); await refreshEvents(); showToast(t("{p0} eklendi", { p0: name })); } catch (e) { fail(e); } };
   const removeGuest = async (eventId, guestId) => { try { await api.removeGuest(guestId); await refreshEvents(); } catch (e) { fail(e); } };
   const toggleGuest = async (eventId, guestId, available) => { try { await api.setGuestRecord(eventId, guestId, { available }); await refreshEvents(); } catch (e) { fail(e); } };
-  const rosterWithGuests = (ev) => [...rosterFor(ev).map((m) => ({ ...m, checkedIn: (ev.checkedIns || []).includes(m.id), checkedInKodsuz: (ev.checkedInsKodsuz || []).includes(m.id) })), ...guestPlayers(ev)];
+  const rosterWithGuests = (ev) => [...rosterFor(ev).map((m) => ({ ...m, checkedIn: (ev.checkedIns || []).includes(m.id), checkedInKodsuz: (ev.checkedInsKodsuz || []).includes(m.id), checkedInKodlu: (ev.checkedInsKodlu || []).includes(m.id) })), ...guestPlayers(ev)];
 
   /* --- takvim & yol tarifi --- */
   const calendarFor = async (ev) => {
