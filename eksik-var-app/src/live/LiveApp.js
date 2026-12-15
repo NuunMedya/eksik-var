@@ -1390,7 +1390,7 @@ export default function LiveApp() {
                         ) : (
                           <Image source={{ uri: vitrinMedya.uri }} style={{ height: 200, width: "100%" }} resizeMode="cover" />
                         )}
-                        <TouchableOpacity onPress={() => setVitrinMedya(null)} style={{ position: "absolute", top: 8, right: 8, backgroundColor: "rgba(0,0,0,0.55)", borderRadius: 999, padding: 6 }}>
+                        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={() => setVitrinMedya(null)} style={{ position: "absolute", top: 8, right: 8, backgroundColor: "rgba(0,0,0,0.55)", borderRadius: 999, padding: 6 }}>
                           <Ionicons name="close" size={16} color="#fff" />
                         </TouchableOpacity>
                       </View>

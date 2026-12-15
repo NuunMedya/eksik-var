@@ -3,15 +3,13 @@ import { View, Text, TouchableOpacity, FlatList, StyleSheet } from "react-native
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { Avatar, BACK_ICON } from "../components";
+import { Avatar, BACK_ICON, IconButton } from "../components";
 
 export default function BlockedScreen({ blocked, onBack, onUnblock }) {
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}>
-          <Ionicons name={BACK_ICON} size={24} color="#fff" />
-        </TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <View>
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{t("Engellenenler")}</Text>
           <Text style={{ color: C.mist, fontSize: 11 }}>Engellediğin kişi sana ne yazabilir ne arayabilir; etkinliklerini görmezsin</Text>

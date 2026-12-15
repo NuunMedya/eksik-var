@@ -65,15 +65,15 @@ export default function CallScreen({ call, onEnd, onAnswer = null }) {
 
         {status === "gelen" && onAnswer ? (
           <>
-            <TouchableOpacity onPress={() => onEnd(0)} style={st.end}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Reddet")} onPress={() => onEnd(0)} style={st.end}>
               <Ionicons name="call" size={30} color="#fff" style={{ transform: [{ rotate: "135deg" }] }} />
             </TouchableOpacity>
-            <TouchableOpacity onPress={onAnswer} style={[st.end, { backgroundColor: "#22B45D" }]}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Cevapla")} onPress={onAnswer} style={[st.end, { backgroundColor: "#22B45D" }]}>
               <Ionicons name="call" size={30} color="#fff" />
             </TouchableOpacity>
           </>
         ) : (
-        <TouchableOpacity onPress={() => onEnd(status === "bağlandı" ? secondsRef.current : 0)} style={st.end}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Aramayı bitir")} onPress={() => onEnd(status === "bağlandı" ? secondsRef.current : 0)} style={st.end}>
           <Ionicons name="call" size={30} color="#fff" style={{ transform: [{ rotate: "135deg" }] }} />
         </TouchableOpacity>
         )}

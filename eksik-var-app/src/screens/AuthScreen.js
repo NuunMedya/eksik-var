@@ -80,7 +80,7 @@ function SifreKutu({ value, onChangeText, yeni }) {
         onChangeText={onChangeText}
         style={st.telGiris}
       />
-      <TouchableOpacity onPress={() => setGizli((g) => !g)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ padding: 4 }}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={gizli ? t("Şifreyi göster") : t("Şifreyi gizle")} onPress={() => setGizli((g) => !g)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ padding: 4 }}>
         <Ionicons name={gizli ? "eye-off-outline" : "eye-outline"} size={19} color={C.faint} />
       </TouchableOpacity>
     </View>
@@ -191,7 +191,7 @@ export default function AuthScreen({ onLogin, onRegister, onResetRequest, onRese
     return (
       <KeyboardAvoidingView style={st.ekran} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={st.sayfa} keyboardShouldPersistTaps="handled">
-          <TouchableOpacity onPress={() => git("login")} style={st.geri} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Geri")} onPress={() => git("login")} style={st.geri} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <Ionicons name="chevron-back" size={24} color={C.ink} />
           </TouchableOpacity>
           <View style={{ alignItems: "center", marginTop: 4, marginBottom: 20 }}>
@@ -242,7 +242,7 @@ export default function AuthScreen({ onLogin, onRegister, onResetRequest, onRese
     return (
       <KeyboardAvoidingView style={st.ekran} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={st.sayfa} keyboardShouldPersistTaps="handled">
-          <TouchableOpacity onPress={() => git("register")} style={st.geri} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Geri")} onPress={() => git("register")} style={st.geri} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <Ionicons name="chevron-back" size={24} color={C.ink} />
           </TouchableOpacity>
 
@@ -252,7 +252,7 @@ export default function AuthScreen({ onLogin, onRegister, onResetRequest, onRese
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 14 }}>
               <Text style={st.baslikBuyuk}>{R.baslik}</Text>
-              <TouchableOpacity onPress={() => setBilgiAcik((b) => !b)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Bilgi")} onPress={() => setBilgiAcik((b) => !b)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                 <Ionicons name="information-circle-outline" size={20} color={R.renk} />
               </TouchableOpacity>
             </View>

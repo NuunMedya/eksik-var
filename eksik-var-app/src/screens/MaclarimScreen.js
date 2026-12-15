@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { BACK_ICON } from "../components";
+import { BACK_ICON, IconButton } from "../components";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { CATEGORIES } from "../data";
@@ -27,9 +27,7 @@ export default function MaclarimScreen({ events = [], onOpen = () => {}, onBack 
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ padding: 4 }}>
-          <Ionicons name={BACK_ICON} size={22} color="#fff" />
-        </TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={22} bleed style={{ marginRight: 4 }} />
         <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>🗓 {t("Maçlarım")}</Text>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>

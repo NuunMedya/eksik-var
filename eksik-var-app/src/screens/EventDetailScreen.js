@@ -126,7 +126,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-          <TouchableOpacity onPress={onBack} style={st.back}>
+          <TouchableOpacity onPress={onBack} style={st.back} hitSlop={12} accessibilityRole="button" accessibilityLabel={t("Geri")}>
             <Ionicons name={BACK_ICON} size={18} color={C.mist} />
             <Text style={{ color: C.mist, fontWeight: "700", fontSize: 13 }}>{t("Geri")}</Text>
           </TouchableOpacity>
@@ -361,7 +361,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                   </TouchableOpacity>
                 )}
                 {ev.mine && (
-                  <TouchableOpacity onPress={() => onRemoveGuest(ev.id, g.id)} style={{ marginLeft: 6, padding: 4 }}><Ionicons name="close-circle-outline" size={18} color={C.faint} /></TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Misafiri çıkar")} onPress={() => onRemoveGuest(ev.id, g.id)} style={{ marginLeft: 6, padding: 4 }}><Ionicons name="close-circle-outline" size={18} color={C.faint} /></TouchableOpacity>
                 )}
               </View>
             ))}
@@ -756,9 +756,9 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                       {[["⚽", "goals"], ["🎯", "assists"]].map(([ic, k]) => (
                         <View key={k} style={{ flexDirection: "row", alignItems: "center", marginLeft: 8 }}>
                           <Text style={{ fontSize: 12 }}>{ic}</Text>
-                          <TouchableOpacity onPress={() => onSetStat(ev.id, m, { ...sv, [k]: Math.max(0, sv[k] - 1) })} style={st.stepBtn}><Ionicons name="remove" size={14} color={C.turfText} /></TouchableOpacity>
+                          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Azalt")} onPress={() => onSetStat(ev.id, m, { ...sv, [k]: Math.max(0, sv[k] - 1) })} style={st.stepBtn}><Ionicons name="remove" size={14} color={C.turfText} /></TouchableOpacity>
                           <Text style={{ width: 18, textAlign: "center", fontWeight: "900", color: C.ink }}>{sv[k]}</Text>
-                          <TouchableOpacity onPress={() => onSetStat(ev.id, m, { ...sv, [k]: Math.min(30, sv[k] + 1) })} style={st.stepBtn}><Ionicons name="add" size={14} color={C.turfText} /></TouchableOpacity>
+                          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Artır")} onPress={() => onSetStat(ev.id, m, { ...sv, [k]: Math.min(30, sv[k] + 1) })} style={st.stepBtn}><Ionicons name="add" size={14} color={C.turfText} /></TouchableOpacity>
                         </View>
                       ))}
                     </View>

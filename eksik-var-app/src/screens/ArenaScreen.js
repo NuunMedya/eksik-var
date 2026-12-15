@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import { BACK_ICON } from "../components";
+import { BACK_ICON, IconButton } from "../components";
 import { View, Text, TouchableOpacity, TextInput, Animated, StyleSheet } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { soruSec, dogruMu, SURE_SN } from "../arena";
@@ -103,7 +102,7 @@ export default function ArenaScreen({ onBack }) {
   return (
     <View style={st.kok}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}><Ionicons name={BACK_ICON} size={24} color="#fff" /></TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17, flex: 1 }}>🧠 {t("Arena")}</Text>
         {faz === "oyun" && mod === "tek" && <Text style={{ color: "#C4B5FD", fontWeight: "900" }}>🏆 {rekor}</Text>}
       </View>

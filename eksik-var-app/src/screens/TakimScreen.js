@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, TextInput, FlatList, Alert, Image, StyleS
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { Avatar, BACK_ICON } from "../components";
+import { Avatar, BACK_ICON, IconButton } from "../components";
 
 /* Takım sayfası — v1: amblem+ad (kaptan düzenler), kadro, çıkarma/ayrılma, kestirmeler.
    props: team {id,name,emblem}, members[], meId, onSave({name,emblem}), onRemove(userId),
@@ -21,10 +21,10 @@ export default function TakimScreen({ team = null, members = [], meId, onSave, o
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}><Ionicons name={BACK_ICON} size={24} color="#fff" /></TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17, flex: 1 }}>🛡 {t("Takımım")}</Text>
         {kaptanim && !duzen && (
-          <TouchableOpacity onPress={() => { setAd(team.name); setAmblem(team.emblem); setDuzen(true); }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Takımı düzenle")} onPress={() => { setAd(team.name); setAmblem(team.emblem); setDuzen(true); }}>
             <Ionicons name="create-outline" size={20} color="#fff" />
           </TouchableOpacity>
         )}
@@ -132,7 +132,7 @@ export default function TakimScreen({ team = null, members = [], meId, onSave, o
                 </Text>
               </View>
               {kaptanim && item.id !== meId && (
-                <TouchableOpacity onPress={() => Alert.alert(t("Kadrodan çıkar?"), item.name, [
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kadrodan çıkar")} onPress={() => Alert.alert(t("Kadrodan çıkar?"), item.name, [
                   { text: t("Vazgeç"), style: "cancel" },
                   { text: t("Çıkar"), style: "destructive", onPress: () => onRemove(item.id) },
                 ])} style={{ padding: 6 }}>
@@ -151,7 +151,7 @@ export default function TakimScreen({ team = null, members = [], meId, onSave, o
                     <Text style={{ fontSize: 11, color: C.faint }}>{t("Misafir")}</Text>
                   </View>
                   {kaptanim && onRemoveGuest && (
-                    <TouchableOpacity onPress={() => onRemoveGuest(i)} style={{ padding: 6 }}>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Misafiri çıkar")} onPress={() => onRemoveGuest(i)} style={{ padding: 6 }}>
                       <Ionicons name="close" size={17} color={C.faint} />
                     </TouchableOpacity>
                   )}
