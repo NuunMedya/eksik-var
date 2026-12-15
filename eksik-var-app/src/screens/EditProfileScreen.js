@@ -5,7 +5,7 @@ import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { ILLER, ilceleri } from "../trIlIlce";
 import { LEVELS, CATEGORIES, POSITIONS, GUNLER } from "../data";
-import { Field, Input, Chip, PickerRow, PickerSheet, Avatar, BACK_ICON } from "../components";
+import { Field, Input, Chip, PickerRow, PickerSheet, Avatar, BACK_ICON, IconButton } from "../components";
 
 /* Profili düzenle — bölümlü kart düzeni + gömülü Transfer Pazarı vitrini.
    Vitrin anahtarı açıkken Kaydet, hem profili hem vitrini kaydeder. */
@@ -49,7 +49,7 @@ export default function EditProfileScreen({
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.chalk }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}><Ionicons name={BACK_ICON} size={24} color="#fff" /></TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{t("Profili düzenle")}</Text>
       </View>
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 130 }} keyboardShouldPersistTaps="handled">

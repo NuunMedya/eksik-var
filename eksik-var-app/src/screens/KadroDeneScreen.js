@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, TextInput, ScrollView, Share, ActivityInd
 import { Ionicons } from "@expo/vector-icons";
 import { captureRef } from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
-import { BACK_ICON, Avatar } from "../components";
+import { BACK_ICON, IconButton, Avatar } from "../components";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { APP_LINK } from "../data";
@@ -128,13 +128,11 @@ export default function KadroDeneScreen({ onBack, onSearch = null, meName = null
 
   const Baslik = ({ metin }) => (
     <View style={st.header}>
-      <TouchableOpacity onPress={() => (adim === 1 ? onBack() : setAdim(adim - 1))} style={{ padding: 6 }}>
-        <Ionicons name={BACK_ICON} size={22} color="#fff" />
-      </TouchableOpacity>
+      <IconButton icon={BACK_ICON} label={t("Geri")} onPress={() => (adim === 1 ? onBack() : setAdim(adim - 1))} size={22} bleed style={{ marginRight: 6 }} />
       <Text style={st.headerTitle}>{metin}</Text>
       {adim === 3 ? (
-        <TouchableOpacity onPress={paylas} style={{ padding: 6 }}><Ionicons name="share-outline" size={21} color="#fff" /></TouchableOpacity>
-      ) : <View style={{ width: 34 }} />}
+        <IconButton icon="share-outline" label={t("Paylaş")} onPress={paylas} size={21} bleed style={{ marginLeft: 6 }} />
+      ) : <View style={{ width: 27 }} />}
     </View>
   );
 

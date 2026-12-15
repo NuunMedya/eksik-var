@@ -42,7 +42,7 @@ export default function PostCard({ p, onLike, onOpenUser, onDelete, onOffer = nu
         </TouchableOpacity>
         {kat && <Text style={{ fontSize: 20, marginRight: 4 }}>{kat.icon}</Text>}
         {benimki && (
-          <TouchableOpacity onPress={() => {
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Diğer seçenekler")} onPress={() => {
             const sec = [];
             if (onEdit) sec.push({ text: "✏️ " + t("Düzenle"), onPress: () => onEdit(p) });
             if (onArchive) sec.push({ text: "🗄 " + t("Arşivle"), onPress: () => onArchive(p) });
@@ -109,7 +109,7 @@ export default function PostCard({ p, onLike, onOpenUser, onDelete, onOffer = nu
             {(p.yorumSayi || 0) > 0 && <Text style={st.eylemSayi}>{p.yorumSayi}</Text>}
           </TouchableOpacity>
         )}
-        <TouchableOpacity onPress={paylas} style={st.eylem}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Paylaş")} onPress={paylas} style={st.eylem}>
           <Ionicons name="share-social-outline" size={20} color={C.faint} />
         </TouchableOpacity>
         <View style={{ flex: 1 }} />

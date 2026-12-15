@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, TextInput, Modal, FlatList, Image, StyleSheet, Platform } from "react-native";
+import { View, Text, TouchableOpacity, Pressable, TextInput, Modal, FlatList, Image, StyleSheet, Platform } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "./i18n";
 import { C, onThemeChange } from "./theme";
@@ -65,9 +65,36 @@ export function Avatar({ name, uri, size = 40 }) {
 /* ---------- Düzenlenebilir avatar (profil / kayıt) ---------- */
 export const BACK_ICON = Platform.OS === "android" ? "arrow-back" : "chevron-back";
 
+/* ---------- Simge düğmesi (erişilebilir) ----------
+   44×44 dokunma kutusu + hitSlop 8, ekran okuyucuda "düğme" rolü ve ZORUNLU `label`.
+   tone: "light" koyu başlık üstünde beyaz simge · "ink" açık zeminde tema mürekkebi.
+   bleed: kutu yerleşimde yalnız simge kadar yer kaplar (eski 24 pt düzen kaymaz),
+   dokunma alanı yine 44×44'tür. */
+export const ICON_BTN = 44;
+export function IconButton({ icon, label, onPress, tone = "light", size = 24, color, disabled = false,
+  bleed = false, hint, testID, style }) {
+  if (!label && typeof __DEV__ !== "undefined" && __DEV__) {
+    console.warn(`IconButton: "${icon}" simgesi için label (accessibilityLabel) zorunlu`);
+  }
+  const fg = color || (tone === "ink" ? C.ink : "#fff");
+  const pressBg = tone === "ink" ? C.line : C.turfLight;
+  const m = bleed ? -(ICON_BTN - size) / 2 : 0;
+  return (
+    <Pressable onPress={onPress} disabled={disabled} hitSlop={8} testID={testID}
+      accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [{ width: ICON_BTN, height: ICON_BTN, borderRadius: ICON_BTN / 2, margin: m,
+        alignItems: "center", justifyContent: "center", opacity: disabled ? 0.4 : 1,
+        backgroundColor: pressed && !disabled ? pressBg : "transparent" }, style]}>
+      <Ionicons name={icon} size={size} color={fg} />
+    </Pressable>
+  );
+}
+
 export function BackBtn({ onPress, light = false }) {
   return (
     <TouchableOpacity onPress={onPress} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+      accessibilityRole="button" accessibilityLabel={t("Geri")}
       style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center",
         backgroundColor: light ? "rgba(255,255,255,0.16)" : C.chalk }}>
       <Ionicons name={Platform.OS === "android" ? "arrow-back" : "chevron-back"}
@@ -242,8 +269,8 @@ export function PickerSheet({ visible, title, items, value, onSelect, onClose, p
         <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={onClose} />
         <View style={st.sheet}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <Text style={{ fontSize: 17, fontWeight: "900", color: C.ink }}>{title}</Text>
-            <TouchableOpacity onPress={onClose}><Ionicons name="close" size={22} color={C.faint} /></TouchableOpacity>
+            <Text style={{ flex: 1, fontSize: 17, fontWeight: "900", color: C.ink }} numberOfLines={1}>{title}</Text>
+            <IconButton icon="close" label={t("Kapat")} onPress={onClose} tone="ink" color={C.faint} size={22} bleed />
           </View>
           <TextInput
             value={q}

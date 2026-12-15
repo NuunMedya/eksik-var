@@ -39,7 +39,7 @@ export default function NewChatModal({ mode, onClose, onSearch, onCreateDirect, 
             <TextInput value={q} onChangeText={setQ} placeholder={t("Ad veya @kullanıcı adı ara")}
               placeholderTextColor={C.placeholder} style={[st.giris, { flex: 1 }]}
               onSubmitEditing={ara} returnKeyType="search" autoCapitalize="none" />
-            <TouchableOpacity onPress={ara} style={st.araBtn}><Ionicons name="search" size={18} color="#fff" /></TouchableOpacity>
+            <TouchableOpacity onPress={ara} style={st.araBtn} accessibilityRole="button" accessibilityLabel={t("Kişi ara")}><Ionicons name="search" size={18} color="#fff" /></TouchableOpacity>
           </View>
           {grup && secili.length > 0 && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
@@ -90,7 +90,7 @@ const mkSt = () => StyleSheet.create({
   tutamak: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: 8 },
   baslik: { fontSize: 14, fontWeight: "900", color: C.ink, textAlign: "center", marginBottom: 10 },
   giris: { backgroundColor: C.chalk, borderRadius: 12, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13, color: C.ink },
-  araBtn: { width: 42, borderRadius: 12, backgroundColor: C.pitch, alignItems: "center", justifyContent: "center" },
+  araBtn: { width: 44, minHeight: 44, borderRadius: 12, backgroundColor: C.pitch, alignItems: "center", justifyContent: "center" },
   seciliCip: { backgroundColor: C.pitch, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   satir: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
   kurBtn: { backgroundColor: C.kit, borderRadius: 12, paddingVertical: 12, alignItems: "center", marginTop: 8 },
