@@ -50,6 +50,18 @@ const EN = {
   "chats.title": "Chats", "notif.title": "Notifications", "create.title": "Post a request", "create.publish": "Publish", "search.title": "Search",
 };
 const EN_TEXT = {
+"Sahadaki 4 haneli kodu gir": "Enter the 4-digit code from the pitch",
+"Kod hatalı (kalan deneme {p0})": "Wrong code ({p0} tries left)",
+"Çok fazla hatalı deneme · {p0} sonra tekrar dene": "Too many wrong tries · try again in {p0}",
+"Organizatör yoklama kodu açtı · sahada söylenen kodu gir": "The organiser opened a check-in code · enter the code said at the pitch",
+"Yoklama kodu": "Check-in code",
+"Kodla sahadayım": "Check in with code",
+"Sahadayım": "I'm at the pitch",
+"Yeni kod üretilsin mi?": "Generate a new code?",
+"Eski kod hemen geçersiz olur; kodu henüz girmeyenlere yenisini söylemen gerekir.": "The old code stops working right away; you'll need to tell the new one to anyone who hasn't entered it yet.",
+"Yeni kod üret": "Generate new code",
+"↻ Yeni kod üret": "↻ Generate new code",
+"Yeni kod üretildi · eski kod artık geçmez": "New code generated · the old code no longer works",
 "Davet gönderildi · {p0} cevaplayınca haber vereceğiz": "Invite sent · we'll let you know when {p0} replies",
 "Eksik {p0} olarak güncellendi · kadroya duyuruldu": "Players needed set to {p0} · squad notified",
 "Maç tamamlandı · Gelecek hafta otomatik açıldı ({p0})": "Game completed · next week opened automatically ({p0})",

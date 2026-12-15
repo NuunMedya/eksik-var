@@ -88,6 +88,10 @@ export function mapEvent(e, ctx) {
     recurrenceUntil: e.recurrence_until, desc: e.description || "Detaylar için mesaj atabilirsin.",
     attendance: null, myAttendance: ctx.attendance ? ctx.attendance[e.id] || null : null, checkedIn: !!(ctx.checked && ctx.checked[e.id]),
     checkedIns: (ctx.checkedIns && ctx.checkedIns[e.id]) || [],
+    checkedInsKodsuz: (ctx.checkedInsKodsuz && ctx.checkedInsKodsuz[e.id]) || [],
+    checkedInsKodlu: (ctx.checkedInsKodlu && ctx.checkedInsKodlu[e.id]) || [],
+    // Organizatör yoklama kodu açtıysa (6 saat geçerli) "Sahadayım" yalnız kodla; kodun kendisi istemciye inmez
+    kodAcik: !!e.checkin_opened_at && Date.now() - new Date(e.checkin_opened_at).getTime() < 6 * 3600000,
     gorev: { hakem: !!e.gorev_hakem, medya: !!e.gorev_medya },
     hakem: e.hakem ? { id: e.hakem.id, name: e.hakem.full_name, username: e.hakem.username, avatar: e.hakem.avatar_url } : null,
     medya: e.medya ? { id: e.medya.id, name: e.medya.full_name, username: e.medya.username, avatar: e.medya.avatar_url } : null,
@@ -310,7 +314,9 @@ export async function deleteAccount() {
 }
 
 /* ---------- etkinlikler ---------- */
-const EVENT_COLS = "*, organizer:users!organizer_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, kurucu, odeme_pct, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end), hakem:users!events_hakem_id_fkey(id, full_name, username, avatar_url), medya:users!events_medya_id_fkey(id, full_name, username, avatar_url), district:districts(name), city:cities(name)";
+// "*" değil: yoklama kodu gibi istemciye inmemesi gereken sütunlar yanlışlıkla çekilmesin (checkin_code bilerek yok)
+const EVENT_BASE_COLS = "id, organizer_id, category_id, city_id, district_id, title, description, venue_name, event_date, total_capacity, needed_count, filled_count, price_per_person, total_cost, skill_level, status, recurrence, recurrence_until, series_id, needed_positions, kind, team_name, format, venue_mode, venue_lat, venue_lng, cost_mode, offline_regulars, availability_asked_at, availability_poll_id, score_home, score_away, score_label, mvp_user_id, mvp_finalized_at, checkin_opened_at, completed_at, cancelled_reason, created_at, gorev_hakem, gorev_medya, hakem_id, medya_id";
+const EVENT_COLS = EVENT_BASE_COLS + ", organizer:users!organizer_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, kurucu, odeme_pct, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end), hakem:users!events_hakem_id_fkey(id, full_name, username, avatar_url), medya:users!events_medya_id_fkey(id, full_name, username, avatar_url), district:districts(name), city:cities(name)";
 
 export async function listEvents(meId, cityId) {
   const since = new Date(Date.now() - 3 * 86400000).toISOString();
@@ -360,11 +366,16 @@ export async function listEvents(meId, cityId) {
   const payments = {};
   const { data: pays } = await supabase.from("v_event_payments").select("*").in("event_id", ids);
   (pays || []).forEach((p) => { (payments[p.event_id] = payments[p.event_id] || []).push({ id: p.user_id, name: p.full_name, avatar: p.avatar_url, amount: Number(p.amount), status: p.status, proof: p.proof_url || null, claimedAt: p.claimed_at || null }); });
-  const checkedIns = {};
+  const checkedIns = {}, checkedInsKodsuz = {}, checkedInsKodlu = {};
   const mineIds = [...byId.values()].filter((e) => e.organizer_id === meId).map((e) => e.id);
   if (mineIds.length) {
-    const { data: ci } = await supabase.from("participants").select("event_id, user_id").in("event_id", mineIds).not("checked_in_at", "is", null);
-    (ci || []).forEach((r) => { (checkedIns[r.event_id] = checkedIns[r.event_id] || []).push(r.user_id); });
+    const { data: ci } = await supabase.from("participants").select("event_id, user_id, checkin_kodlu").in("event_id", mineIds).not("checked_in_at", "is", null);
+    (ci || []).forEach((r) => {
+      (checkedIns[r.event_id] = checkedIns[r.event_id] || []).push(r.user_id);
+      // null: göçten önceki kayıt (yöntem bilinmiyor) — "kodla" diye gösterilmez
+      if (r.checkin_kodlu === false) (checkedInsKodsuz[r.event_id] = checkedInsKodsuz[r.event_id] || []).push(r.user_id);
+      if (r.checkin_kodlu === true) (checkedInsKodlu[r.event_id] = checkedInsKodlu[r.event_id] || []).push(r.user_id);
+    });
   }
   const stats = {};
   const doneForStats = [...byId.values()].filter((e) => e.status === "tamamlandi").map((e) => e.id);
@@ -377,7 +388,7 @@ export async function listEvents(meId, cityId) {
   (gs || []).forEach((g) => { (guests[g.event_id] = guests[g.event_id] || []).push({ id: g.guest_id, name: g.name, position: g.position || null, available: g.available, attendance: g.attendance, payment: g.payment_status, amount: Number(g.amount) }); });
   // misafir ödemeleri organizatörün ödeme listesine eklenir
   Object.keys(guests).forEach((eid) => { guests[eid].forEach((g) => { if (g.amount > 0) (payments[eid] = payments[eid] || []).push({ id: "g:" + g.id, name: g.name, amount: g.amount, status: g.payment, guest: true }); }); });
-  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, availability, mvp, payments, guests, checked, checkedIns, stats };
+  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, availability, mvp, payments, guests, checked, checkedIns, checkedInsKodsuz, checkedInsKodlu, stats };
   return [...byId.values()].map((e) => mapEvent(e, ctx)).sort((a, b) => (a.dateISO + a.time).localeCompare(b.dateISO + b.time));
 }
 
@@ -1229,8 +1240,23 @@ export async function playerTotals(userId) {
   if (error || !data) return null;
   return { goals: Number(data.goals || 0), assists: Number(data.assists || 0), matches: Number(data.matches || 0) };
 }
-export async function openCheckinCode(eventId) { const { data, error } = await supabase.rpc("open_checkin_code", { p_event: eventId }); if (error) throw error; return data; }
-export async function checkInWithCode(eventId, code) { const { error } = await supabase.rpc("check_in_with_code", { p_event: eventId, p_code: code }); if (error) throw error; }
+// Geçerli kod varsa aynısını döndürür; yeni kod yalnız yeni = true ile (onaylı "Yeni kod" eylemi)
+export async function openCheckinCode(eventId, yeni = false) {
+  const { data, error } = await supabase.rpc("open_checkin_code", yeni ? { p_event: eventId, p_yeni: true } : { p_event: eventId });
+  if (error) throw error;
+  return data;
+}
+// → { ok: true } | { ok: false, sebep: "kod_hatali", kalan } | { ok: false, sebep: "kilitli", kilitBitis }
+export async function checkInWithCode(eventId, code) {
+  const { data, error } = await supabase.rpc("check_in_kodla", { p_event: eventId, p_code: code });
+  if (error && error.code === "PGRST202") { // sunucuda yoklama-kodu.sql henüz yoksa eski yol
+    const r = await supabase.rpc("check_in_with_code", { p_event: eventId, p_code: code });
+    if (r.error) throw r.error;
+    return { ok: true };
+  }
+  if (error) throw error;
+  return { ok: !!(data && data.ok), sebep: data && data.sebep, kalan: data && data.kalan, kilitBitis: data && data.kilit_bitis };
+}
 export async function listSavedVenues(uid) {
   const { data } = await supabase.from("saved_venues")
     .select("name, venue_id, lat, lng, category_id, used_count")
