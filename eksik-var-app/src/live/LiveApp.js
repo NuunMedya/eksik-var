@@ -94,6 +94,8 @@ const HATA_MESAJI = {
   yedek_kapali:         "Yedek listesi yalnızca kadro dolunca açılır",
   kod_hatali:           "Kod yanlış",
   kod_kapali:           "Organizatör henüz kodu açmadı",
+  kod_gerekli:          "Organizatör yoklama kodu açtı · sahadaki 4 haneli kodu gir",
+  kod_kilitli:          "Çok fazla hatalı kod · biraz sonra tekrar dene",
   erken:                "Sahadayım işareti maç saatine yakın kullanılabilir",
   iban_yok:             "Önce Ayarlar > Ödeme bilgileri'ne IBAN'ını yaz",
   grup_yok:             "Bu maçın grup sohbeti bulunamadı",
@@ -690,7 +692,7 @@ export default function LiveApp() {
   const addGuest = async (eventId, name, pos = null) => { const ev = events.find((e) => e.id === eventId); try { await api.addGuest(meId, ev, name, pos); await refreshEvents(); showToast(t("{p0} eklendi", { p0: name })); } catch (e) { fail(e); } };
   const removeGuest = async (eventId, guestId) => { try { await api.removeGuest(guestId); await refreshEvents(); } catch (e) { fail(e); } };
   const toggleGuest = async (eventId, guestId, available) => { try { await api.setGuestRecord(eventId, guestId, { available }); await refreshEvents(); } catch (e) { fail(e); } };
-  const rosterWithGuests = (ev) => [...rosterFor(ev).map((m) => ({ ...m, checkedIn: (ev.checkedIns || []).includes(m.id) })), ...guestPlayers(ev)];
+  const rosterWithGuests = (ev) => [...rosterFor(ev).map((m) => ({ ...m, checkedIn: (ev.checkedIns || []).includes(m.id), checkedInKodsuz: (ev.checkedInsKodsuz || []).includes(m.id) })), ...guestPlayers(ev)];
 
   /* --- takvim & yol tarifi --- */
   const calendarFor = async (ev) => {
@@ -714,7 +716,7 @@ export default function LiveApp() {
     } catch (e) { fail(e); } finally { setLoadingOlder(false); }
   };
   const muteChat = async (chatId, muted) => { try { await api.setMuted(meId, chatId, muted); setChats((cs) => cs.map((c) => (c.id === chatId ? { ...c, muted } : c))); showToast(muted ? "Grup sessize alındı" : "Bildirimler açıldı"); } catch (e) { fail(e); } };
-  const checkIn = async (eventId) => { try { await api.checkIn(eventId); await refreshEvents(); showToast(t("Sahadayım dedin ✓")); } catch (e) { fail(e); } };
+  const checkIn = async (eventId) => { try { await api.checkIn(eventId); await refreshEvents(); showToast(t("Sahadayım dedin ✓")); } catch (e) { fail(e); if (e && e.message === "kod_gerekli") await refreshEvents(); } };
   const fixAttendance = async (eventId, userId) => { try { await api.fixAttendance(eventId, userId); setDisputes((d) => ({ ...d, [eventId]: (d[eventId] || []).filter((x) => x.userId !== userId) })); showToast(t("Yoklama düzeltildi ✓")); } catch (e) { fail(e); } };
   const canPinIn = (chat) => !!chat && chat.type === "grup" && (chat.members || []).some((m) => m.id === "me" && m.role === "organizator");
   useEffect(() => { if (activeEventRef.current && activeEventRef.current.mine && activeEventRef.current.status === "tamamlandi") api.eventDisputes(activeEventRef.current.id).then((d) => setDisputes((x) => ({ ...x, [activeEventRef.current.id]: d }))); }, [view]);  
@@ -853,8 +855,15 @@ export default function LiveApp() {
     try { await api.setMatchStat(eventId, meId, m, sv); } catch (e) { fail(e); await refreshEvents(); }
   };
   const shareSummary = (ev) => Share.share({ message: buildMatchSummary(ev, { stats: ev.stats || [], mine: ev.mine }) }).catch(() => {});
-  const openCode = async (eventId) => { try { const code = await api.openCheckinCode(eventId); setCheckinCodes((c) => ({ ...c, [eventId]: code })); } catch (e) { fail(e); } };
-  const checkInWithCode = async (eventId, code) => { try { await api.checkInWithCode(eventId, code); await refreshEvents(); showToast(t("Sahadayım kaydedildi ✓")); } catch (e) { fail(e); } };
+  const openCode = async (eventId, yeni = false) => { try { const code = await api.openCheckinCode(eventId, yeni); setCheckinCodes((c) => ({ ...c, [eventId]: code })); if (yeni) showToast(t("Yeni kod üretildi · eski kod artık geçmez")); } catch (e) { fail(e); } };
+  // Sonucu ekrana döndürür: hatalı kod / kilit alan altında gösterilir (uyarı penceresi yok)
+  const checkInWithCode = async (eventId, code) => {
+    try {
+      const r = await api.checkInWithCode(eventId, code);
+      if (r.ok) { await refreshEvents(); showToast(t("Sahadayım kaydedildi ✓")); }
+      return r;
+    } catch (e) { fail(e); return { ok: false, sebep: "hata" }; }
+  };
   useEffect(() => {
     const c = infoChatRef.current;
     if (c && c.type === "grup" && (c.seriesId || c.eventId)) api.seasonTable(meId, c.seriesId || c.eventId).then((rows) => setSeasons((x) => ({ ...x, [c.id]: rows })));

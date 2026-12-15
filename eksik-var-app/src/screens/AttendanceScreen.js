@@ -67,7 +67,7 @@ export default function AttendanceScreen({ event, roster, onBack, onSave }) {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1 }}>
                     <Ionicons name={m.guest ? "person-outline" : "shield-checkmark"} size={11} color={m.guest ? C.faint : relColor(m)} />
                     <Text style={{ fontSize: 11, color: C.faint }}>
-                      {m.guest ? "uygulamada değil · yoklama kaydı tutulur" : `${relInfo(m).text} · ${m.via === "uygulama" ? "uygulamadan" : "ekipten"}`}{m.checkedIn ? " · 📍 sahadayım dedi" : ""}
+                      {m.guest ? "uygulamada değil · yoklama kaydı tutulur" : `${relInfo(m).text} · ${m.via === "uygulama" ? "uygulamadan" : "ekipten"}`}{m.checkedIn ? (m.checkedInKodsuz ? " · 📍 sahadayım dedi (kodsuz)" : " · 📍 kodla sahadayım dedi") : ""}
                     </Text>
                   </View>
                 </View>
