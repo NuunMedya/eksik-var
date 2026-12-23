@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, TextInput, KeyboardAvoidingVi
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { Avatar, BACK_ICON } from "../components";
+import { Avatar, BACK_ICON, IconButton } from "../components";
 
 const MVP_GORUNEN = 4; // MVP çiplerinde ilk 4 kişi; kalanlar "+N" ile açılır
 const GERI_AL_MS = 5000;
@@ -71,9 +71,7 @@ export default function RateScreen({ event, people, onBack, onSubmit, mvpEnabled
   const header = (
     <View style={st.header}>
       <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <TouchableOpacity testID="rate-back" onPress={onBack} style={{ paddingRight: 8 }} accessibilityLabel={t("Geri")}>
-          <Ionicons name={BACK_ICON} size={24} color="#fff" />
-        </TouchableOpacity>
+        <IconButton testID="rate-back" icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <View style={{ flex: 1 }}>
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{t("Takım arkadaşlarını puanla")}</Text>
           <Text style={{ color: C.mist, fontSize: 11 }} numberOfLines={1}>{event.title} · {event.date}</Text>

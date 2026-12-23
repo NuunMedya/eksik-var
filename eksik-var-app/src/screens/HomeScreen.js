@@ -202,16 +202,18 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
           <View style={{ backgroundColor: "rgba(255,255,255,0.14)", borderRadius: 999, paddingHorizontal: 5, paddingVertical: 3, flexDirection: "row", gap: 2 }}>
             {[1, ...(user.favCats || []).filter((c) => c !== 1)].slice(0, 4).map((cid) => (
-              <TouchableOpacity key={cid} onPress={() => setCat(cat === cid ? 0 : cid)}
+              <TouchableOpacity key={cid} onPress={() => setCat(cat === cid ? 0 : cid)} hitSlop={{ top: 9, bottom: 9 }}
+                accessibilityRole="button" accessibilityLabel={t((CATEGORIES.find((c) => c.id === cid) || {}).name || "Branş")} accessibilityState={{ selected: cat === cid }}
                 style={{ width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: cat === cid ? "rgba(255,255,255,0.4)" : "transparent" }}>
                 <Text style={{ fontSize: 13.5 }}>{(CATEGORIES.find((c) => c.id === cid) || {}).icon}</Text>
               </TouchableOpacity>
             ))}
           </View>
-          <TouchableOpacity onPress={onMatches} style={{ padding: 4 }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Maçlarım")} onPress={onMatches} style={{ padding: 4 }} hitSlop={8}>
             <Ionicons name="calendar-outline" size={21} color={C.mist} />
           </TouchableOpacity>
-          <TouchableOpacity onPress={onNotifications} style={{ padding: 4 }}>
+          <TouchableOpacity onPress={onNotifications} style={{ padding: 4 }} hitSlop={8} accessibilityRole="button"
+            accessibilityLabel={unreadCount > 0 ? t("Bildirimler, {n} okunmamış", { n: unreadCount }) : t("Bildirimler")}>
             <Ionicons name={unreadCount > 0 ? "notifications" : "notifications-outline"} size={22} color={unreadCount > 0 ? "#fff" : C.mist} />
             {unreadCount > 0 && (
               <View style={st.bellBadge}>
@@ -306,7 +308,7 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
                 <TextInput value={pazarQ} onChangeText={setPazarQ} placeholder={t("İsim, mevki ya da kelime ara…")}
                   placeholderTextColor={C.placeholder} style={{ flex: 1, paddingVertical: 10, fontSize: 13, color: C.ink }} />
                 {pazarQ.length > 0 && (
-                  <TouchableOpacity onPress={() => setPazarQ("")}><Ionicons name="close-circle" size={16} color={C.faint} /></TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Aramayı temizle")} onPress={() => setPazarQ("")}><Ionicons name="close-circle" size={16} color={C.faint} /></TouchableOpacity>
                 )}
               </View>
             )}

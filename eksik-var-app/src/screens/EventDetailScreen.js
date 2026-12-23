@@ -1,13 +1,14 @@
 import React, { useRef } from "react";
-import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, StyleSheet, Alert, Share, Platform, Keyboard } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, StyleSheet, Alert, Share, Platform, Keyboard, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase } from "../data";
+import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, guestPositionOptions } from "../data";
 import { parseRoster } from "../roster";
 import { journeySteps, primaryActionFor, nextStepFor } from "../journey";
 import { Avatar, Stars, SquadDots, EksikBadge, BACK_ICON } from "../components";
 import { usePrompt } from "../components/TextPromptModal";
+import PositionChips from "../components/PositionChips";
 
 export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = null, onUpdateNeeds = null, onStopSeries = null, paymentDetails = null, onSaveIban = null,
   ev, apps, myApp, roster, onBack, onApply, onApprove, onReject, onGoChat, onAttendance, onDispute, onShare,
@@ -35,6 +36,8 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   const [openApps, setOpenApps] = React.useState(upcoming);
   const [guestName, setGuestName] = React.useState("");
   const [guestPos, setGuestPos] = React.useState(null);
+  const [guestBusy, setGuestBusy] = React.useState(false);
+  const [guestErr, setGuestErr] = React.useState(false);
   const [ihEdit, setIhEdit] = React.useState(false);
   const [ihtiyac, setIhtiyac] = React.useState(null);
   const [rosterOpen, setRosterOpen] = React.useState(false);
@@ -47,6 +50,18 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
     setRosterOpen(false); setRosterText("");
   };
   const guests = ev.guests || [];
+  const guestPosOpts = guestPositionOptions(ev);
+  const kadroTamam = ev.needed > 0 && ev.filled >= ev.needed;
+  const guestCanAdd = guestName.trim().length >= 2 && !guestBusy;
+  // onAddGuest canlı modda Promise döner; `false` dönerse ya da hata fırlatırsa satır içi hata gösterilir, alanlar korunur.
+  const addGuestNow = async () => {
+    if (!guestCanAdd) return;
+    setGuestBusy(true); setGuestErr(false);
+    let ok = true;
+    try { ok = (await onAddGuest(ev.id, guestName.trim(), kadroTamam ? null : guestPos)) !== false; } catch { ok = false; }
+    setGuestBusy(false);
+    if (ok) { setGuestName(""); setGuestPos(null); } else setGuestErr(true);
+  };
   const payList = ev.payments || [];
   const showPay = ev.price > 0 && ev.status !== "iptal" && (ev.mine || !!ev.myPayment);
   const [sh, setSh] = React.useState(""); const [sa, setSa] = React.useState("");
@@ -126,7 +141,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-          <TouchableOpacity onPress={onBack} style={st.back}>
+          <TouchableOpacity onPress={onBack} style={st.back} hitSlop={12} accessibilityRole="button" accessibilityLabel={t("Geri")}>
             <Ionicons name={BACK_ICON} size={18} color={C.mist} />
             <Text style={{ color: C.mist, fontWeight: "700", fontSize: 13 }}>{t("Geri")}</Text>
           </TouchableOpacity>
@@ -361,29 +376,31 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                   </TouchableOpacity>
                 )}
                 {ev.mine && (
-                  <TouchableOpacity onPress={() => onRemoveGuest(ev.id, g.id)} style={{ marginLeft: 6, padding: 4 }}><Ionicons name="close-circle-outline" size={18} color={C.faint} /></TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Misafiri çıkar")} onPress={() => onRemoveGuest(ev.id, g.id)} style={{ marginLeft: 6, padding: 4 }}><Ionicons name="close-circle-outline" size={18} color={C.faint} /></TouchableOpacity>
                 )}
               </View>
             ))}
             {ev.mine && phase !== "tamamlandi" && (
               <>
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-                <TextInput value={guestName} onChangeText={setGuestName} placeholder={t("Ad Soyad")}
-                  placeholderTextColor={C.placeholder} style={[st.input, { flex: 1 }]} returnKeyType="done" />
-                {(POSITIONS[ev.cat] || []).length > 0 && (
-                  <TouchableOpacity onPress={() => Alert.alert(t("Mevki seç"), "", [
-                    { text: "• " + t("Farketmez"), onPress: () => setGuestPos(null) },
-                    ...(POSITIONS[ev.cat] || []).map((p) => ({ text: p.icon + " " + t(p.label), onPress: () => setGuestPos(p.id) })),
-                    { text: t("Vazgeç"), style: "cancel" },
-                  ])} style={[st.input, { minWidth: 96, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4 }]}>
-                    <Text style={{ fontSize: 12.5, fontWeight: "800", color: guestPos ? C.ink : C.faint }} numberOfLines={1}>
-                      {guestPos ? posIcon(guestPos) + " " + posLabel(guestPos) : t("Mevki")}
+              <View style={{ marginTop: 8, gap: 10 }}>
+                <TextInput testID="guest-name" value={guestName} onChangeText={(v) => { setGuestName(v); setGuestErr(false); }} placeholder={t("Ad Soyad")}
+                  placeholderTextColor={C.placeholder} style={st.input} returnKeyType="done" />
+                {guestPosOpts.length > 0 && (
+                  <>
+                    <PositionChips options={guestPosOpts} value={guestPos} onChange={setGuestPos} disabled={kadroTamam} />
+                    <Text style={{ fontSize: 11.5, color: C.faint, lineHeight: 16 }}>
+                      {kadroTamam ? t("Kadro tamam") : guestPosOpts.some((o) => o.missing > 0) ? t("Sarı rozet: o mevkide eksik var. Dolu mevkiler soluk görünür.") : t("Mevki seçmek isteğe bağlı.")}
                     </Text>
-                    <Ionicons name="chevron-down" size={12} color={C.faint} />
-                  </TouchableOpacity>
+                  </>
                 )}
-                <TouchableOpacity disabled={guestName.trim().length < 2} onPress={() => { onAddGuest(ev.id, guestName.trim(), guestPos); setGuestName(""); setGuestPos(null); }} style={[st.btn, { backgroundColor: C.turf, paddingHorizontal: 14, paddingVertical: 10 }, guestName.trim().length < 2 && { opacity: 0.4 }]}>
-                  <Text style={[st.btnText, { color: "#fff" }]}>{t("Ekle")}</Text>
+                {guestErr && <Text testID="guest-add-error" style={{ fontSize: 12, fontWeight: "700", color: C.danger }}>{t("Eklenemedi, tekrar dene")}</Text>}
+                <TouchableOpacity testID="guest-add" disabled={!guestCanAdd} onPress={addGuestNow}
+                  accessibilityRole="button" accessibilityState={{ disabled: !guestCanAdd, busy: guestBusy }}
+                  style={[st.btn, { flex: 0, minHeight: 46, backgroundColor: C.pitch, paddingVertical: 12, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 }, !guestCanAdd && { opacity: 0.4 }]}>
+                  {guestBusy && <ActivityIndicator size="small" color={C.pitchDark} />}
+                  <Text style={[st.btnText, { color: C.pitchDark }]}>
+                    {guestPos ? t("{p0} olarak ekle", { p0: posIcon(guestPos) + " " + posLabel(guestPos) }) : t("Ekle")}
+                  </Text>
                 </TouchableOpacity>
               </View>
               </>
@@ -756,9 +773,9 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                       {[["⚽", "goals"], ["🎯", "assists"]].map(([ic, k]) => (
                         <View key={k} style={{ flexDirection: "row", alignItems: "center", marginLeft: 8 }}>
                           <Text style={{ fontSize: 12 }}>{ic}</Text>
-                          <TouchableOpacity onPress={() => onSetStat(ev.id, m, { ...sv, [k]: Math.max(0, sv[k] - 1) })} style={st.stepBtn}><Ionicons name="remove" size={14} color={C.turfText} /></TouchableOpacity>
+                          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Azalt")} onPress={() => onSetStat(ev.id, m, { ...sv, [k]: Math.max(0, sv[k] - 1) })} style={st.stepBtn}><Ionicons name="remove" size={14} color={C.turfText} /></TouchableOpacity>
                           <Text style={{ width: 18, textAlign: "center", fontWeight: "900", color: C.ink }}>{sv[k]}</Text>
-                          <TouchableOpacity onPress={() => onSetStat(ev.id, m, { ...sv, [k]: Math.min(30, sv[k] + 1) })} style={st.stepBtn}><Ionicons name="add" size={14} color={C.turfText} /></TouchableOpacity>
+                          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Artır")} onPress={() => onSetStat(ev.id, m, { ...sv, [k]: Math.min(30, sv[k] + 1) })} style={st.stepBtn}><Ionicons name="add" size={14} color={C.turfText} /></TouchableOpacity>
                         </View>
                       ))}
                     </View>
@@ -1083,6 +1100,7 @@ const mkSt = () => StyleSheet.create({
   },
   btn: { flex: 1, borderRadius: 12, alignItems: "center", paddingVertical: 9 },
   btnGhost: { backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },
+  input: { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, fontWeight: "700", color: C.ink },
   btnText: { color: "#fff", fontWeight: "800", fontSize: 13 },
   posChip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.surface, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
   stepBtn: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.pitchSoft, alignItems: "center", justifyContent: "center", marginHorizontal: 2 },

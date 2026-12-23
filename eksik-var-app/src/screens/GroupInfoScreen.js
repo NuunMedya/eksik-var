@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { CATEGORIES } from "../data";
-import { Avatar, Stars, BACK_ICON } from "../components";
+import { Avatar, Stars, BACK_ICON, IconButton } from "../components";
 import { relInfo, relColor } from "../data";
 
 /* ---------- ortak: üye satırındaki etiketler ---------- */
@@ -153,9 +153,7 @@ export default function GroupInfoScreen({ chat, event, me, onBack, onOpenEvent, 
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 6 }}>
-          <Ionicons name={BACK_ICON} size={24} color="#fff" />
-        </TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 6 }} />
         <View style={st.groupIcon}><Ionicons name="people" size={20} color="#fff" /></View>
         <View style={{ flex: 1, marginLeft: 10 }}>
           <Text numberOfLines={1} style={{ color: "#fff", fontWeight: "900", fontSize: 16 }}>{chat.title}</Text>

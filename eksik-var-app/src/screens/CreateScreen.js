@@ -8,7 +8,7 @@ import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { CATEGORIES, nextDates, GUNLER, GUNLER_UZUN, fmtEventDate, TIME_SLOTS, slotOfTime, isAfterMidnight, matchDateISO, pickerDayISO, isPastSlot, fmtLongDate, calendarWeeks, addDays, toDateISO, POSITIONS, VENUE_MODES, COST_MODES, sportFormats, formatPlayers, inferFormat, DEFAULT_FORMAT } from "../data";
 import { ILLER, ilceleri } from "../trIlIlce";
-import { Field, Input, Chip, PickerRow, PickerSheet, BACK_ICON } from "../components";
+import { Field, Input, Chip, PickerRow, PickerSheet, BACK_ICON, IconButton } from "../components";
 import VenueSheet from "./VenueSheet";
 
 export default function CreateScreen({ user, onBack, onCreate, initial = null, preset = null, repeat = false, onListVenues = null, onAddVenue = null }) {
@@ -114,9 +114,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}>
-          <Ionicons name={BACK_ICON} size={24} color="#fff" />
-        </TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <View>
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{editing ? "Etkinliği düzenle" : ekip ? "Ekibini getir" : rakip ? "Rakip ilanı aç" : "Eksik talebi aç"}</Text>
           <Text style={{ color: C.mist, fontSize: 11 }}>
@@ -362,9 +360,9 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
                 return (
                   <View key={pos.id} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line }}>
                     <Text style={{ flex: 1, fontSize: 14, fontWeight: "700", color: C.ink }}>{pos.icon} {t(pos.label)}</Text>
-                    <TouchableOpacity onPress={() => bump(pos.id, -1)} style={[st.stepBtn, n === 0 && { opacity: 0.3 }]}><Ionicons name="remove" size={18} color={C.turfText} /></TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Azalt")} onPress={() => bump(pos.id, -1)} style={[st.stepBtn, n === 0 && { opacity: 0.3 }]}><Ionicons name="remove" size={18} color={C.turfText} /></TouchableOpacity>
                     <Text style={{ width: 28, textAlign: "center", fontWeight: "900", fontSize: 15, color: n ? C.turfText : C.faint }}>{n}</Text>
-                    <TouchableOpacity onPress={() => bump(pos.id, 1)} style={[st.stepBtn, freeSlots === 0 && { opacity: 0.3 }]}><Ionicons name="add" size={18} color={C.turfText} /></TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Artır")} onPress={() => bump(pos.id, 1)} style={[st.stepBtn, freeSlots === 0 && { opacity: 0.3 }]}><Ionicons name="add" size={18} color={C.turfText} /></TouchableOpacity>
                   </View>
                 );
               })}

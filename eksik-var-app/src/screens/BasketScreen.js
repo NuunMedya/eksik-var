@@ -1,8 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { BACK_ICON } from "../components";
+import { BACK_ICON, IconButton } from "../components";
 import { View, Text, TouchableOpacity, Animated, Easing, Pressable, StyleSheet } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { ileriSar, isabet, seriCarpan, turAyari } from "../basket";
@@ -106,7 +105,7 @@ export default function BasketScreen({ onBack }) {
   return (
     <Pressable style={{ flex: 1, backgroundColor: "#3B2410" }} onPress={faz === "oyun" ? sut : undefined}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}><Ionicons name={BACK_ICON} size={24} color="#fff" /></TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17, flex: 1 }}>🏀 {t("Basket Yağmuru")}</Text>
         {faz === "oyun" && <Text style={{ color: "#FDBA74", fontWeight: "900", fontSize: 16 }}>⏱ {kalan}</Text>}
       </View>

@@ -22,3 +22,6 @@ run test/admin_stub.sql > /dev/null
 run lig-vitrini.sql > /dev/null 2>&1 || run lig-vitrini.sql
 run lig-sayac-tekil.sql > /dev/null 2>&1 && run lig-sayac-tekil.sql > /dev/null 2>&1 && echo "✓ lig-sayac-tekil.sql iki kez sorunsuz" || run lig-sayac-tekil.sql
 run test/lig_sayac_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Push belirteci tek sahip (iki kez: yeniden çalıştırılabilir olmalı)
+run push-belirteci.sql > /dev/null 2>&1 && run push-belirteci.sql > /dev/null 2>&1 && echo "✓ push-belirteci.sql iki kez sorunsuz"
+run test/push_belirteci_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'

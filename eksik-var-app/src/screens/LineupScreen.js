@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, Share, StyleSheet } from "rea
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { Avatar, BACK_ICON } from "../components";
+import { Avatar, BACK_ICON, IconButton } from "../components";
 import { posIcon } from "../data";
 import { makeTeams, avg, lineupText, TEAM_NAMES } from "../lineup";
 
@@ -34,12 +34,12 @@ export default function LineupScreen({ title, players, onBack, onSend }) {
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}><Ionicons name={BACK_ICON} size={24} color="#fff" /></TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <View style={{ flex: 1 }}>
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{t("Kura")}</Text>
           <Text style={{ color: C.mist, fontSize: 11 }} numberOfLines={1}>{title} · {players.length} oyuncu</Text>
         </View>
-        <TouchableOpacity onPress={() => Share.share({ message: text }).catch(() => {})} style={st.iconBtn}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Paylaş")} onPress={() => Share.share({ message: text }).catch(() => {})} style={st.iconBtn}>
           <Ionicons name="share-social-outline" size={18} color="#fff" />
         </TouchableOpacity>
       </View>
