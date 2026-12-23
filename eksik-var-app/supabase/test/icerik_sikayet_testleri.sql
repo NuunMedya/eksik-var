@@ -122,6 +122,18 @@ begin
   if n <> 2 then raise exception 'şikayetler incelendi olmalı: %', n; end if;
   perform pg_temp.gec('admin_icerik_kaldir gönderiyi arşivler, yorumu siler, şikayeti kapatır');
 
+  -- 7b) Kaldırılan (arşivlenen) gönderi başkasına hiçbir sorguda (profil dahil) görünmez; sahibi ve yönetici görür
+  perform pg_temp.ol(c);
+  select count(*) into n from public.posts where user_id = b;
+  if n <> 0 then raise exception 'kaldırılan gönderi başkasına görünüyor (profil sorgusu)'; end if;
+  perform pg_temp.ol(b);
+  select count(*) into n from public.posts where id = pb;
+  if n <> 1 then raise exception 'sahibi arşivdeki gönderisini görmeli'; end if;
+  perform pg_temp.ol(adm);
+  select count(*) into n from public.posts where id = pb;
+  if n <> 1 then raise exception 'yönetici arşivdeki gönderiyi görmeli'; end if;
+  perform pg_temp.gec('kaldırılan gönderi profil dahil başkasına görünmez; sahibi ve yönetici görür');
+
   -- 8) Kişi şikayeti eski kuralla: aynı kişiye günde 1
   perform pg_temp.ol(b);
   insert into public.reports (reporter_id, reported_user_id, reason) values (b, c, 'taciz');

@@ -65,11 +65,22 @@ $$;
 revoke all on function public.icerik_gizli_mi(uuid, uuid) from public, anon;
 grant execute on function public.icerik_gizli_mi(uuid, uuid) to authenticated;
 
--- Keşfet okuma: kendi içeriğin hep görünür; başkasınınki engel (iki yön) ya da şikayet yoksa
+-- Yönetici mi (is_admin() canlı projede yönetici şemasından gelir; yoksa false — kural kurulumu kırılmaz)
+create or replace function public.icerik_yonetici() returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if auth.uid() is null or to_regprocedure('public.is_admin()') is null then return false; end if;
+  return public.is_admin();
+end $$;
+revoke all on function public.icerik_yonetici() from public, anon;
+grant execute on function public.icerik_yonetici() to authenticated;
+
+-- Keşfet okuma: kendi içeriğin hep görünür (arşivdekiler dahil); yönetici hepsini görür (panel);
+-- başkasınınki yalnız arşivde değilse (yönetici kaldırması profilde de geçerli), engel (iki yön) ve şikayet yoksa
 drop policy if exists p_posts_read on public.posts;
 create policy p_posts_read on public.posts for select to authenticated
-  using (user_id = auth.uid()
-         or (not public.engel_var(auth.uid(), user_id) and not public.icerik_gizli_mi(id, null)));
+  using (user_id = auth.uid() or public.icerik_yonetici()
+         or (not archived and not public.engel_var(auth.uid(), user_id) and not public.icerik_gizli_mi(id, null)));
 drop policy if exists p_pc_read on public.post_comments;
 create policy p_pc_read on public.post_comments for select to authenticated
   using (user_id = auth.uid()

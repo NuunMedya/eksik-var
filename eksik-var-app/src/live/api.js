@@ -583,7 +583,7 @@ export async function userExtras(userId) {
   const [{ data: ls }, { data: ps }] = await Promise.all([
     supabase.from("player_listings").select("category_id, positions, bio").eq("user_id", userId).eq("active", true).maybeSingle(),
     supabase.from("posts").select("id, caption, image_url, video_url, created_at, post_likes(user_id)")
-      .eq("user_id", userId).order("created_at", { ascending: false }).limit(3),
+      .eq("user_id", userId).eq("archived", false).order("created_at", { ascending: false }).limit(3),
   ]);
   return {
     listing: ls ? { cat: ls.category_id, positions: ls.positions || [], bio: ls.bio || "" } : null,
