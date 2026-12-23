@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { relInfo, relColor } from "../data";
-import { Avatar, BACK_ICON } from "../components";
+import { Avatar, BACK_ICON, IconButton } from "../components";
 
 export default function AttendanceScreen({ event, roster, onBack, onSave }) {
   // Varsayılan: herkes katıldı. Organizatör yalnızca gelmeyenleri çevirir.
@@ -28,9 +28,7 @@ export default function AttendanceScreen({ event, roster, onBack, onSave }) {
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}>
-          <Ionicons name={BACK_ICON} size={24} color="#fff" />
-        </TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <View style={{ flex: 1 }}>
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{t("Yoklama")}</Text>
           <Text style={{ color: C.mist, fontSize: 11 }} numberOfLines={1}>

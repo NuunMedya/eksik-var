@@ -24,7 +24,7 @@ export default function PostComposer({ visible, onClose, hasListing = false, onS
         <View style={st.sheet}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={st.title}>{t("Paylaşım oluştur")}</Text>
-            <TouchableOpacity onPress={onClose} style={{ padding: 6 }}><Ionicons name="close" size={20} color={C.faint} /></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={onClose} style={{ padding: 6 }}><Ionicons name="close" size={20} color={C.faint} /></TouchableOpacity>
           </View>
 
           <TextInput value={caption} onChangeText={setCaption} multiline maxLength={300} autoFocus
@@ -35,7 +35,7 @@ export default function PostComposer({ visible, onClose, hasListing = false, onS
           {imageUri ? (
             <View style={{ marginTop: 8 }}>
               <Image source={{ uri: imageUri }} style={st.onizleme} resizeMode="cover" />
-              <TouchableOpacity onPress={() => setImageUri(null)} style={st.fotoSil}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Fotoğrafı kaldır")} onPress={() => setImageUri(null)} style={st.fotoSil}>
                 <Ionicons name="close" size={15} color="#fff" />
               </TouchableOpacity>
             </View>
@@ -43,7 +43,7 @@ export default function PostComposer({ visible, onClose, hasListing = false, onS
             <View style={st.videoCip}>
               <Text style={{ fontSize: 16 }}>🎬</Text>
               <Text style={{ flex: 1, fontSize: 13, fontWeight: "800", color: C.turfText }}>{t("Video hazır — paylaşınca yüklenecek")}</Text>
-              <TouchableOpacity onPress={() => setVideoUri(null)} style={{ padding: 4 }}><Ionicons name="close" size={16} color={C.faint} /></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Videoyu kaldır")} onPress={() => setVideoUri(null)} style={{ padding: 4 }}><Ionicons name="close" size={16} color={C.faint} /></TouchableOpacity>
             </View>
           ) : (
             <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>

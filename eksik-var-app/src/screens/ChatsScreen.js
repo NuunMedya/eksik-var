@@ -30,7 +30,7 @@ export default function ChatsScreen({ chats, onOpen, onNew = null, onMute = null
             {t("Her etkinliğin kendi grubu var — tıpkı alıştığın gibi")}
           </Text>
           {onNew && (
-            <TouchableOpacity onPress={onNew} style={{ backgroundColor: "rgba(255,255,255,0.16)", borderRadius: 999, padding: 8 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Yeni sohbet")} onPress={onNew} style={{ backgroundColor: "rgba(255,255,255,0.16)", borderRadius: 999, padding: 8 }}>
               <Ionicons name="add" size={20} color="#fff" />
             </TouchableOpacity>
           )}

@@ -834,8 +834,10 @@ export default function DemoApp() {
   };
 
   /* --- misafir oyuncular --- */
-  const addGuest = (eventId, name, gk = false) => {
-    const g = { id: "g-" + uid(), name, available: true, attendance: "bekleniyor", payment: "bekliyor" , gk };
+  // pos: liste yapıştırmada kaleci bayrağı (true/false), tek eklemede mevki id'si (ör. "forvet") ya da null
+  const addGuest = (eventId, name, pos = false) => {
+    const position = typeof pos === "string" ? pos : null;
+    const g = { id: "g-" + uid(), name, available: true, attendance: "bekleniyor", payment: "bekliyor", gk: pos === true || position === "kaleci", position };
     setEvents((es) => es.map((e) => (e.id === eventId ? { ...e, guests: [...(e.guests || []), g] } : e)));
     showToast(t("{p0} eklendi · yoklama, ödeme ve kurada yer alır", { p0: name }));
   };
@@ -1319,7 +1321,7 @@ export default function DemoApp() {
                 <Text style={[st.tabLabel, { color: tab === "search" ? C.turfText : C.gray }]}>{t("tab.search")}</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={st.fab} onPress={() => setView({ name: view.name === "hub" ? "root" : "hub" })}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Oluştur")} style={st.fab} onPress={() => setView({ name: view.name === "hub" ? "root" : "hub" })}>
                 <Ionicons name="add" size={28} color="#fff" />
               </TouchableOpacity>
 

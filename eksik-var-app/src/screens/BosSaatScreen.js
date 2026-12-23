@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { Field, Input, Chip, PickerRow, PickerSheet, BACK_ICON } from "../components";
+import { Field, Input, Chip, PickerRow, PickerSheet, BACK_ICON, IconButton } from "../components";
 import { CATEGORIES, nextDates } from "../data";
 import { ilceleri } from "../trIlIlce";
 
@@ -34,7 +34,7 @@ export default function BosSaatScreen({ user, onBack, onList, onCreate, onCancel
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.ust}>
-        <TouchableOpacity onPress={onBack} style={st.geri}><Ionicons name={BACK_ICON} size={22} color={C.ink} /></TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={22} tone="ink" />
         <Text style={st.baslik}>{t("Boş saatlerim")}</Text>
         <View style={{ width: 36 }} />
       </View>

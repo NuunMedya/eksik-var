@@ -31,7 +31,7 @@ export default function CommentsSheet({ post, rows = [], meId, busy = false, onS
                   <Text style={{ fontSize: 10.5, color: C.faint, marginTop: 2 }}>{timeAgo(item.createdAt)}</Text>
                 </View>
                 {(item.userId === meId || (post && post.userId === "me")) && onDelete && (
-                  <TouchableOpacity onPress={() => onDelete(item.id)} style={{ padding: 4 }}>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Yorumu sil")} onPress={() => onDelete(item.id)} style={{ padding: 4 }}>
                     <Ionicons name="close" size={14} color={C.faint} />
                   </TouchableOpacity>
                 )}
@@ -40,7 +40,7 @@ export default function CommentsSheet({ post, rows = [], meId, busy = false, onS
           <View style={st.girisSatir}>
             <TextInput value={yazi} onChangeText={setYazi} maxLength={200} placeholder={t("Yorum yaz…")}
               placeholderTextColor={C.placeholder} style={st.giris} onSubmitEditing={gonder} returnKeyType="send" />
-            <TouchableOpacity disabled={yazi.trim().length < 1 || busy} onPress={gonder}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Gönder")} disabled={yazi.trim().length < 1 || busy} onPress={gonder}
               style={[st.gonder, (yazi.trim().length < 1 || busy) && { opacity: 0.4 }]}>
               <Ionicons name="arrow-up" size={18} color="#fff" />
             </TouchableOpacity>

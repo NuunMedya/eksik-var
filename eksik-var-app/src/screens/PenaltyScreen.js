@@ -1,8 +1,7 @@
 import React, { useState, useRef } from "react";
-import { BACK_ICON } from "../components";
+import { BACK_ICON, IconButton } from "../components";
 import { View, Text, TouchableOpacity, TextInput, Animated, Easing, Pressable, StyleSheet } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { BOLGELER, basitVurus, botKaleci, botHedef, bittiMi } from "../penalti";
@@ -141,7 +140,7 @@ export default function PenaltyScreen({ onBack }) {
   return (
     <View style={{ flex: 1, backgroundColor: "#0E3B2E" }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}><Ionicons name={BACK_ICON} size={24} color="#fff" /></TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17, flex: 1 }}>🥅 {t("Penaltı Düellosu")}</Text>
         {mod === "bot" && galSeri != null && faz !== "menu" && <Text style={{ color: C.star, fontWeight: "900", fontSize: 12 }}>🔥 {t("seri")} {galSeri}</Text>}
       </View>

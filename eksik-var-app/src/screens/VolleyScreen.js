@@ -1,8 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { BACK_ICON } from "../components";
+import { BACK_ICON, IconButton } from "../components";
 import { View, Text, TouchableOpacity, Animated, Easing, PanResponder, StyleSheet } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { spawnAyar, kurtardiMi, inisSuresi, servisUret } from "../voleybol";
@@ -95,7 +94,7 @@ export default function VolleyScreen({ onBack }) {
   return (
     <View style={{ flex: 1, backgroundColor: "#12324A" }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={() => { canliRef.current = false; onBack(); }} style={{ paddingRight: 8 }}><Ionicons name={BACK_ICON} size={24} color="#fff" /></TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={() => { canliRef.current = false; onBack(); }} size={24} bleed style={{ marginRight: 8 }} />
         <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17, flex: 1 }}>🏐 {t("Libero")}</Text>
         {faz === "oyun" && <Text style={{ fontSize: 15 }}>{"❤️".repeat(can)}{"🖤".repeat(3 - can)}</Text>}
       </View>

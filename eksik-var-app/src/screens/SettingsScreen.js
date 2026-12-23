@@ -2,7 +2,7 @@ import React from "react";
 import { View, Text, TouchableOpacity, ScrollView, Switch, Alert, Linking, TextInput, StyleSheet, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { C, onThemeChange } from "../theme";
-import { Chip, BACK_ICON } from "../components";
+import { Chip, BACK_ICON, IconButton } from "../components";
 import { isValidIban, formatIban } from "../data";
 import { t } from "../i18n";
 import { getThemeMode } from "../theme";
@@ -164,7 +164,7 @@ function GuvenlikBolumu({ authEmail, pendingEmail, onChangePassword, onChangeEma
   );
 }
 
-export default function SettingsScreen({ settings, onChange, onBack, onDeleteAccount, blockedCount = 0, onBlocked, paymentDetails = null, onSaveIban = () => {}, onTheme = () => {}, onLang = () => {}, authEmail = null, pendingEmail = null, onChangePassword = null, onChangeEmail = null, onVerifyEmail = null, onDeletePreview = null }) {
+export default function SettingsScreen({ settings, onChange, onBack, onDeleteAccount, blockedCount = 0, onBlocked, paymentDetails = null, onSaveIban = () => {}, onTheme = () => {}, onLang = () => {}, authEmail = null, pendingEmail = null, onChangePassword = null, onChangeEmail = null, onVerifyEmail = null, onDeletePreview = null, pushKapali = false }) {
   const themeMode = getThemeMode(); const [iban, setIban] = React.useState(paymentDetails ? paymentDetails.iban : "");
   const [holder, setHolder] = React.useState(paymentDetails ? paymentDetails.holder : "");
   const ibanOk = isValidIban(iban);
@@ -192,9 +192,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 8 }}>
-          <Ionicons name={BACK_ICON} size={24} color="#fff" />
-        </TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
         <View>
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{t("Ayarlar")}</Text>
           <Text style={{ color: C.mist, fontSize: 11 }}>{t("Değişiklikler anında uygulanır")}</Text>
@@ -262,6 +260,12 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
 
         <Text style={st.section}>{t("settings.notifications")}</Text>
         <View style={st.card}>
+          {pushKapali && (
+            <View testID="push-kapali" style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingTop: 12 }}>
+              <Ionicons name="notifications-off-outline" size={16} color={C.danger} />
+              <Text style={{ flex: 1, fontSize: 13, color: C.danger }}>{t("Bildirimler bu cihazda kapalı — cihaz kaydedilemedi. Uygulamayı yeniden açınca tekrar denenir.")}</Text>
+            </View>
+          )}
           <Row icon="person-add-outline" title={t("Başvurular")} desc={t("Etkinliğine biri başvurunca")} value={notif.basvuru} onChange={(v) => setNotif({ basvuru: v })} />
           <Row icon="chatbubble-ellipses-outline" title={t("Mesajlar")} desc={t("Birebir ve grup mesajları")} value={notif.mesaj} onChange={(v) => setNotif({ mesaj: v })} />
           <Row icon="alarm-outline" title={t("Maç hatırlatmaları")} desc={t("Etkinlikten 2 saat önce")} value={notif.hatirlatma} onChange={(v) => setNotif({ hatirlatma: v })} />

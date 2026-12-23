@@ -1,0 +1,29 @@
+# Misafir oyuncu eklerken mevki çipleri: futbolun 4 mevkisinin hepsi seçilebilir (eski Alert Android'de 3 düğmede kesiliyordu).
+# Çalıştırma (demo modu, emülatör + development build açıkken):
+#   maestro test -e APP_ID=<uygulama kimliği> .maestro/misafir-mevki.yaml
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Pazar Ligi Maçı"        # SEED_EVENTS içinde organizatörü benim olan futbol maçı
+- scrollUntilVisible:
+    element:
+      id: "guest-name"
+- tapOn:
+    id: "guest-name"
+- inputText: "Emre Yıldız"
+- hideKeyboard
+- assertVisible:
+    id: "guest-pos-farketmez"
+- assertVisible:
+    id: "guest-pos-kaleci"
+- assertVisible:
+    id: "guest-pos-defans"
+- assertVisible:
+    id: "guest-pos-orta"
+- tapOn:
+    id: "guest-pos-forvet"
+- assertVisible: ".*Forvet olarak ekle"
+- tapOn:
+    id: "guest-add"
+- assertVisible: "Emre Yıldız.*"
+- tapOn: "Geri"

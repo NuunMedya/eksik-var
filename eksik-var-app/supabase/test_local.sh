@@ -20,3 +20,11 @@ run test/odeme_guvenli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Yoklama kodu: göç iki kez (yeniden çalıştırılabilir) → testler
 run yoklama-kodu.sql > /dev/null 2>&1 && run yoklama-kodu.sql > /dev/null 2>&1 && echo "✓ yoklama-kodu.sql iki kez sorunsuz"
 run test/yoklama_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Lig Vitrini: kişi başı günde 1 sayaç (iki kez: yeniden çalıştırılabilir olmalı)
+run test/admin_stub.sql > /dev/null
+run lig-vitrini.sql > /dev/null 2>&1 || run lig-vitrini.sql
+run lig-sayac-tekil.sql > /dev/null 2>&1 && run lig-sayac-tekil.sql > /dev/null 2>&1 && echo "✓ lig-sayac-tekil.sql iki kez sorunsuz" || run lig-sayac-tekil.sql
+run test/lig_sayac_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Push belirteci tek sahip (iki kez: yeniden çalıştırılabilir olmalı)
+run push-belirteci.sql > /dev/null 2>&1 && run push-belirteci.sql > /dev/null 2>&1 && echo "✓ push-belirteci.sql iki kez sorunsuz"
+run test/push_belirteci_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'

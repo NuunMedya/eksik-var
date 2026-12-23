@@ -39,7 +39,7 @@ export function ApplySheet({ visible, ev, onClose, onSend, myPositions = [], mod
           <Text style={st.title}>{yedek ? "Yedek listesine gir" : rakip ? "Rakip teklifi gönder" : "Başvuru gönder"}</Text>
           {!yedek && !rakip && <Text style={{ fontSize: 11, color: C.faint, marginTop: 2 }}>Organizatör onaylar, son sözü sen söylersin; iki onayla yerin kesinleşir.</Text>}
         </View>
-        <TouchableOpacity onPress={onClose}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={onClose}>
           <Ionicons name="close" size={20} color={C.faint} />
         </TouchableOpacity>
       </View>
@@ -103,14 +103,14 @@ export function RateSheet({ visible, onClose, onSubmit }) {
     <SheetShell visible={visible} onClose={onClose}>
       <View style={st.headRow}>
         <Text style={st.title}>{t("Zeynep Arslan'ı puanla")}</Text>
-        <TouchableOpacity onPress={onClose}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={onClose}>
           <Ionicons name="close" size={20} color={C.faint} />
         </TouchableOpacity>
       </View>
       <Text style={st.sub}>{t("Cuma Halı Saha · organizatör")}</Text>
       <View style={{ flexDirection: "row", justifyContent: "center", gap: 8, marginVertical: 16 }}>
         {[1, 2, 3, 4, 5].map((i) => (
-          <TouchableOpacity key={i} onPress={() => setStars(i)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("{n} yıldız", { n: i })} key={i} onPress={() => setStars(i)}>
             <Ionicons
               name={i <= stars ? "star" : "star-outline"}
               size={34}
@@ -235,7 +235,7 @@ export function PollSheet({ visible, onClose, onSend }) {
     <SheetShell visible={visible} onClose={() => { reset(); onClose(); }}>
       <View style={st.headRow}>
         <Text style={st.title}>{t("Anket oluştur")}</Text>
-        <TouchableOpacity onPress={() => { reset(); onClose(); }}><Ionicons name="close" size={20} color={C.faint} /></TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={() => { reset(); onClose(); }}><Ionicons name="close" size={20} color={C.faint} /></TouchableOpacity>
       </View>
       <Text style={[st.label, { marginTop: 10 }]}>{t("HAZIR ŞABLON")}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -252,7 +252,7 @@ export function PollSheet({ visible, onClose, onSend }) {
         <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
           <TextInput value={o} onChangeText={(v) => setOpt(i, v)} maxLength={40} placeholder={`Seçenek ${i + 1}`} placeholderTextColor={C.placeholder} style={[st.input, { flex: 1, marginTop: 0 }]} />
           {opts.length > 2 && (
-            <TouchableOpacity onPress={() => setOpts((x) => x.filter((_, k) => k !== i))}><Ionicons name="remove-circle-outline" size={22} color={C.faint} /></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Seçeneği sil")} onPress={() => setOpts((x) => x.filter((_, k) => k !== i))}><Ionicons name="remove-circle-outline" size={22} color={C.faint} /></TouchableOpacity>
           )}
         </View>
       ))}

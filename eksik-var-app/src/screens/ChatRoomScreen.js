@@ -7,7 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { senderColor, REACTION_EMOJIS, myReaction, reactionList, replyPreview } from "../data";
-import { Avatar, BACK_ICON } from "../components";
+import { Avatar, BACK_ICON, IconButton } from "../components";
 import { useAudioRecorder, RecordingPresets, AudioModule, createAudioPlayer } from "expo-audio";
 import * as Location from "expo-location";
 import MapView from "react-native-maps";
@@ -439,9 +439,7 @@ export default function ChatRoomScreen({
       keyboardVerticalOffset={Platform.OS === "ios" ? 44 : 0}
     >
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={{ paddingRight: 6 }}>
-          <Ionicons name={BACK_ICON} size={24} color="#fff" />
-        </TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 6 }} />
         <TouchableOpacity onPress={onInfo} style={{ flex: 1, flexDirection: "row", alignItems: "center" }}>
           {chat.type === "grup" ? (
             <View style={st.groupIcon}>
@@ -462,12 +460,12 @@ export default function ChatRoomScreen({
           </View>
         </TouchableOpacity>
         {chat.type === "grup" && onLineup && (chat.members || []).length >= 4 && (
-          <TouchableOpacity onPress={onLineup} style={st.callBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Takımları ayır")} onPress={onLineup} style={st.callBtn} hitSlop={4}>
             <Ionicons name="shuffle" size={20} color="#fff" />
           </TouchableOpacity>
         )}
         {chat.type === "birebir" && (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Sesli ara")}
             onPress={onCall}
             style={[st.callBtn, rules && !rules.canCall && { opacity: 0.35 }]}
           >
@@ -519,7 +517,7 @@ export default function ChatRoomScreen({
                 <Text style={{ fontSize: 11, fontWeight: "900", color: C.turfText }}>{replyTo.name ? replyTo.name.split(" ")[0] : t("Sen")}</Text>
                 <Text style={{ fontSize: 12, color: C.faint }} numberOfLines={1}>{replyTo.text}</Text>
               </View>
-              <TouchableOpacity onPress={() => setReplyTo(null)} style={{ padding: 4 }}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Yanıtı kapat")} onPress={() => setReplyTo(null)} style={{ padding: 4 }}>
                 <Ionicons name="close" size={17} color={C.faint} />
               </TouchableOpacity>
             </View>
@@ -528,30 +526,30 @@ export default function ChatRoomScreen({
           <View style={[st.inputBar, { backgroundColor: "#FEE2E2" }]}>
             <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#DC2626" }} />
             <Text style={{ flex: 1, fontSize: 14, fontWeight: "900", color: "#DC2626" }}>{t("Kaydediliyor")} · 0:{String(recSec).padStart(2, "0")}</Text>
-            <TouchableOpacity onPress={() => kayitBitir(false)} style={{ padding: 8 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kaydı sil")} onPress={() => kayitBitir(false)} style={{ padding: 8 }}>
               <Ionicons name="trash-outline" size={22} color={C.faint} />
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => kayitBitir(true)} style={st.sendBtn}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Ses kaydını gönder")} onPress={() => kayitBitir(true)} style={st.sendBtn}>
               <Ionicons name="send" size={17} color="#fff" />
             </TouchableOpacity>
           </View>
         ) : (
         <View style={st.inputBar}>
           {onSendVoice && (
-            <TouchableOpacity onPress={kayitBaslat} style={[st.pollBtn, { backgroundColor: C.kitSoft, marginRight: 0 }]}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Sesli mesaj kaydet")} onPress={kayitBaslat} style={[st.pollBtn, { backgroundColor: C.kitSoft, marginRight: 0 }]}>
               <Ionicons name="mic-outline" size={20} color={C.kit} />
             </TouchableOpacity>
           )}
-          <TouchableOpacity onPress={konumGonder} style={[st.pollBtn, { backgroundColor: C.pitchSoft, marginRight: 0 }]}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Konum gönder")} onPress={konumGonder} style={[st.pollBtn, { backgroundColor: C.pitchSoft, marginRight: 0 }]}>
             <Ionicons name="location-outline" size={20} color={C.turfText} />
           </TouchableOpacity>
           {chat.type === "grup" && onCreatePoll && (
-            <TouchableOpacity onPress={() => setShowPoll(true)} style={st.pollBtn}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Anket oluştur")} onPress={() => setShowPoll(true)} style={st.pollBtn}>
               <Ionicons name="stats-chart-outline" size={20} color={C.turfText} />
             </TouchableOpacity>
           )}
           {onSendImage && (
-            <TouchableOpacity onPress={() => onSendImage(chat.id)} style={[st.pollBtn, { backgroundColor: C.chalk }]}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Fotoğraf gönder")} onPress={() => onSendImage(chat.id)} style={[st.pollBtn, { backgroundColor: C.chalk }]}>
               <Ionicons name="image-outline" size={20} color={C.turfText} />
             </TouchableOpacity>
           )}
@@ -565,7 +563,7 @@ export default function ChatRoomScreen({
             onSubmitEditing={send}
             returnKeyType="send"
           />
-          <TouchableOpacity onPress={send} style={st.sendBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Gönder")} onPress={send} style={st.sendBtn}>
             <Ionicons name="send" size={17} color="#fff" />
           </TouchableOpacity>
         </View>
@@ -576,9 +574,7 @@ export default function ChatRoomScreen({
         <Modal visible animationType="slide" onRequestClose={() => setKonumSec(null)}>
           <View style={{ flex: 1, backgroundColor: C.chalk }}>
             <View style={{ backgroundColor: C.turf, paddingTop: 56, paddingBottom: 10, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <TouchableOpacity onPress={() => setKonumSec(null)} style={{ padding: 4 }}>
-                <Ionicons name="close" size={24} color="#fff" />
-              </TouchableOpacity>
+              <IconButton icon="close" label={t("Kapat")} onPress={() => setKonumSec(null)} bleed />
               <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17, flex: 1 }}>{t("Konum gönder")}</Text>
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.surface, margin: 12, marginBottom: 0, borderRadius: 14, paddingHorizontal: 12, borderWidth: 1, borderColor: C.line }}>
@@ -596,8 +592,9 @@ export default function ChatRoomScreen({
                 <Text style={{ fontSize: 32 }}>{"\u{1F4CD}"}</Text>
               </View>
               <TouchableOpacity onPress={() => konumMapRef.current && konumMapRef.current.animateToRegion({ latitude: konumSec.benim.lat, longitude: konumSec.benim.lng, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 400)}
-                style={{ position: "absolute", right: 14, bottom: 14, width: 44, height: 44, borderRadius: 22, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 4 }}>
-                <Ionicons name="locate" size={22} color={C.turfText} />
+                accessibilityRole="button" accessibilityLabel={t("Konumuma git")} hitSlop={8}
+                style={{ position: "absolute", right: 14, bottom: 14, width: 44, height: 44, borderRadius: 22, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 4 }}>
+                <Ionicons name="locate" size={22} color={C.ink} />
               </TouchableOpacity>
             </View>
             <View style={{ padding: 14, paddingBottom: 30, gap: 9, backgroundColor: C.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20 }}>

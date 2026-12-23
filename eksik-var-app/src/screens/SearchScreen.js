@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { View, Text, TouchableOpacity, TextInput, FlatList, ActivityIndicator, Keyboard, StyleSheet, ScrollView } from "react-native";
+import { View, Text, TouchableOpacity, TextInput, FlatList, Keyboard, StyleSheet, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { ilceleri } from "../trIlIlce";
@@ -7,14 +7,19 @@ import { C, onThemeChange } from "../theme";
 import { relInfo, relColor, sortDistricts } from "../data";
 import { Avatar, Stars, EksikBadge, trLower, Chip } from "../components";
 import PostCard from "./PostCard";
+import { aktifSuzgecler, suzgecUygula, aramaDurumu, suzgecAnalizi, belirtmeEki, ilceOnerileri, ilceyleAra } from "../aramaDurum";
 
-export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestions = [], recent = [], onAddRecent, onOpenUser, onOpenEvent, posts = [], onLikePost = () => {}, onDeletePost = null, onCompose = () => {}, onOfferPost = null, onMessagePost = null, onCommentsPost = null, onEditPost = null, onArchivePost = null, cityName = "" }) {
+export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestions = [], recent = [], onAddRecent, onOpenUser, onOpenEvent, posts = [], onLikePost = () => {}, onDeletePost = null, onCompose = () => {}, onOfferPost = null, onMessagePost = null, onCommentsPost = null, onEditPost = null, onArchivePost = null, cityName = "", district = "" }) {
   const [q, setQ] = useState("");
   const [segment, setSegment] = useState("kisiler");
-  const [results, setResults] = useState([]);
+  // Sonuçlar hangi sekmeye ait: sekme değişince eski liste yanlış satırla çizilmesin, yerine iskelet gelsin
+  const [sonuc, setSonuc] = useState({ seg: "kisiler", list: [] });
   const [postIlce, setPostIlce] = useState("Tümü");
   const [fCat, setFCat] = useState(0); const [fFree, setFFree] = useState(false); const [fLevel, setFLevel] = useState(null);
-  const applyFilters = (list) => list.filter((e) => (fCat === 0 || e.cat === fCat) && (!fFree || e.price === 0) && (!fLevel || e.level === fLevel));
+  const suzgecler = aktifSuzgecler({ cat: fCat, free: fFree, level: fLevel });
+  const suzgecTemizle = () => { setFCat(0); setFFree(false); setFLevel(null); };
+  const suzgecKaldir = (id) => { if (id === "cat") setFCat(0); else if (id === "free") setFFree(false); else if (id === "level") setFLevel(null); };
+  const [deneme, setDeneme] = useState(0);
   const [loading, setLoading] = useState(false);
   const [hata, setHata] = useState(null);
   const timer = useRef(null);
@@ -23,19 +28,18 @@ export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestion
   useEffect(() => {
     const term = q.replace(/^@/, "").trim();
     if (timer.current) clearTimeout(timer.current);
-    if (term.length < 2) { setResults([]); setLoading(false); return; }
-    setLoading(true);
+    if (term.length < 2) { setSonuc({ seg: segment, list: [] }); setLoading(false); setHata(null); return; }
+    setLoading(true); setHata(null);
     const my = ++seq.current;
     timer.current = setTimeout(async () => {
       try {
-        setHata(null);
         const r = segment === "kisiler" ? await onSearchUsers(term) : await onSearchEvents(term);
-        if (my === seq.current) setResults(r || []);
-      } catch (e) { if (my === seq.current) { setResults([]); setHata((e && e.message) || String(e)); } }
+        if (my === seq.current) setSonuc({ seg: segment, list: r || [] });
+      } catch (e) { if (my === seq.current) { setSonuc({ seg: segment, list: [] }); setHata((e && e.message) || String(e)); } }
       finally { if (my === seq.current) setLoading(false); }
     }, 300);
     return () => timer.current && clearTimeout(timer.current);
-  }, [q, segment]);  
+  }, [q, segment, deneme]);
 
   const openUser = (u) => { Keyboard.dismiss(); onAddRecent && onAddRecent(u); onOpenUser(u); };
   const term = q.replace(/^@/, "").trim();
@@ -74,6 +78,95 @@ export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestion
   );
 
   const showEmpty = term.length < 2;
+  const ham = sonuc.seg === segment ? sonuc.list : [];
+  const gorunen = segment === "etkinlikler" ? suzgecUygula(ham, suzgecler) : ham;
+  // Sekme değiştiyse ve yeni sonuç henüz gelmediyse yükleniyor say (bir an "sonuç yok" görünmesin)
+  const durum = aramaDurumu({ loading: loading || sonuc.seg !== segment, hata, ham, gorunen });
+
+  const SuzgecChip = ({ on, label, onPress, testID }) => (
+    <TouchableOpacity onPress={onPress} testID={testID} accessibilityRole="button" accessibilityState={{ selected: !!on }} style={[st.fChip, on && st.fOn]}>
+      <Text style={{ fontSize: 12, fontWeight: "800", color: on ? C.chipOnText : C.ink }}>{label}</Text>
+    </TouchableOpacity>
+  );
+
+  const Iskelet = () => (
+    <View testID="arama-iskelet">
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={st.row}>
+          <View style={[st.skel, { width: 44, height: 44, borderRadius: 12 }]} />
+          <View style={{ flex: 1, marginLeft: 12, gap: 8 }}>
+            <View style={[st.skel, { height: 12, width: i === 1 ? "55%" : "70%" }]} />
+            <View style={[st.skel, { height: 10, width: i === 2 ? "35%" : "50%" }]} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+
+  const BosDurum = () => {
+    if (durum === "hata") return (
+      <View style={[st.card, { borderColor: C.danger }]} testID="arama-hata">
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Ionicons name="warning" size={16} color={C.danger} />
+          <Text style={[st.cardTitle, { color: C.danger }]}>{t("Arama yapılamadı")}</Text>
+        </View>
+        <Text style={st.cardBody}>{t("Bağlantı kurulamadı. Sonuç yok demek değil.")}</Text>
+        <TouchableOpacity onPress={() => setDeneme((n) => n + 1)} testID="arama-tekrar-dene" accessibilityRole="button" style={[st.pill, { backgroundColor: C.danger }]}>
+          <Text style={{ color: C.isDark ? C.chalk : "#fff", fontWeight: "900", fontSize: 13 }}>{t("Tekrar dene")}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+    if (durum === "suzgec") {
+      const { toplam, enCok } = suzgecAnalizi(ham, suzgecler);
+      const adlar = suzgecler.map((s) => `"${s.label}"`);
+      const neden = adlar.length > 1 ? `${adlar.slice(0, -1).join(", ")} ve ${adlar[adlar.length - 1]} birlikte sonuç bırakmadı.` : `${adlar[0]} süzgeci sonuç bırakmadı.`;
+      return (
+        <View style={st.card} testID="arama-suzgec-bos">
+          <Text style={st.cardTitle}>{toplam} {t("maç süzgeçlere takıldı")}</Text>
+          <Text style={st.cardBody}>
+            {neden}
+            {enCok && suzgecler.length > 1 ? <Text> {t("En çok eleyen:")} <Text style={{ fontWeight: "800", color: C.ink }}>{enCok.label}</Text> ({enCok.elenen} {t("maç")}).</Text> : null}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 14, marginTop: 12 }}>
+            <TouchableOpacity onPress={suzgecTemizle} testID="arama-suzgec-temizle" accessibilityRole="button" style={[st.pill, { backgroundColor: C.kitSoft, marginTop: 0 }]}>
+              <Text style={{ color: C.kit, fontWeight: "900", fontSize: 13 }}>{t("Süzgeçleri temizle")}</Text>
+            </TouchableOpacity>
+            {enCok && suzgecler.length > 1 ? (
+              <TouchableOpacity onPress={() => suzgecKaldir(enCok.id)} testID="arama-suzgec-kaldir" accessibilityRole="button">
+                <Text style={{ color: C.kit, fontWeight: "900", fontSize: 13 }}>"{enCok.label}"{belirtmeEki(enCok.label)} {t("kaldır")}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+      );
+    }
+    // Gerçekten sonuç yok
+    const yogunluk = {};
+    posts.forEach((p) => { if (p.district) yogunluk[p.district] = (yogunluk[p.district] || 0) + 1; });
+    const ilceler = ilceleri(cityName);
+    const oneriler = segment === "etkinlikler" ? ilceOnerileri({ ilceler, term, kendiIlcem: district, yogunluk }) : [];
+    return (
+      <View style={st.card} testID="arama-sonuc-yok">
+        <Text style={st.cardTitle}>"{term}" {segment === "kisiler" ? t("için kimse yok") : t("için maç yok")}</Text>
+        {segment === "kisiler" ? (
+          <Text style={st.cardBody}>{t("Kullanıcı adını tam yazmayı dene.")}</Text>
+        ) : oneriler.length > 0 ? (
+          <>
+            <Text style={st.cardBody}>{t("Şehrindeki diğer ilçelerde deneyebilirsin:")}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+              {oneriler.map((d) => (
+                <TouchableOpacity key={d} onPress={() => setQ(ilceyleAra(term, ilceler, d))} testID={"arama-ilce-" + d} accessibilityRole="button" style={[st.pill, { backgroundColor: C.pitchSoft, marginTop: 0 }]}>
+                  <Text style={{ color: C.pitch, fontWeight: "900", fontSize: 13 }}>{d}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        ) : (
+          <Text style={st.cardBody}>{t("Başka bir saha ya da ilçe dene.")}</Text>
+        )}
+      </View>
+    );
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
@@ -86,12 +179,12 @@ export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestion
             placeholderTextColor={C.placeholder} style={st.input}
           />
           {q.length > 0 && (
-            <TouchableOpacity onPress={() => setQ("")}><Ionicons name="close-circle" size={18} color={C.faint} /></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Aramayı temizle")} onPress={() => setQ("")}><Ionicons name="close-circle" size={18} color={C.faint} /></TouchableOpacity>
           )}
         </View>
         <View style={st.segments}>
           {[["kisiler", "Kişiler"], ["etkinlikler", "Etkinlikler"]].map(([id, label]) => (
-            <TouchableOpacity key={id} onPress={() => { setSegment(id); setResults([]); }} style={[st.segBtn, segment === id && st.segOn]}>
+            <TouchableOpacity key={id} onPress={() => setSegment(id)} style={[st.segBtn, segment === id && st.segOn]}>
               <Text style={{ fontWeight: "800", fontSize: 13, color: segment === id ? C.turfText : C.mist }}>{label}</Text>
             </TouchableOpacity>
           ))}
@@ -161,36 +254,31 @@ export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestion
         />
       ) : (
         <FlatList
-          data={segment === "etkinlikler" ? applyFilters(results) : results}
+          data={gorunen}
           keyExtractor={(x) => x.id}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 18, paddingBottom: 120 }}
           renderItem={({ item }) => segment === "kisiler" ? <UserRow u={item} /> : <EventRow e={item} />}
           ListHeaderComponent={
-            <View>
-              {segment === "etkinlikler" && (
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-                  {[[0, "Tümü"], [1, "⚽"], [2, "🏀"], [3, "🏐"], [4, "🎾"]].map(([id, l]) => (
-                    <TouchableOpacity key={id} onPress={() => setFCat(id)} style={[st.fChip, fCat === id && st.fOn]}><Text style={{ fontSize: 12, fontWeight: "800", color: fCat === id ? "#fff" : C.ink }}>{l}</Text></TouchableOpacity>
-                  ))}
-                  <TouchableOpacity onPress={() => setFFree((v) => !v)} style={[st.fChip, fFree && st.fOn]}><Text style={{ fontSize: 12, fontWeight: "800", color: fFree ? "#fff" : C.ink }}>{t("Ücretsiz")}</Text></TouchableOpacity>
-                  {["Başlangıç", "Orta", "İleri"].map((l) => (
-                    <TouchableOpacity key={l} onPress={() => setFLevel((v) => (v === l ? null : l))} style={[st.fChip, fLevel === l && st.fOn]}><Text style={{ fontSize: 12, fontWeight: "800", color: fLevel === l ? "#fff" : C.ink }}>{l}</Text></TouchableOpacity>
-                  ))}
-                </View>
-              )}
-              {loading ? <ActivityIndicator color={C.pitch} style={{ marginBottom: 10 }} /> : null}
-            </View>
+            segment === "etkinlikler" ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+                {[[0, "Tümü"], [1, "⚽"], [2, "🏀"], [3, "🏐"], [4, "🎾"]].map(([id, l]) => (
+                  <SuzgecChip key={id} on={fCat === id} label={l} onPress={() => setFCat(id)} />
+                ))}
+                <SuzgecChip on={fFree} label={t("Ücretsiz")} onPress={() => setFFree((v) => !v)} />
+                {["Başlangıç", "Orta", "İleri"].map((l) => (
+                  <SuzgecChip key={l} on={fLevel === l} label={l} onPress={() => setFLevel((v) => (v === l ? null : l))} />
+                ))}
+                {suzgecler.length > 0 && (
+                  <TouchableOpacity onPress={suzgecTemizle} testID="arama-suzgec-rozet" accessibilityRole="button" accessibilityLabel={t("Süzgeçleri temizle")} style={[st.fChip, { borderColor: C.kit, flexDirection: "row", alignItems: "center", gap: 4 }]}>
+                    <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit }}>{t("Süzgeç")} · {suzgecler.length}</Text>
+                    <Ionicons name="close" size={13} color={C.kit} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            ) : null
           }
-          ListEmptyComponent={!loading ? (
-            <View style={st.hint}>
-              {!!hata && <Text style={{ color: "#E24B4A", fontSize: 12, fontWeight: "800", textAlign: "center", marginBottom: 8 }}>⚠ {hata}</Text>}
-              <Text style={{ fontWeight: "800", color: C.ink }}>"{term}" için sonuç yok</Text>
-              <Text style={{ color: C.faint, fontSize: 13, marginTop: 4, textAlign: "center" }}>
-                {segment === "kisiler" ? "Kullanıcı adını tam yazmayı dene." : "Başka bir saha ya da ilçe dene."}
-              </Text>
-            </View>
-          ) : null}
+          ListEmptyComponent={durum === "yukleniyor" ? <Iskelet /> : <BosDurum />}
         />
       )}
     </View>
@@ -208,8 +296,13 @@ const mkSt = () => StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", backgroundColor: C.surface, borderRadius: 16, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: C.line },
   catBox: { width: 44, height: 44, borderRadius: 12, backgroundColor: C.pitchSoft, alignItems: "center", justifyContent: "center" },
   hint: { alignItems: "center", padding: 30 },
+  card: { backgroundColor: C.surface, borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 16 },
+  cardTitle: { fontSize: 16, fontWeight: "900", color: C.ink },
+  cardBody: { fontSize: 13, color: C.faint, marginTop: 4, lineHeight: 19 },
+  pill: { alignSelf: "flex-start", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9, marginTop: 12 },
+  skel: { backgroundColor: C.line, borderRadius: 6 },
   fChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },
-  fOn: { backgroundColor: C.turf, borderColor: C.turf },
+  fOn: { backgroundColor: C.chipOn, borderColor: C.chipOn },
   composeBtn: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: C.kit, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
 });
 let st = mkSt();

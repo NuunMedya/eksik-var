@@ -13,11 +13,22 @@
 - **Auth → Rate Limits**: SMS gönderimini saatte 4-5 ile sınırla (OTP maliyet/istismar koruması — bu dosyada değil, panelde ayarlanır).
 - **Database → Cron (pg_cron)**: günde bir `select public.finalize_due_mvps();` çalıştır (MVP oyları 48 saat sonra kesinleşir). Cron kurmazsan da sistem çalışır; MVP rozeti sadece gecikmeli kesinleşir.
 
+### Push bildirimleri (send-push) — sıra önemli
+1. **Sır:** `supabase secrets set WEBHOOK_SECRET=$(openssl rand -hex 32)` — değeri kimseyle paylaşma, koda yazma.
+2. **Fonksiyon:** `supabase functions deploy send-push --no-verify-jwt` (depo kökündeki `supabase/functions/send-push`).
+   `WEBHOOK_SECRET` tanımlı değilse fonksiyon **her isteği 500 ile reddeder** (fail-closed); önce 1. adımı yap.
+3. **Webhook:** Panel → Database → Webhooks → `notifications` (INSERT + UPDATE) → send-push → HTTP Headers:
+   `x-webhook-secret: <1. adımdaki değer>`.
+4. **SQL:** `push-belirteci.sql` → Run. Bir Expo belirteci aynı anda yalnız bir hesapta durur; çıkışta uygulama belirteci siler.
+
+Fonksiyon başlık/gövdeyi istekten değil `notifications` tablosundan `record.id` ile okur; tabloda olmayan kayıt push üretmez.
+
 ## Güvenlik modeli (özet)
 
 **Çift kilit:** Her kural hem satır güvenliği (RLS) hem tetikleyici/RPC katmanında doğrulanır; istemciden gelen hiçbir yazma güvenilmez.
 
 - **RLS her tabloda açık.** Mesajlar/anketler yalnızca sohbet üyelerine, bildirimler ve IBAN yalnızca sahibine, başvurular yalnızca taraflara görünür. Görünümler `security_invoker` — görünüm üzerinden RLS delinemez.
+- **Push belirteci tek sahipli:** `claim_push_token()` + `push_token_tek_sahip` tetikleyicisi aynı belirteci taşıyan diğer hesapları boşaltır; kısmi benzersiz indeks son güvencedir. Aynı telefonda hesap değişince önceki kişinin bildirimleri yeni kullanıcıya gitmez.
 - **Sütun izinleri:** `users.push_token` istemciden okunamaz; `rating_avg`, `reliability_pct`, sayaçlar, `events.status/filled_count/skor/MVP` istemciden yazılamaz (yalnızca tetikleyici/RPC değiştirir).
 - **Kimlik sahteciliği kapalı:** mesajda `sender_id`, ilanlarda `organizer_id`, başvuruda `applicant_id` = oturum kimliği olmak zorunda. Başvuran organizatör onayını, organizatör başvuran onayını işaretleyemez.
 - **Hız sınırları (veritabanında):** mesaj 20/dk · ilan 5/gün ve 10 açık · başvuru 20/gün · şikayet 10/gün, aynı kişiye günde 1 · arama kaydı 30/gün.

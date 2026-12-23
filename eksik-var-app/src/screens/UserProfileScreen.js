@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Sty
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { Avatar, Stars, BACK_ICON, RolRozeti, GuvenRozeti } from "../components";
+import { Avatar, Stars, BACK_ICON, IconButton, RolRozeti, GuvenRozeti } from "../components";
 import { posLabel, relInfo, guvenInfo, CATEGORIES, timeAgo } from "../data";
 import { earnedBadges } from "../badges";
 
@@ -19,9 +19,7 @@ export default function UserProfileScreen({ user, comments = [], rules, blocked 
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={st.back}>
-          <Ionicons name={BACK_ICON} size={24} color="#fff" />
-        </TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} style={st.back} />
         {(user.favCats || []).length > 0 && (
           <View style={{ position: "absolute", right: 14, top: 58, backgroundColor: "rgba(255,255,255,0.14)", borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5, flexDirection: "row", gap: 3 }}>
             {(user.favCats || []).slice(0, 4).map((cid) => (
@@ -172,7 +170,7 @@ export default function UserProfileScreen({ user, comments = [], rules, blocked 
 
 const mkSt = () => StyleSheet.create({
   header: { backgroundColor: C.turf, alignItems: "center", paddingTop: 6, paddingBottom: 40 },
-  back: { alignSelf: "flex-start", paddingHorizontal: 10, paddingBottom: 6 },
+  back: { alignSelf: "flex-start", marginTop: -4, marginBottom: -4 },
   name: { color: "#fff", fontWeight: "900", fontSize: 20, marginTop: 10 },
   tag: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,255,255,0.14)", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   tagText: { color: "#fff", fontSize: 11, fontWeight: "800" },

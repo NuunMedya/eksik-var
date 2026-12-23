@@ -109,7 +109,7 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
       <View style={{ flex: 1, backgroundColor: C.chalk }}>
         {/* üst bar */}
         <View style={st.header}>
-          <TouchableOpacity onPress={onClose} style={{ padding: 6 }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={onClose} style={{ padding: 6 }}>
             <Ionicons name="close" size={24} color="#fff" />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
@@ -137,7 +137,7 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
           <TextInput value={q} onChangeText={setQ} placeholder={t("Saha adı ara…")}
             placeholderTextColor={C.placeholder} style={{ flex: 1, fontSize: 14, color: C.ink, paddingVertical: 8 }} returnKeyType="search" onSubmitEditing={Keyboard.dismiss} />
           {q.length > 0 && (
-            <TouchableOpacity onPress={() => setQ("")}><Ionicons name="close-circle" size={16} color={C.faint} /></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Aramayı temizle")} onPress={() => setQ("")}><Ionicons name="close-circle" size={16} color={C.faint} /></TouchableOpacity>
           )}
         </View>
 
@@ -254,13 +254,13 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
           </>
         )}
         {onAdd && !ekleModu && (
-          <TouchableOpacity onPress={() => { setSecili(null); setEkleModu(true); }} style={st.ekleBtn}>
+          <TouchableOpacity onPress={() => { setSecili(null); setEkleModu(true); }} style={st.ekleBtn} accessibilityRole="button" accessibilityLabel={t("Saha ekle")}>
             <Ionicons name="add" size={26} color="#fff" />
           </TouchableOpacity>
         )}
 
         {/* konum düğmesi */}
-        <TouchableOpacity onPress={konumaGit} style={st.konumBtn}>
+        <TouchableOpacity onPress={konumaGit} style={st.konumBtn} accessibilityRole="button" accessibilityLabel={t("Konumuma git")}>
           <Ionicons name="locate" size={22} color={C.pitchDark} />
         </TouchableOpacity>
 
@@ -276,11 +276,11 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
                 </Text>
               </View>
               {onFav && (
-                <TouchableOpacity onPress={() => onFav(secili, cat, favoriler.some((f) => f.name === secili.name))} style={{ padding: 4 }}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={favoriler.some((f) => f.name === secili.name) ? t("Favorilerden çıkar") : t("Favorilere ekle")} onPress={() => onFav(secili, cat, favoriler.some((f) => f.name === secili.name))} style={{ padding: 4 }}>
                   <Ionicons name={favoriler.some((f) => f.name === secili.name) ? "star" : "star-outline"} size={21} color={C.star || "#E7B416"} />
                 </TouchableOpacity>
               )}
-              <TouchableOpacity onPress={() => setSecili(null)} style={{ padding: 4 }}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={() => setSecili(null)} style={{ padding: 4 }}>
                 <Ionicons name="close" size={18} color={C.faint} />
               </TouchableOpacity>
             </View>
