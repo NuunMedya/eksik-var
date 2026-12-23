@@ -48,12 +48,9 @@ export default function CallScreen({ call, onEnd, onAnswer = null }) {
         <Text style={st.status}>
           {status === "gelen" ? t("Seni arıyor…") : status === "aranıyor" ? t("Aranıyor…") : fmt(seconds)}
         </Text>
-        {call.live && status === "bağlandı" && (
-          <Text style={{ color: C.star, fontSize: 12, fontWeight: "800", marginTop: 6 }}>{t("Konuşma sesi mağaza sürümüyle geliyor 📦 — şimdilik prova")}</Text>
-        )}
         <View style={st.privacy}>
           <Ionicons name="shield-checkmark" size={13} color={C.mist} />
-          <Text style={{ color: C.mist, fontSize: 12 }}>{t("Numaralar gizli · uçtan uca uygulama içi")}</Text>
+          <Text style={{ color: C.mist, fontSize: 12 }}>{t("Numaralar gizli")}</Text>
         </View>
       </View>
 

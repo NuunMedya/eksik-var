@@ -17,6 +17,7 @@ import { olay, kimlik, hata } from "../izleme";
 import { addToCalendar } from "../calendar";
 import { Linking, Modal, ScrollView, TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { t, onLangChange } from "../i18n";
+import { ARAMA_AKTIF } from "../config";
 import { saveTheme, saveLang } from "../prefs";
 import { Toast, PickerSheet, Avatar } from "../components";
 import { usePrompt } from "../components/TextPromptModal";
@@ -329,7 +330,6 @@ export default function LiveApp() {
     else if (k === "rakip") { setHomeKind("rakip"); setTab("home"); setView({ name: "root" }); }
     else if (k === "kesfet") { setTab("search"); setView({ name: "root" }); }
     else if (k === "sahalar") setVenueHub(true);
-    else showToast(t("Çok yakında 🏗"));
   };
 
   const [view, setView] = useState({ name: "root" });
@@ -471,6 +471,7 @@ export default function LiveApp() {
       onChangeCalls: (p) => {
         const r = p && p.new;
         if (!r) return;
+        if (!ARAMA_AKTIF) return; // eski sürümlerden gelen çağrı kaydı sessiz ekranla çalmasın
         if (p.eventType === "INSERT" && r.callee_id === meId && !r.ended_at) {
           const tumu = [];
           chatsRef.current.forEach((c) => { if (c.other) tumu.push(c.other); (c.members || []).forEach((m) => tumu.push(m)); });
@@ -745,7 +746,7 @@ export default function LiveApp() {
   };
   const startCall = async (c) => {
     const hedef = c && (c.otherId || (c.other && c.other.id));
-    if (!hedef) { showToast(t("Sesli arama yakında geliyor — şimdilik mesajlaşabilirsin")); return; }
+    if (!ARAMA_AKTIF || !hedef) return; // ses altyapısı yokken karşı tarafı çaldırma
     try {
       const row = await api.logCall(meId, hedef);
       setCall({ callId: row.id, live: true, status: "aranıyor", name: c.title, avatar: c.other && c.other.avatar, convId: c.id });
@@ -788,7 +789,7 @@ export default function LiveApp() {
   const inviteFriends = async () => { try { await Share.share({ message: buildInviteText(me) }); } catch { /* sessiz */ } };
 
   const messageMember = async (member) => { try { const id = await api.openDirectChat(meId, member.id); await refreshChats(); setMemberSheet(null); openChat(id); } catch (e) { fail(e); } };
-  const callMember = async (kisi) => { try {
+  const callMember = async (kisi) => { if (!ARAMA_AKTIF) return; try {
     const conv = await api.openDirectChat(meId, kisi.id);
     const row = await api.logCall(meId, kisi.id);
     setCall({ callId: row.id, live: true, status: "aranıyor", name: kisi.name, avatar: kisi.avatar, convId: conv && conv.id });

@@ -1,6 +1,7 @@
 // Eksik Var — örnek veriler + yardımcılar
 import { C } from "./theme";
 import { t } from "./i18n";
+import { ARAMA_AKTIF } from "./config";
 // Not: Supabase bağlantısı yapılana kadar uygulama bu verilerle çalışır.
 
 export const CITIES = ["Ankara", "İstanbul", "İzmir", "Bursa"];
@@ -288,6 +289,11 @@ export function contactRules(other, sharesSquad, applicationChat = false) {
   const c = (other && other.contact) || DEFAULT_CONTACT;
   const first = ((other && other.name) || "Bu kişi").split(" ")[0];
   const r = { canMessage: true, canCall: true, messageReason: null, callReason: null };
+  // Arama kapalıyken "yalnızca arama" seçmiş kişiye de yazılabilir (yoksa kimse ulaşamazdı); arama hiç sunulmaz.
+  if (!ARAMA_AKTIF) {
+    if (c.scope === "kadro" && !sharesSquad && !applicationChat) { r.canMessage = false; r.messageReason = `${first} yalnızca kadrosundakilerden mesaj alıyor`; }
+    return { ...r, canCall: false, callReason: null };
+  }
   if (c.mode === "arama") { r.canMessage = false; r.messageReason = `${first} yalnızca arama kabul ediyor`; }
   if (c.mode === "mesaj") { r.canCall = false; r.callReason = `${first} aramaları kapatmış`; }
   if (c.scope === "kadro" && !sharesSquad) {

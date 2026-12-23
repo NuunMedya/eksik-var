@@ -2,6 +2,7 @@ import React from "react";
 import { View, Text, TouchableOpacity, ScrollView, Modal, Alert, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
+import { ARAMA_AKTIF } from "../config";
 import { C, onThemeChange } from "../theme";
 import { CATEGORIES } from "../data";
 import { Avatar, Stars, BACK_ICON, IconButton } from "../components";
@@ -87,16 +88,18 @@ export function MemberSheet({ member, rules, canRemove, onClose, onMessage, onCa
                   <Ionicons name="chatbubble-ellipses-outline" size={16} color={C.turfText} />
                   <Text style={[st.btnText, { color: C.turfText }]}>{t("Mesaj")}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
-                  disabled={!rules.canCall}
-                  onPress={() => onCall(member)}
-                  style={[st.btn, { backgroundColor: C.pitch }, !rules.canCall && { opacity: 0.4 }]}
-                >
-                  <Ionicons name="call" size={16} color="#fff" />
-                  <Text style={[st.btnText, { color: "#fff" }]}>{t("Ara · yakında")}</Text>
-                </TouchableOpacity>
+                {ARAMA_AKTIF && (
+                  <TouchableOpacity
+                    disabled={!rules.canCall}
+                    onPress={() => onCall(member)}
+                    style={[st.btn, { backgroundColor: C.pitch }, !rules.canCall && { opacity: 0.4 }]}
+                  >
+                    <Ionicons name="call" size={16} color="#fff" />
+                    <Text style={[st.btnText, { color: "#fff" }]}>{t("Ara")}</Text>
+                  </TouchableOpacity>
+                )}
               </View>
-              {(!rules.canMessage || !rules.canCall) && (
+              {!!(rules.messageReason || rules.callReason) && (
                 <Text style={st.reason}>{rules.messageReason || rules.callReason}</Text>
               )}
               {onInvite && !blocked && (

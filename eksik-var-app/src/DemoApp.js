@@ -88,7 +88,7 @@ export default function DemoApp() {
     else if (k === "kesfet") { setTab("search"); setView({ name: "root" }); }
     else if (k === "vitrin") setView({ name: "editProfile", bolum: "vitrin" });
     else if (k === "sahalar") setVenueHub(true);
-    else showToast(t("Çok yakında 🏗"));
+
   };
 
   const [view, setView] = useState({ name: "root" });
@@ -386,7 +386,7 @@ export default function DemoApp() {
     return contactRules(other, sharesSquad(chat.otherId), !!chat.eventId);
   };
 
-  const startCall = () => showToast(t("Sesli arama yakında geliyor — şimdilik mesajlaşabilirsin"));
+  const startCall = () => {}; // arama kapalı (ARAMA_AKTIF)
   const endCall = (seconds) => {
     if (call) {
       const m = Math.floor(seconds / 60), sn = seconds % 60;
@@ -424,7 +424,7 @@ export default function DemoApp() {
     openChat(c.id);
   };
 
-  const callMember = () => showToast(t("Sesli arama yakında geliyor — şimdilik mesaj at"));
+  const callMember = () => {}; // arama kapalı (ARAMA_AKTIF)
 
   const removeMember = (chatId, member) => {
     setChats((cs) => cs.map((c) => {

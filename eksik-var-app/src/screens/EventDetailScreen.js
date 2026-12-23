@@ -133,8 +133,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
         const uri = await vs.captureRef(kadroRef, { format: "png", quality: 0.95 });
         await Share.share(Platform.OS === "ios" ? { url: uri } : { message: uri });
       } catch {
-        Alert.alert("🖼 " + t("Görsel kart"), t("Görsel paylaşım mağaza sürümünde geliyor 📦 — şimdilik davet metnini gönderiyorum."),
-          [{ text: t("Tamam"), onPress: () => onShare(ev) }]);
+        onShare(ev); // görsel yakalanamazsa sessizce metin davetine düş
       }
     } },
     { text: "📝 " + t("Metin"), onPress: () => onShare(ev) },

@@ -6,7 +6,7 @@ import fs from "node:fs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // data.js "./theme" içe aktarımını ESM'de çözebilmek için geçici kopya
 const tmp = path.join(here, "_data.mjs");
-fs.writeFileSync(tmp, fs.readFileSync(path.join(here, "../src/data.js"), "utf8").replace('from "./theme"', 'from "../src/theme.js"').replace('from "./i18n"', 'from "../src/i18n.js"'));
+fs.writeFileSync(tmp, fs.readFileSync(path.join(here, "../src/data.js"), "utf8").replace('from "./theme"', 'from "../src/theme.js"').replace('from "./i18n"', 'from "../src/i18n.js"').replace('from "./config"', 'from "../src/config.js"'));
 const d = await import(tmp); fs.unlinkSync(tmp);
 const lineup = await import("../src/lineup.js");
 const jr = await import("../src/journey.js");
@@ -482,5 +482,16 @@ t("arama: belirtme eki ve ilçe önerileri", () => {
   assert.equal(arm.ilceyleAra("kale maçı", den, "Tavas"), "Tavas maçı");
   assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
   assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
+});
+const cfg = await import("../src/config.js");
+t("contactRules: arama kapalıyken hiç sunulmaz, 'yalnızca arama' seçeni mesajla ulaşılabilir", () => {
+  if (cfg.ARAMA_AKTIF) return;
+  const kisi = (contact) => ({ name: "Ali Veli", contact });
+  const q = { enabled: false, start: "22:00", end: "08:00" };
+  const r1 = d.contactRules(kisi({ mode: "arama", scope: "herkes", quiet: q }), false);
+  assert.equal(r1.canCall, false); assert.equal(r1.callReason, null); assert.equal(r1.canMessage, true);
+  const r2 = d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false);
+  assert.equal(r2.canMessage, false); assert.match(r2.messageReason, /kadrosundakilerden mesaj/); assert.equal(r2.callReason, null);
+  assert.equal(d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false, true).canMessage, true); // başvuru sohbeti muaf
 });
 console.log(`\n${n} test geçti`);
