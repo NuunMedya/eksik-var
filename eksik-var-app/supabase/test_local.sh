@@ -28,3 +28,7 @@ run test/lig_sayac_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Push belirteci tek sahip (iki kez: yeniden çalıştırılabilir olmalı)
 run push-belirteci.sql > /dev/null 2>&1 && run push-belirteci.sql > /dev/null 2>&1 && echo "✓ push-belirteci.sql iki kez sorunsuz"
 run test/push_belirteci_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Görev alma koşulu: gorev-arayan → gorev-kosul (iki kez: yeniden çalıştırılabilir olmalı)
+run gorev-arayan.sql > /dev/null 2>&1 || run gorev-arayan.sql
+run gorev-kosul.sql > /dev/null 2>&1 && run gorev-kosul.sql > /dev/null 2>&1 && echo "✓ gorev-kosul.sql iki kez sorunsuz" || run gorev-kosul.sql
+run test/gorev_kosul_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
