@@ -1107,6 +1107,8 @@ export default function DemoApp() {
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)}
                 onLeaveWaitlist={leaveWaitlist} onWithdraw={withdrawApp}
+                onSwapToWaitlist={(ev2) => { setApps((a) => a.map((x) => (x.eventId === ev2.id && x.who === "me" && x.status !== "onaylandi" ? { ...x, status: "iptal" } : x))); setWaitEvent(ev2); }}
+                onSimilar={() => { setTab("home"); setView({ name: "root" }); }}
                 onBack={() => setView({ name: "root" })}
                 onApply={() => setView({ name: "apply", id: activeEvent.id })}
                 onApprove={approveApp}
