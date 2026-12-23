@@ -17,3 +17,6 @@ run test/chat_gizli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run odeme-kolay.sql > /dev/null
 run odeme-guvenli.sql > /dev/null 2>&1 && run odeme-guvenli.sql > /dev/null 2>&1 && echo "✓ odeme-guvenli.sql iki kez sorunsuz"
 run test/odeme_guvenli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Push belirteci tek sahip (iki kez: yeniden çalıştırılabilir olmalı)
+run push-belirteci.sql > /dev/null 2>&1 && run push-belirteci.sql > /dev/null 2>&1 && echo "✓ push-belirteci.sql iki kez sorunsuz"
+run test/push_belirteci_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
