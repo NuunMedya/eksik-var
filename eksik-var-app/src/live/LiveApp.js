@@ -1242,7 +1242,12 @@ export default function LiveApp() {
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)} onLeaveWaitlist={leaveWaitlist}
                 onConfirmJoin={(appId) => confirmJoin(appId, { inline: true })} onWithdraw={(ev2) => withdrawApp(ev2)}
                 onSwapToWaitlist={(ev2) => withdrawApp(ev2, { baslik: "Yer doldu", mesaj: "Başvurun geri çekilip yedek listesine yazılacaksın. Yer açılınca 2 saatlik onay teklifi gelir.", dugme: "Yedek ol", sonra: () => setWaitEvent(ev2) })}
-                similarEvents={benzerMaclar(activeEvent, events)} onSimilar={(ev2) => { setSearchSeed({ q: ev2.district || ev2.city || "", cat: ev2.cat, n: Date.now() }); setTab("search"); setView({ name: "root" }); }}
+                similarEvents={benzerMaclar(activeEvent, events)} onSimilar={(ev2) => {
+                  // İlçe varsa Arama ilçe + branşla açılır; ilçesiz maçta şehir adı metin aramasında eşleşmez → şehrin maç akışı (Ana sayfa)
+                  if (ev2.district) { setSearchSeed({ q: ev2.district, cat: ev2.cat, n: Date.now() }); setTab("search"); }
+                  else setTab("home");
+                  setView({ name: "root" });
+                }}
                 onBack={() => setView({ name: "root" })} onApply={() => setView({ name: "apply", id: activeEvent.id })}
                 onApprove={approveApp} onReject={rejectApp} onGoChat={(id) => { if (chats.some((c) => c.id === id)) { openChat(id); return; } const g = groupFor(activeEvent); openChat(g ? g.id : id); }} />
             </View>
