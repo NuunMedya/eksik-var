@@ -1010,7 +1010,7 @@ export default function LiveApp() {
   useEffect(() => {
     if (!meId || !me) return;
     api.listLeagues(me.cityId || null)
-      .then((ls) => { setLeagues(ls); if (ls.length) api.leagueSeen(ls.map((l) => l.id)).catch(() => {}); })
+      .then(setLeagues)   // gösterim artık kart ekranda göründüğünde sayılır (ligGoruldu)
       .catch(() => { /* tablo yoksa ya da ağ hatası: mevcut listeyi koru */ });
   }, [meId, me && me.cityId]);
   const refreshSlots = useCallback(async () => {
@@ -1045,6 +1045,14 @@ export default function LiveApp() {
       { text: t("Vazgeç"), style: "cancel" },
     ]);
   };
+  // Lig kartı gerçekten görüldü (%50'si en az 1 sn ekranda): oturumda ilan başına günde bir kez gönder; sunucu da kişi-gün tekilleştirir
+  const ligGorulen = useRef(new Set());
+  const ligGoruldu = useCallback((lig) => {
+    const anahtar = `${lig.id}:${new Date().toDateString()}`;
+    if (ligGorulen.current.has(anahtar)) return;
+    ligGorulen.current.add(anahtar);
+    api.leagueSeen([lig.id]).catch(() => { /* sayaç; akışı kesme */ });
+  }, []);
   const ligAc = (lig) => { api.leagueClick(lig.id).catch(() => {}); if (lig.link) Linking.openURL(lig.link).catch(() => showToast(t("Bağlantı açılamadı"))); };
 
   /* ---------- yerleşim ---------- */
@@ -1125,7 +1133,7 @@ export default function LiveApp() {
               onAttendance={(id) => setView({ name: "attendance", id })} onChangeCity={changeCity}
               onNotifications={() => setView({ name: "notifications" })} unreadCount={unreadNotifs} blockedIds={blocked.map((b) => b.id)}
               onCreate={() => setView({ name: "create" })} onCreateRakip={() => setView({ name: "create", preset: "rakip" })} onBringTeam={() => setView({ name: "create", preset: "ekip" })} loading={loading} offline={offline}
-              sponsors={sponsors} leagues={leagues} onLeagueApply={ligBasvur} onLeagueOpen={ligAc} slots={slots} onTakeSlot={bosSaatAl}
+              sponsors={sponsors} leagues={leagues} onLeagueApply={ligBasvur} onLeagueOpen={ligAc} onLeagueSeen={ligGoruldu} slots={slots} onTakeSlot={bosSaatAl}
               onSponsor={(sp) => { api.sponsorClick(sp.id).catch(() => {}); Linking.openURL(sp.url).catch(() => showToast(t("Bağlantı açılamadı"))); }}
               market={market} onOpenPlayer={(p) => p.userId === "me" ? setTab("profile") : openProfile({ id: p.userId, name: p.name })}
               onEditListing={() => setView({ name: "editProfile" })}
