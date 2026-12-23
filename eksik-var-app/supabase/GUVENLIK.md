@@ -36,6 +36,7 @@ Fonksiyon başlık/gövdeyi istekten değil `notifications` tablosundan `record.
 - **Güvenilirlik:** "gelmedi" işaretleri, maça <24 saat kala iptal/ayrılma sayaçlara tetikleyiciyle işler.
 - **Hesap silme:** `delete_own_account()` profili anonimleştirir, gelecekteki ilanları iptal eder, IBAN'ı siler; geçmiş maç kayıtları bozulmaz.
 - **Girişsiz (anon) çağrı kapalı:** Fonksiyonların anon EXECUTE yetkisi yoktur; yalnız vitrin fonksiyonları (`public_event`, `public_feed`, `public_stats`, `public_slots`, `public_davetci`) açıktır. Organizatör kontrolleri `organizer_id is distinct from auth.uid()` biçimindedir — `<>` JWT yokken NULL döndüğü için kontrolü atlıyordu. Kurulu projeler için: `yetki-anon.sql`.
+- **Yoklama kodu:** Kod istemcinin okuyamadığı `yoklama_kodlari` tablosundadır (`events.checkin_code` kullanılmaz, hep boş). `open_checkin_code` geçerli kodu aynen döndürür, yenisi yalnız `p_yeni = true` ile. Kod açık maçta kodsuz `check_in` → `kod_gerekli`; `check_in_kodla` hatalı denemeyi sayar (5 hata → 10 dk kilit). Kodsuz "Sahadayım" `participants.checkin_kodlu = false` ile ayrışır. Kurulu projeler için: `yoklama-kodu.sql`.
 - **Misafir:** Yalnız maçın/serinin organizatörü misafir ekler; organizatör kendi maçındaki misafiri silebilir.
 - **Hata sözleşmesi:** Sunucu kısa anahtar döner (`cok_hizli`, `kadro_dolu`, `engellendi`…); uygulama `LiveApp.friendly()` ile Türkçeleştirir.
 
@@ -45,6 +46,6 @@ Fonksiyon başlık/gövdeyi istekten değil `notifications` tablosundan `record.
 supabase/test_local.sh     # PostgreSQL 16 gerekir
 ```
 
-Temiz veritabanında saplama auth şemasını kurar, `setup.sql`'i iki kez koşar (yeniden çalıştırılabilirlik kanıtı), illeri yükler ve 43 güvenlik senaryosunu kullanıcı taklidiyle doğrular: RLS sızıntıları, sahte onay, hız sınırları, çift onay akışı, haftalık seri, MVP kesinleştirme, hesap silme…
+Temiz veritabanında saplama auth şemasını kurar, `setup.sql`'i iki kez koşar (yeniden çalıştırılabilirlik kanıtı), illeri yükler ve 43 güvenlik senaryosunu (+ yoklama kodu, sohbet gizliliği ve ödeme testleri) kullanıcı taklidiyle doğrular: RLS sızıntıları, sahte onay, hız sınırları, çift onay akışı, haftalık seri, MVP kesinleştirme, hesap silme…
 
 > `test/auth_stub.sql` yalnızca yerel test içindir; **Supabase'e yapıştırmayın** (orada gerçek `auth` şeması var).

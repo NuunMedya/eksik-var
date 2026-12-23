@@ -17,6 +17,9 @@ run test/chat_gizli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run odeme-kolay.sql > /dev/null
 run odeme-guvenli.sql > /dev/null 2>&1 && run odeme-guvenli.sql > /dev/null 2>&1 && echo "✓ odeme-guvenli.sql iki kez sorunsuz"
 run test/odeme_guvenli_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Yoklama kodu: göç iki kez (yeniden çalıştırılabilir) → testler
+run yoklama-kodu.sql > /dev/null 2>&1 && run yoklama-kodu.sql > /dev/null 2>&1 && echo "✓ yoklama-kodu.sql iki kez sorunsuz"
+run test/yoklama_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Lig Vitrini: kişi başı günde 1 sayaç (iki kez: yeniden çalıştırılabilir olmalı)
 run test/admin_stub.sql > /dev/null
 run lig-vitrini.sql > /dev/null 2>&1 || run lig-vitrini.sql

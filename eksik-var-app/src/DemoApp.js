@@ -652,8 +652,13 @@ export default function DemoApp() {
     return { ...e, stats: [...others, { id: m.id, name: m.name, goals: sv.goals, assists: sv.assists }] };
   }));
   const shareSummary = (ev) => Share.share({ message: buildMatchSummary(ev, { stats: ev.stats || [], mine: ev.mine }) }).catch(() => {});
-  const openCode = (eventId) => setCheckinCodes((c) => (c[eventId] ? c : { ...c, [eventId]: String(1000 + Math.floor(Math.random() * 9000)) }));
-  const checkInWithCode = (eventId, code) => { if (code.length !== 4) { showToast(t("4 haneli kod")); return; } checkIn(eventId); };
+  const openCode = (eventId, yeni = false) => setCheckinCodes((c) => (c[eventId] && !yeni ? c : { ...c, [eventId]: String(1000 + Math.floor(Math.random() * 9000)) }));
+  const checkInWithCode = (eventId, code) => {
+    if (code.length !== 4) { showToast(t("4 haneli kod")); return { ok: false, sebep: "hata" }; }
+    const dogru = checkinCodes[eventId];
+    if (dogru && dogru !== code) return { ok: false, sebep: "kod_hatali", kalan: 4 };
+    checkIn(eventId); return { ok: true };
+  };
   const seasonFor = (chat) => {
     const evs = events.filter((e) => e.status === "tamamlandi" && (e.id === chat.eventId || (chat.seriesId && e.seriesId === chat.seriesId)));
     const acc = {};

@@ -26,6 +26,32 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   const scrollRef = useRef(null);
   const codeY = useRef(null);
   const [codeInput, setCodeInput] = React.useState("");
+  const [codeErr, setCodeErr] = React.useState(null);        // alan altı hata: "Kod hatalı (kalan deneme 3)"
+  const [kilitBitis, setKilitBitis] = React.useState(null);  // çok hatalı denemede sunucu kilidi (ms)
+  const [kodGonderiliyor, setKodGonderiliyor] = React.useState(false);
+  const [simdi, setSimdi] = React.useState(Date.now());
+  React.useEffect(() => {
+    if (!kilitBitis) return undefined;
+    const id = setInterval(() => { const n = Date.now(); setSimdi(n); if (n >= kilitBitis) { setKilitBitis(null); setCodeErr(null); } }, 1000);
+    return () => clearInterval(id);
+  }, [kilitBitis]);
+  const kilitKalan = kilitBitis ? Math.max(0, Math.ceil((kilitBitis - simdi) / 1000)) : 0;
+  const kilitMetni = kilitKalan ? `${Math.floor(kilitKalan / 60)}:${String(kilitKalan % 60).padStart(2, "0")}` : "";
+  const kodlaGonder = async () => {
+    if (kodGonderiliyor || kilitBitis) return;
+    if (codeInput.length !== 4) { setCodeErr(t("Sahadaki 4 haneli kodu gir")); return; }
+    setKodGonderiliyor(true);
+    try {
+      const r = (await onCheckInWithCode(ev.id, codeInput)) || { ok: true };
+      if (r.ok) { setCodeErr(null); setCodeInput(""); }
+      else if (r.sebep === "kilitli") { setKilitBitis(r.kilitBitis ? new Date(r.kilitBitis).getTime() : Date.now() + 600000); setSimdi(Date.now()); setCodeErr("kilit"); setCodeInput(""); }
+      else if (r.sebep === "kod_hatali") setCodeErr(t("Kod hatalı (kalan deneme {p0})", { p0: r.kalan != null ? r.kalan : "?" }));
+    } finally { setKodGonderiliyor(false); }
+  };
+  const yeniKodSor = () => Alert.alert(t("Yeni kod üretilsin mi?"), t("Eski kod hemen geçersiz olur; kodu henüz girmeyenlere yenisini söylemen gerekir."), [
+    { text: t("Vazgeç"), style: "cancel" },
+    { text: t("Yeni kod üret"), style: "destructive", onPress: () => onOpenCode(ev.id, true) },
+  ]);
   const [openStats, setOpenStats] = React.useState(false);
   const stats = ev.stats || [];
   const statOf = (id) => stats.find((x) => x.id === id) || { goals: 0, assists: 0 };
@@ -119,7 +145,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
     if (!action) return;
     switch (action.kind) {
       case "share": return rakip ? onShare(ev) : paylasSec();
-      case "code": // kod varsa yeniden üretme (eskisi geçersiz olur); kartı görünür yap
+      case "code": // sunucu geçerli kodu aynen döndürür; yeni kod yalnız onaylı "Yeni kod üret" ile
         if (!checkinCode) onOpenCode(ev.id);
         if (codeY.current != null && scrollRef.current) scrollRef.current.scrollTo({ y: Math.max(0, codeY.current - 16), animated: true });
         return undefined;
@@ -444,11 +470,31 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
               <Ionicons name="checkmark-circle" size={18} color={C.turfText} /><Text style={[st.ctaText, { color: C.turfText }]}>{t("Sahadayım dedin ✓ · organizatör yoklamada görür")}</Text>
             </View>
           ) : (
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-              <TextInput value={codeInput} onChangeText={(t) => setCodeInput(t.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" placeholder={t("Kod")} placeholderTextColor={C.placeholder} style={[st.scoreInput, { width: 84 }]} maxLength={4} />
-              <TouchableOpacity onPress={() => (codeInput.length === 4 ? onCheckInWithCode(ev.id, codeInput) : onCheckIn(ev.id))} style={[st.cta, { backgroundColor: C.pitch, flex: 1, flexDirection: "row", justifyContent: "center", gap: 8 }]}>
-                <Ionicons name="location" size={18} color="#fff" /><Text style={st.ctaText}>{codeInput.length === 4 ? "Kodla sahadayım" : "Sahadayım"}</Text>
-              </TouchableOpacity>
+            <View style={{ marginTop: 10 }}>
+              {ev.kodAcik && <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginBottom: 6 }}>{t("Organizatör yoklama kodu açtı · sahada söylenen kodu gir")}</Text>}
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <TextInput testID="sahadayim-kod" value={codeInput} editable={!kilitBitis}
+                  onChangeText={(x) => { setCodeInput(x.replace(/\D/g, "").slice(0, 4)); if (codeErr && codeErr !== "kilit") setCodeErr(null); }}
+                  keyboardType="number-pad" placeholder={t("Kod")} placeholderTextColor={C.placeholder} maxLength={4}
+                  accessibilityLabel={t("Yoklama kodu")}
+                  style={[st.scoreInput, { width: 84 }, codeErr && { borderColor: C.danger, borderWidth: 1.5 }]} />
+                {(() => {
+                  const kodla = ev.kodAcik || codeInput.length > 0;      // kod açıksa kodsuz yol yok
+                  const pasif = !!kilitBitis || kodGonderiliyor || (ev.kodAcik && codeInput.length !== 4);
+                  return (
+                    <TouchableOpacity testID="sahadayim-gonder" disabled={pasif} accessibilityState={{ disabled: pasif }}
+                      onPress={() => (kodla ? kodlaGonder() : onCheckIn(ev.id))}
+                      style={[st.cta, { backgroundColor: C.pitch, flex: 1, flexDirection: "row", justifyContent: "center", gap: 8 }, pasif && { opacity: 0.45 }]}>
+                      <Ionicons name="location" size={18} color="#fff" /><Text style={st.ctaText}>{kodla ? t("Kodla sahadayım") : t("Sahadayım")}</Text>
+                    </TouchableOpacity>
+                  );
+                })()}
+              </View>
+              {codeErr ? (
+                <Text testID="sahadayim-hata" accessibilityLiveRegion="polite" style={{ fontSize: 12.5, fontWeight: "700", color: C.danger, marginTop: 6 }}>
+                  {codeErr === "kilit" ? t("Çok fazla hatalı deneme · {p0} sonra tekrar dene", { p0: kilitMetni }) : codeErr}
+                </Text>
+              ) : null}
             </View>
           )
         )}
@@ -458,7 +504,10 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
             {checkinCode ? (
               <>
                 <Text style={{ fontSize: 44, fontWeight: "900", color: C.turfText, letterSpacing: 8, marginTop: 6 }}>{checkinCode}</Text>
-                <Text style={{ fontSize: 12, color: C.faint, textAlign: "center" }}>Gelenler bu kodu "Sahadayım" kutusuna girer; yoklamada "sahadayım dedi" olarak görünürler. Kod 6 saat geçerli.</Text>
+                <Text style={{ fontSize: 12, color: C.faint, textAlign: "center" }}>Gelenler bu kodu "Sahadayım" kutusuna girer; yoklamada "kodla sahadayım dedi" olarak görünürler. Kod 6 saat geçerli; karta yeniden basınca aynı kod görünür.</Text>
+                <TouchableOpacity testID="yeni-kod" onPress={yeniKodSor} hitSlop={8} style={{ marginTop: 8 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: "800", color: C.pitch }}>{t("↻ Yeni kod üret")}</Text>
+                </TouchableOpacity>
               </>
             ) : (
               <Text style={{ fontSize: 13, fontWeight: "800", color: C.pitch, marginTop: 6 }}>{t("Kodu göster · sahada söyle, herkes girsin")}</Text>
