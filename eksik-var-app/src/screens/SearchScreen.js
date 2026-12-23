@@ -179,7 +179,7 @@ export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestion
             placeholderTextColor={C.placeholder} style={st.input}
           />
           {q.length > 0 && (
-            <TouchableOpacity onPress={() => setQ("")}><Ionicons name="close-circle" size={18} color={C.faint} /></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Aramayı temizle")} onPress={() => setQ("")}><Ionicons name="close-circle" size={18} color={C.faint} /></TouchableOpacity>
           )}
         </View>
         <View style={st.segments}>

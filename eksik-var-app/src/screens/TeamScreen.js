@@ -5,7 +5,7 @@ import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { relInfo, relColor } from "../data";
 import { teamRecord, formDots, opponentTable, EMBLEM_ICONS, EMBLEM_COLORS } from "../team";
-import { Avatar, Field, Input, BACK_ICON } from "../components";
+import { Avatar, Field, Input, BACK_ICON, IconButton } from "../components";
 
 // g/b/m → etiket ve renk (İngilizcede W/D/L; t() çevirir)
 const RES = {
@@ -117,11 +117,9 @@ export default function TeamScreen({ team, user, roster = [], weeklyEvent = null
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
-        <TouchableOpacity onPress={onBack} style={st.back}>
-          <Ionicons name={BACK_ICON} size={24} color="#fff" />
-        </TouchableOpacity>
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} style={st.back} />
         {isCaptain && (
-          <TouchableOpacity onPress={() => setEditing(true)} style={st.edit}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Düzenle")} onPress={() => setEditing(true)} style={st.edit}>
             <Ionicons name="create-outline" size={20} color="#fff" />
           </TouchableOpacity>
         )}
@@ -245,7 +243,7 @@ export default function TeamScreen({ team, user, roster = [], weeklyEvent = null
 
 const mkSt = () => StyleSheet.create({
   header: { backgroundColor: C.turf, alignItems: "center", paddingTop: 14, paddingBottom: 22 },
-  back: { position: "absolute", left: 10, top: 10, padding: 6, zIndex: 2 },
+  back: { position: "absolute", left: 4, top: 4, zIndex: 2 },
   edit: { position: "absolute", right: 12, top: 12, padding: 6, zIndex: 2 },
   name: { color: "#fff", fontWeight: "900", fontSize: 20, marginTop: 8 },
   statsRow: { flexDirection: "row", gap: 8, paddingHorizontal: 18, marginTop: -14 },

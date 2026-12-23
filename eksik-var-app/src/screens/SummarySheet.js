@@ -16,7 +16,7 @@ export default function SummarySheet({ digest, onClose, onOpenEvent = () => {}, 
         <View style={st.sheet}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={{ fontSize: 17, fontWeight: "900", color: C.ink }}>📬 {t("Haftalık özet")}</Text>
-            <TouchableOpacity onPress={onClose} style={{ padding: 4 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={onClose} style={{ padding: 4 }}>
               <Ionicons name="close" size={22} color={C.faint} />
             </TouchableOpacity>
           </View>

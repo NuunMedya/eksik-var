@@ -1316,7 +1316,7 @@ export default function DemoApp() {
                 <Text style={[st.tabLabel, { color: tab === "search" ? C.turfText : C.gray }]}>{t("tab.search")}</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={st.fab} onPress={() => setView({ name: view.name === "hub" ? "root" : "hub" })}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Oluştur")} style={st.fab} onPress={() => setView({ name: view.name === "hub" ? "root" : "hub" })}>
                 <Ionicons name="add" size={28} color="#fff" />
               </TouchableOpacity>
 
