@@ -11,7 +11,7 @@ const SITE = "https://eksikvarapp.com";
 // İlçe sayfası üretilen iller (uygulamanın aktif olduğu şehirler); diğer iller yalnızca il sayfası alır
 const ILCELI = ["Ankara", "İstanbul", "İzmir", "Bursa"];
 // Sayfa kökünde çakışmaması gereken yollar
-const AYRIK = new Set(["e", "docs", "yonetim", "gizlilik", "hesap-silme", "index", "assets"]);
+const AYRIK = new Set(["e", "docs", "yonetim", "gizlilik", "hesap-silme", "kullanim-sartlari", "kvkk", "index", "assets"]);
 
 const slug = (s) => s.normalize("NFC")
   .replace(/İ/g, "i").replace(/I/g, "i").replace(/ı/g, "i").replace(/Ş/g, "s").replace(/ş/g, "s").replace(/Ğ/g, "g").replace(/ğ/g, "g")

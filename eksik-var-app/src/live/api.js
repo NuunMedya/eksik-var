@@ -946,6 +946,13 @@ export async function reportUser(meId, otherId, reason, description = null, even
   const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: otherId, reason, description, event_id: eventId });
   if (error) throw error;
 }
+// Keşfet içerik şikayeti: gönderi ya da yorum. Şikayet edilen kişi sunucuda içeriğin sahibinden alınır;
+// içerik şikayet edene hemen gizlenir (RLS).
+export async function reportContent(meId, { postId = null, commentId = null, authorId }, reason) {
+  const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: authorId, reason,
+    post_id: postId, comment_id: commentId });
+  if (error) throw error;
+}
 export async function rateTeammates(meId, eventId, ratings) {
   const rows = Object.entries(ratings).filter(([, r]) => r.stars > 0)
     .map(([ratedId, r]) => ({ event_id: eventId, rater_id: meId, rated_id: ratedId, score: r.stars, comment: (r.comment || "").trim() || null }));

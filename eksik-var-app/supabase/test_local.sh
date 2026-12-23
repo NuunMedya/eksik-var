@@ -32,3 +32,7 @@ run test/push_belirteci_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run gorev-arayan.sql > /dev/null 2>&1 || run gorev-arayan.sql
 run gorev-kosul.sql > /dev/null 2>&1 && run gorev-kosul.sql > /dev/null 2>&1 && echo "✓ gorev-kosul.sql iki kez sorunsuz" || run gorev-kosul.sql
 run test/gorev_kosul_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Keşfet içerik şikayeti + iki yönlü engel süzgeci (iki kez: yeniden çalıştırılabilir olmalı)
+run test/admin_stub.sql > /dev/null
+run icerik-sikayet.sql > /dev/null 2>&1 && run icerik-sikayet.sql > /dev/null 2>&1 && echo "✓ icerik-sikayet.sql iki kez sorunsuz" || run icerik-sikayet.sql
+run test/icerik_sikayet_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'

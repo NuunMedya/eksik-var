@@ -352,7 +352,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
 
         <Text style={st.section}>{t("settings.legal")}</Text>
         <View style={st.card}>
-          {[["Gizlilik Politikası", "https://eksikvarapp.com/gizlilik.html"], ["KVKK Aydınlatma Metni", "https://eksikvarapp.com/gizlilik.html"], ["Hesap silme", "https://eksikvarapp.com/hesap-silme.html"]].map(([ad, u]) => (
+          {[["Gizlilik Politikası", "https://eksikvarapp.com/gizlilik.html"], ["KVKK Aydınlatma Metni", "https://eksikvarapp.com/kvkk.html"], ["Kullanım Koşulları", "https://eksikvarapp.com/kullanim-sartlari.html"], ["Hesap silme", "https://eksikvarapp.com/hesap-silme.html"]].map(([ad, u]) => (
             <TouchableOpacity key={ad} onPress={() => open(u)} style={st.row}>
               <Ionicons name="document-text-outline" size={18} color={C.turfText} style={{ width: 26 }} />
               <Text style={{ flex: 1, fontWeight: "700", fontSize: 14, color: C.ink }}>{ad}</Text>
