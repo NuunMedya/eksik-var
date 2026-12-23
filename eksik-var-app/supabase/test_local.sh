@@ -32,3 +32,6 @@ run test/push_belirteci_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run gorev-arayan.sql > /dev/null 2>&1 || run gorev-arayan.sql
 run gorev-kosul.sql > /dev/null 2>&1 && run gorev-kosul.sql > /dev/null 2>&1 && echo "✓ gorev-kosul.sql iki kez sorunsuz" || run gorev-kosul.sql
 run test/gorev_kosul_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Başvuru koruması: istemci status/onay/sunucu alanlarını taklit edemez (iki kez: yeniden çalıştırılabilir olmalı)
+run basvuru-koruma.sql > /dev/null 2>&1 && run basvuru-koruma.sql > /dev/null 2>&1 && echo "✓ basvuru-koruma.sql iki kez sorunsuz" || run basvuru-koruma.sql
+run test/basvuru_koruma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'

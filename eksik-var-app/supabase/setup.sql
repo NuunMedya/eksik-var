@@ -1451,7 +1451,7 @@ grant update (attendance) on public.participants to authenticated;
 -- applications: taraflar yalnız onay/karar alanlarını değiştirir
 revoke insert, update on public.applications from authenticated;
 grant insert (event_id, applicant_id, message, position) on public.applications to authenticated;
-grant update (status, organizer_approved, applicant_approved, position, offer_expires_at) on public.applications to authenticated;
+grant update (status, organizer_approved, applicant_approved, position) on public.applications to authenticated;   -- offer_expires_at yalnız sunucuda (basvuru-koruma.sql)
 
 -- polls: istemci yalnız kapatır
 revoke insert, update on public.polls from authenticated;
@@ -1472,17 +1472,51 @@ grant update (status, answered_at, ended_at) on public.calls to authenticated;
 -- 10) Başvuru güncellemesinde taraf denetimi (karşı tarafın onayı taklit edilemez)
 -- ---------------------------------------------------------------------------
 create or replace function public.trg_application_party_guard() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security invoker set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_app boolean; v_org boolean;
 begin
-  if auth.uid() is null then return new; end if;              -- definer RPC'leri serbest
-  if auth.uid() = new.applicant_id and new.organizer_approved and not old.organizer_approved then
+  -- definer RPC'ler/tetikleyiciler sahibin rolüyle çalışır: sistem yolu serbest
+  if current_user not in ('authenticated', 'anon') then return new; end if;
+  if v_uid is null then perform public.hata('yetki_yok'); end if;
+  v_app := v_uid = old.applicant_id;
+  v_org := coalesce(public.organizatoru_mu(old.event_id, v_uid), false);
+  if not (v_app or v_org) then perform public.hata('yetki_yok'); end if;
+
+  -- değişmez alanlar
+  if new.event_id is distinct from old.event_id or new.applicant_id is distinct from old.applicant_id
+     or new.invited_by is distinct from old.invited_by or new.from_waitlist is distinct from old.from_waitlist
+     or new.offer_expires_at is distinct from old.offer_expires_at
+     or new.conversation_id is distinct from old.conversation_id or new.created_at is distinct from old.created_at then
     perform public.hata('yetki_yok');
   end if;
-  if auth.uid() <> new.applicant_id and new.applicant_approved and not old.applicant_approved then
+
+  -- onaylar: her taraf yalnız kendi onayını, yalnız bekleyen başvuruda
+  if new.organizer_approved is distinct from old.organizer_approved
+     and (not v_org or old.status <> 'beklemede') then
     perform public.hata('yetki_yok');
+  end if;
+  if new.applicant_approved is distinct from old.applicant_approved
+     and (not v_app or old.status <> 'beklemede') then
+    perform public.hata('yetki_yok');
+  end if;
+
+  -- mevki: bekleyen başvuruda organizatör, ya da organizatör onaylamadan önce başvuran
+  if new.position is distinct from old.position
+     and not (old.status = 'beklemede' and (v_org or (v_app and not old.organizer_approved))) then
+    perform public.hata('yetki_yok');
+  end if;
+
+  -- durum: istemci yalnız bekleyen başvuruyu reddeder ya da geri çeker
+  if new.status is distinct from old.status then
+    if old.status <> 'beklemede'
+       or not ((new.status = 'reddedildi' and (v_org or v_app)) or (new.status = 'iptal' and v_app)) then
+      perform public.hata('yetki_yok');
+    end if;
   end if;
   return new;
 end $$;
+
+-- application_party_guard < application_update (alfabetik): koruma, çift onay dönüşümünden ÖNCE çalışır
 drop trigger if exists application_party_guard on public.applications;
 create trigger application_party_guard before update on public.applications
   for each row execute function public.trg_application_party_guard();
