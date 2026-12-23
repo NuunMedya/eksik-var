@@ -224,7 +224,7 @@ export default function DemoApp() {
   /* --- başvuru akışı (katılımcı tarafı) --- */
   const applyToEvent = (ev, note, position = null) => {
     const appId = "app-" + ev.id;
-    setApps((a) => [...a, { id: appId, eventId: ev.id, who: "me", status: "beklemede", position }]);
+    setApps((a) => [...a.filter((x) => x.id !== appId), { id: appId, eventId: ev.id, who: "me", status: "beklemede", position }]);
     const chatId = "dm-" + ev.id;
     setChats((cs) => [
       {
@@ -235,7 +235,7 @@ export default function DemoApp() {
           { id: uid(), from: "me", text: note, time: nowTime() },
         ],
       },
-      ...cs,
+      ...cs.filter((c) => c.id !== chatId),
     ]);
     setView({ name: "root" });
     openChat(chatId);
@@ -916,7 +916,15 @@ export default function DemoApp() {
   const profileUser = view.name === "profile" ? findMember(view.id) : null;
   const activeEvent = view.name === "event" ? events.find((e) => e.id === view.id) : null;
   const applyEvent = view.name === "apply" ? events.find((e) => e.id === view.id) : null;
-  const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me");
+  const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me" && a.status !== "iptal");
+  // Başvuruyu geri çek (demo): durum 'iptal' olur, yeniden başvurulabilir
+  const withdrawApp = (ev) => Alert.alert(t("Başvurun silinsin mi?"), t("Yeniden başvurabilirsin."), [
+    { text: t("Vazgeç"), style: "cancel" },
+    { text: t("Geri çek"), style: "destructive", onPress: () => {
+      setApps((a) => a.map((x) => (x.eventId === ev.id && x.who === "me" && x.status !== "onaylandi" ? { ...x, status: "iptal" } : x)));
+      showToast(t("Başvurun geri çekildi"));
+    } },
+  ]);
   const totalUnread = chats.reduce((s, c) => s + (c.unread || 0), 0);
   const hideTabs = ["event", "chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
   const ustEkran = ["hub", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name) || !!activeEvent || !!call;
@@ -1098,7 +1106,7 @@ export default function DemoApp() {
                 statRoster={rosterWithGuests(activeEvent).filter((m) => (activeEvent.attendance || {})[m.id] !== "gelmedi")} onSetStat={setStat} onShareSummary={shareSummary}
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)}
-                onLeaveWaitlist={leaveWaitlist}
+                onLeaveWaitlist={leaveWaitlist} onWithdraw={withdrawApp}
                 onBack={() => setView({ name: "root" })}
                 onApply={() => setView({ name: "apply", id: activeEvent.id })}
                 onApprove={approveApp}

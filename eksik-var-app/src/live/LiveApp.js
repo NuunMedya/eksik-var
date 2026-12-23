@@ -69,6 +69,7 @@ import EditProfileScreen from "../screens/EditProfileScreen";
 import OnboardingScreen from "../screens/OnboardingScreen";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ApplySheet } from "../screens/sheets";
+import { benzerMaclar } from "../journey";
 
 // Hata mesajlarını kullanıcı diline çevir
 // Sunucunun (supabase/setup.sql) döndürdüğü hata anahtarları → kullanıcı mesajı
@@ -101,7 +102,12 @@ const HATA_MESAJI = {
   grup_yok:             "Bu maçın grup sohbeti bulunamadı",
   gecersiz_dekont:      "Dekont yüklenemedi, fotoğrafı yeniden seçip tekrar dene",
   misafir_yetki_yok:    "Bu maça yalnız organizatör misafir ekleyebilir",
+  basvuru_geri_cekilemez: "Bu başvuru artık geri çekilemez",
+  BASVURU_YOK:          "Başvurun bulunamadı",
 };
+
+// Ağ hatası mı? (fetch düştü / zaman aşımı) — sunucu hatalarından ayrı gösterilir
+const agHatasi = (e) => /Network request failed|Failed to fetch|fetch failed|NetworkError|timeout|ECONN|ENOTFOUND/i.test((e && e.message) || String(e || ""));
 
 const friendly = (e) => {
   const m = (e && e.message) || String(e);
@@ -356,6 +362,7 @@ export default function LiveApp() {
   const [recentSearches, setRecentSearches] = useState([]);
   const [inviteTarget, setInviteTarget] = useState(null);
   const [waitEvent, setWaitEvent] = useState(null);
+  const [searchSeed, setSearchSeed] = useState(null);     // "Benzer maçlara bak": Arama maçlar sekmesi, ilçe + branş süzgeci
 
   const viewRef = useRef(view);
   const timers = useRef([]);
@@ -593,7 +600,8 @@ export default function LiveApp() {
   const BLOCK_RULES = { canMessage: false, canCall: false, messageReason: "Bu kişiyi engelledin", callReason: "Bu kişiyi engelledin" };
   const rulesFor = (chat) => (!chat || chat.type !== "birebir") ? null : isBlocked(chat.otherId) ? BLOCK_RULES : contactRules(chat.other, sharesSquad(chat.otherId), !!chat.eventId);
   const rulesForMember = (member) => isBlocked(member.id) ? BLOCK_RULES : contactRules(member && member.contact ? member : null, sharesSquad(member.id), false);
-  const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me");
+  // Geri çekilmiş başvuru yok sayılır (oyuncu yeniden başvurabilir)
+  const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me" && a.status !== "iptal");
 
   const openChat = (id) => {
     const c = chats.find((x) => x.id === id);
@@ -608,23 +616,42 @@ export default function LiveApp() {
     if (applyingRef.current) return;
     applyingRef.current = true;
     try {
-      const r = await api.applyToEvent(meId, ev.id, note, position);
+      await api.applyToEvent(meId, ev.id, note, position);
       olay("basvuru", { brans: ev.cat, mevki: position || null, ucretli: ev.price > 0 });
       const a = await refreshApps();
-      const liste = await api.listChats(meId, a);
-      setChats(liste);
-      const hedef = r.conversation_id && liste.find((c) => String(c.id) === String(r.conversation_id));
-      setTab("chats");
-      if (hedef) { setView({ name: "chat", id: hedef.id }); }
-      else { setView({ name: "root" }); }
+      await refreshChats(undefined, a);
+      // Maç ekranında kal: "Başvuru durumu" kartı güncellenir; sohbet kartın içinden ikincil bağlantı
+      setView({ name: "event", id: ev.id });
       showToast(t("Başvurun iletildi 👋"));
     } catch (e) { fail(e); }
     finally { applyingRef.current = false; }
   };
-  const confirmJoin = async (appId) => {
-    try { await api.setApplication(appId, { applicant_approved: true }); const a = await refreshApps(); await Promise.all([refreshEvents(), refreshChats(undefined, a)]); showToast(t("Kadrodasın 🎉")); setTimeout(askPush, 1200); }
-    catch (e) { fail(e); }
+  // Son onay: sohbet kartı ve maç detayı aynı yolu kullanır; kilit çift dokunuşta ikinci isteği keser.
+  // Dönüş: "ok" | "ag" (bağlantı koptu — detay kart içinde gösterir) | "hata" (toast gösterildi)
+  const confirmingRef = useRef(false);
+  const confirmJoin = async (appId, { inline = false } = {}) => {
+    if (confirmingRef.current) return "hata";
+    confirmingRef.current = true;
+    try { await api.setApplication(appId, { applicant_approved: true }); const a = await refreshApps(); await Promise.all([refreshEvents(), refreshChats(undefined, a)]); showToast(t("Kadrodasın 🎉")); setTimeout(askPush, 1200); return "ok"; }
+    catch (e) { if (inline && agHatasi(e)) { hata(e); return "ag"; } fail(e); return "hata"; }
+    finally { confirmingRef.current = false; }
   };
+  // Başvuruyu geri çek (beklemede ya da organizatör onaylamış): onay sorulur, yeniden başvurulabilir
+  const withdrawApp = (ev, { sonra = null, baslik = "Başvurun silinsin mi?", mesaj = "Yeniden başvurabilirsin.", dugme = "Geri çek" } = {}) => new Promise((resolve) => {
+    Alert.alert(t(baslik), t(mesaj), [
+      { text: t("Vazgeç"), style: "cancel", onPress: () => resolve(false) },
+      { text: t(dugme), style: "destructive", onPress: async () => {
+        try {
+          await api.withdrawApplication(ev.id);
+          const a = await refreshApps(); await Promise.all([refreshEvents(), refreshChats(undefined, a)]);
+          if (sonra) sonra(); else showToast(t("Başvurun geri çekildi"));
+          resolve(true);
+        } catch (e) {
+          fail((e && e.message || "").includes("DURUM_UYGUN_DEGIL") ? new Error("basvuru_geri_cekilemez") : e); resolve(false);
+        }
+      } },
+    ]);
+  });
   const approveApp = async (appId) => {
     try { await api.setApplication(appId, { organizer_approved: true }); await refreshApps(); showToast(t("Onayladın · karşı tarafın son onayı bekleniyor")); }
     catch (e) { fail(e); }
@@ -1150,7 +1177,7 @@ export default function LiveApp() {
               onOfferPlayer={teklifGonder} />
           )}
           {tab === "search" && !ustEkran && (
-            <SearchScreen onSearchUsers={searchUsers} onSearchEvents={searchEvents} suggestions={suggestions}
+            <SearchScreen key={searchSeed ? "seed-" + searchSeed.n : "arama"} seed={searchSeed} onSearchUsers={searchUsers} onSearchEvents={searchEvents} suggestions={suggestions}
               onCommentsPost={acYorumlar}
               onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 2200, initial: p.caption || "" }], onSubmit: async ({ caption }) => { try { await api.updatePostCaption(p.id, caption); refreshPosts(); showToast(t("Kaydedildi ✓")); } catch (e) { fail(e); throw e; } } })}
               onArchivePost={async (p) => { try { await api.archivePost(p.id); refreshPosts(); showToast(t("Arşivlendi 🗄")); } catch (e) { fail(e); } }}
@@ -1213,8 +1240,11 @@ export default function LiveApp() {
                 statRoster={rosterWithGuests(activeEvent)} onSetStat={setStat} onShareSummary={shareSummary}
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)} onLeaveWaitlist={leaveWaitlist}
+                onConfirmJoin={(appId) => confirmJoin(appId, { inline: true })} onWithdraw={(ev2) => withdrawApp(ev2)}
+                onSwapToWaitlist={(ev2) => withdrawApp(ev2, { baslik: "Yer doldu", mesaj: "Başvurun geri çekilip yedek listesine yazılacaksın. Yer açılınca 2 saatlik onay teklifi gelir.", dugme: "Yedek ol", sonra: () => setWaitEvent(ev2) })}
+                similarEvents={benzerMaclar(activeEvent, events)} onSimilar={(ev2) => { setSearchSeed({ q: ev2.district || ev2.city || "", cat: ev2.cat, n: Date.now() }); setTab("search"); setView({ name: "root" }); }}
                 onBack={() => setView({ name: "root" })} onApply={() => setView({ name: "apply", id: activeEvent.id })}
-                onApprove={approveApp} onReject={rejectApp} onGoChat={(id) => { const g = groupFor(activeEvent); openChat(g ? g.id : id); }} />
+                onApprove={approveApp} onReject={rejectApp} onGoChat={(id) => { if (chats.some((c) => c.id === id)) { openChat(id); return; } const g = groupFor(activeEvent); openChat(g ? g.id : id); }} />
             </View>
           )}
           {view.name === "create" && (

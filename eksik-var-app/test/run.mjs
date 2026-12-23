@@ -404,6 +404,47 @@ t("nextStepFor: sıradaki adım metni", () => {
   assert.equal(jr.nextStepFor({ joined: true }, { phase: "dolu" }).title, "Kadrodasın");
   assert.equal(jr.nextStepFor({ needed: 2, filled: 2, status: "doldu" }, { phase: "dolu" }).title, "Kadro dolu");
 });
+t("Başvuru durumu: beklemede / orgBekliyor / reddedildi / iptal ayrı ana düğme ve kart", () => {
+  const p = { mine: false, needed: 3, filled: 1, status: "acik", price: 150, district: "Keçiören", city: "Ankara", org: { name: "Mert Kaya" } };
+  const a = (ev, status, extra = {}) => jr.primaryActionFor(ev, { phase: "acik", myApp: { status, ...extra } });
+  // beklemede: sohbet + geri çek
+  assert.equal(a(p, "beklemede").kind, "applied"); assert.equal(a(p, "beklemede").label, "Sohbete git"); assert.equal(a(p, "beklemede").canWithdraw, true);
+  // organizatör onayladı: son onay detayda
+  assert.equal(a(p, "orgBekliyor").kind, "confirm"); assert.equal(a(p, "orgBekliyor").label, "Onayla ve kadroya katıl"); assert.equal(a(p, "orgBekliyor").canDecline, true);
+  assert.equal(a({ ...p, filled: 3, status: "doldu" }, "orgBekliyor").kind, "swapWaitlist");
+  assert.equal(a(p, "orgBekliyor", { invited: true }).kind, "invite");       // davet kendi akışında
+  // reddedilen "Başvurun iletildi" görmez
+  assert.equal(a(p, "reddedildi").kind, "similar"); assert.notEqual(a(p, "reddedildi").label, "Başvurun iletildi · Sohbete git");
+  assert.equal(jr.nextStepFor(p, { phase: "acik", myApp: { status: "reddedildi" } }).title, "Bu kadroya alınmadın");
+  assert.equal(jr.nextStepFor(p, { phase: "acik", myApp: { status: "orgBekliyor" } }).title, "Mert seni onayladı");
+  // geri çekilen başvuru yok sayılır → yeniden başvur
+  assert.equal(a(p, "iptal").kind, "apply");
+  assert.equal(jr.nextStepFor(p, { phase: "acik", myApp: { status: "iptal" } }).next, "başvur, organizatör onaylasın");
+  // kart
+  const c = (status, extra = {}, ctx = {}) => jr.applicationCardFor(p, { phase: "acik", myApp: { status, ...extra }, ...ctx });
+  assert.equal(c("beklemede").state, "bekliyor"); assert.equal(c("beklemede").title, "Başvurun Mert'te");
+  assert.equal(c("orgBekliyor").state, "onaylandi"); assert.equal(c("orgBekliyor").title, "Mert seni onayladı");
+  assert.ok(c("orgBekliyor").warn.includes("önce Mert'e yaz"));
+  assert.equal(c("reddedildi", {}, { similarCount: 3 }).sub, "Keçiören'de bu hafta 3 maç daha var");
+  assert.equal(c("reddedildi").sub, "Başka bir kadroya göz at");
+  assert.equal(c("iptal"), null); assert.equal(c("orgBekliyor", { invited: true }), null);
+  assert.equal(jr.applicationCardFor({ ...p, joined: true }, { phase: "acik", myApp: { status: "onaylandi" } }), null);
+  assert.equal(jr.applicationCardFor(p, { phase: "acik", myApp: null }), null);
+});
+t("bulunmaEki / yonelmeEki: Türkçe ekler", () => {
+  assert.equal(jr.bulunmaEki("Keçiören"), "Keçiören'de"); assert.equal(jr.bulunmaEki("Çankaya"), "Çankaya'da");
+  assert.equal(jr.bulunmaEki("Sincan"), "Sincan'da"); assert.equal(jr.bulunmaEki("Mert"), "Mert'te"); assert.equal(jr.bulunmaEki("Burak"), "Burak'ta");
+  assert.equal(jr.yonelmeEki("Mert"), "Mert'e"); assert.equal(jr.yonelmeEki("Burak"), "Burak'a");
+  assert.equal(jr.yonelmeEki("Ali"), "Ali'ye"); assert.equal(jr.yonelmeEki("Oya"), "Oya'ya");
+});
+t("benzerMaclar: aynı branş + ilçe, açık, önümüzdeki 7 gün", () => {
+  const now = new Date("2026-12-23T12:00:00");
+  const ev = { id: "x", cat: 1, district: "Keçiören", city: "Ankara" };
+  const e = (id, o = {}) => ({ id, cat: 1, district: "Keçiören", city: "Ankara", status: "acik", dateISO: "2026-12-25", time: "21:00", ...o });
+  const list = [e("x"), e("a"), e("b", { dateISO: "2027-01-05" }), e("c", { district: "Çankaya" }), e("d", { cat: 2 }), e("f", { status: "doldu" }),
+    e("g", { mine: true }), e("h", { joined: true }), e("i", { dateISO: "2026-12-23", time: "10:00" }), e("j", { dateISO: "2026-12-29", time: "20:00" })];
+  assert.deepEqual(jr.benzerMaclar(ev, list, now).map((x) => x.id), ["a", "j"]);
+});
 t("chatYolu / sesParse: gizli kova yolu eski adresten ve çıplak yoldan çıkar", () => {
   const u = "8c1f5b6e-0000-4000-8000-000000000001";
   assert.equal(d.chatYolu(`https://x.supabase.co/storage/v1/object/public/chat/${u}/1700.jpg`), `${u}/1700.jpg`);
