@@ -630,18 +630,23 @@ drop trigger if exists participant_after_delete on public.participants;
 create trigger participant_after_delete after delete on public.participants
   for each row execute function public.trg_participant_after_delete();
 
--- Yoklama değişince güvenilirlik sayaçları yeniden hesaplanır
+-- Yoklama/ödeme değişince güvenilirlik yeniden hesaplanır. guven_hesapla kuruluysa (guven-vitrini.sql) onu çağırır;
+-- böylece setup.sql yeniden çalışsa da güven puanı tetikleyicisi eski sürüme dönmez (kurulum-sapma-onar.sql ile aynı).
 create or replace function public.trg_participant_attendance() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.attendance is distinct from old.attendance then
-    update public.users u set
-      events_joined  = s.j, no_show_count = s.n,
-      reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
-    from (select count(*) filter (where attendance = 'katildi') j,
-                 count(*) filter (where attendance = 'gelmedi') n
-            from public.participants where user_id = new.user_id) s
-    where u.id = new.user_id;
+  if new.attendance is distinct from old.attendance or new.payment_status is distinct from old.payment_status then
+    if to_regprocedure('public.guven_hesapla(uuid)') is not null then
+      execute 'select public.guven_hesapla($1)' using new.user_id;
+    elsif new.attendance is distinct from old.attendance then
+      update public.users u set
+        events_joined  = s.j, no_show_count = s.n,
+        reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
+      from (select count(*) filter (where attendance = 'katildi') j,
+                   count(*) filter (where attendance = 'gelmedi') n
+              from public.participants where user_id = new.user_id) s
+      where u.id = new.user_id;
+    end if;
   end if;
   return new;
 end $$;
@@ -1443,6 +1448,29 @@ grant insert (organizer_id, category_id, city_id, district_id, title, descriptio
 grant update (category_id, city_id, district_id, title, description, venue_name, event_date,
   total_capacity, needed_count, price_per_person, skill_level, needed_positions, team_name,
   format, venue_mode, cost_mode, offline_regulars, recurrence_until, venue_lat, venue_lng) on public.events to authenticated;
+
+-- Sonraki göçlerin eklediği sütunlar: yukarıdaki revoke onların izinlerini de alır, burada geri verilir
+-- (yalnız var olan sütunlara; ilk kurulumda bu sütunlar henüz yoktur). Ayrıntı: kurulum-sapma-onar.sql
+do $$
+declare c text;
+begin
+  foreach c in array array['guven_puani','kurucu','katilim_seri','odeme_pct','odeme_sayisi','hesap_turu','hesap_onay',
+                           'alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','davet_sayisi'] loop
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = c) then
+      execute format('grant select (%I) on public.users to authenticated', c);
+    end if;
+  end loop;
+  foreach c in array array['alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il'] loop
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = c) then
+      execute format('grant update (%I) on public.users to authenticated', c);
+    end if;
+  end loop;
+  foreach c in array array['gorev_hakem','gorev_medya','total_cost'] loop
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = c) then
+      execute format('grant insert (%1$I), update (%1$I) on public.events to authenticated', c);
+    end if;
+  end loop;
+end $$;
 
 -- participants: istemci yalnız yoklama işaretler (organizatör, RLS ile)
 revoke insert, update on public.participants from authenticated;

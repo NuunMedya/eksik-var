@@ -23,6 +23,15 @@
 
 Fonksiyon başlık/gövdeyi istekten değil `notifications` tablosundan `record.id` ile okur; tabloda olmayan kayıt push üretmez.
 
+### Göç sırası ve setup.sql'i yeniden çalıştırmak
+Sonradan eklenen dosyaların bağımlılık sırası: `gorev-arayan.sql` → `gorev-kosul.sql` → `herkese-acik.sql` (gorev_* sütunlarını okur; `kisa_ad`'ı tanımlar)
+→ `guven-vitrini.sql` / `davet.sql` (`kisa_ad`'ı kullanır) → `koruma-duzelt.sql` → `guven-duzelt.sql`. `eksik-alarmi.sql` ve `odeme-bolustur.sql` sırasızdır.
+
+`setup.sql` artık sonraki göçlerin sütun izinlerini (güven, alarm, davet, hesap türü; ilanlarda gorev_*/total_cost) ve güven puanı
+tetikleyicisini ezmez. Eski bir setup.sql yeniden çalıştırıldıysa ya da emin değilseniz: **`kurulum-sapma-onar.sql` → Run**
+(yeniden çalıştırılabilir; izinleri geri verir, tetikleyiciyi düzeltir, `kisa_ad`'ı ters bölüsüz desene çevirir, herkesin puanını yeniden hesaplar).
+Yerel doğrulama: `test_local.sh` göçlerden sonra setup.sql'i yeniden çalıştırıp `test/kurulum_sapma_testleri.sql`'i koşar.
+
 ## Güvenlik modeli (özet)
 
 **Çift kilit:** Her kural hem satır güvenliği (RLS) hem tetikleyici/RPC katmanında doğrulanır; istemciden gelen hiçbir yazma güvenilmez.
