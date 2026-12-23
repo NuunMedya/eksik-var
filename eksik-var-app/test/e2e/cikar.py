@@ -7,7 +7,7 @@ from _ortak import *
 print("1) Geçici hesaplar + maç + kadroya giriş")
 oT, oId = kayit(None, "Test Organizatör", "cik")
 pT, pId = kayit(None, "Test Oyuncu", "cko")
-s, d = req("POST", "/rest/v1/events", {"organizer_id": oId, "category_id": 1, "city_id": 6, "title": "E2E Çıkarma Testi", "venue_name": "Test Saha", "event_date": tarih(), "total_capacity": 10, "needed_count": 3, "price_per_person": 0, "skill_level": "farketmez", "kind": "oyuncu"}, oT, "return=representation")
+s, d = req("POST", "/rest/v1/events", {"organizer_id": oId, "category_id": 1, "city_id": TEST_IL, "title": "E2E Çıkarma Testi", "venue_name": "Test Saha", "event_date": tarih(), "total_capacity": 10, "needed_count": 3, "price_per_person": 0, "skill_level": "farketmez", "kind": "oyuncu"}, oT, "return=representation")
 check(f"maç açıldı ({s})", s == 201)
 if s != 201: print(d); sys.exit(1)
 ev = d[0]["id"]

@@ -21,7 +21,7 @@ def ileri(sn):
 plan=[(60,"gelmedi",None),(75,"katildi","odendi"),(90,"katildi","odendi")]
 evs=[]
 for i,(sn,att,pay) in enumerate(plan):
-    s,ev=req("POST","/rest/v1/events",{"organizer_id":oId,"category_id":1,"city_id":6,"title":f"Guven {i}","venue_name":"S","event_date":ileri(sn),"total_capacity":10,"needed_count":3,"price_per_person":100,"skill_level":"farketmez","kind":"oyuncu"},oT,"return=representation")
+    s,ev=req("POST","/rest/v1/events",{"organizer_id":oId,"category_id":1,"city_id": TEST_IL,"title":f"Guven {i}","venue_name":"S","event_date":ileri(sn),"total_capacity":10,"needed_count":3,"price_per_person":100,"skill_level":"farketmez","kind":"oyuncu"},oT,"return=representation")
     if s!=201: print("  ilan açılamadı", s, ev); sys.exit(1)
     evId=ev[0]["id"]; evs.append(evId)
     s,a=req("POST","/rest/v1/applications",{"event_id":evId,"applicant_id":pId,"message":"e2e"},pT,"return=representation")

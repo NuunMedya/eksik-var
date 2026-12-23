@@ -6,7 +6,7 @@ print("1) Hesaplar: 1 organizatör + 2 oyuncu")
 oT,oId=kayit(None,"T Organizatör","org"); aT,aId=kayit(None,"T Oyuncu A","oya"); bT,bId=kayit(None,"T Oyuncu B","oyb")
 check("üç oturum", all([oT,aT,bT]))
 print("2) Saha toplamı 2000₺, kadro 14 → kişi başı otomatik")
-s,d=req("POST","/rest/v1/events",{"organizer_id":oId,"category_id":1,"city_id":6,"title":"E2E Bölüşüm","venue_name":"Test Saha","event_date":tarih(),"total_capacity":14,"needed_count":5,"price_per_person":0,"total_cost":2000,"skill_level":"farketmez","kind":"oyuncu","offline_regulars":0},oT,"return=representation")
+s,d=req("POST","/rest/v1/events",{"organizer_id":oId,"category_id":1,"city_id": TEST_IL,"title":"E2E Bölüşüm","venue_name":"Test Saha","event_date":tarih(),"total_capacity":14,"needed_count":5,"price_per_person":0,"total_cost":2000,"skill_level":"farketmez","kind":"oyuncu","offline_regulars":0},oT,"return=representation")
 check(f"event insert ({s})", s==201); ev=d[0]; evId=ev["id"]
 check(f"kişi başı otomatik 143₺ (geldi: {ev.get('price_per_person')})", int(ev.get("price_per_person") or 0)==143)
 print("3) İki oyuncu katılır, biri muaf")

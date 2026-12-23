@@ -87,7 +87,7 @@ function sayfa({ il, ilce, ilId, ilceId, ilSlug, ilceSlug, ilceler }) {
 `;
 }
 
-const iller = await al("cities?select=id,name&order=name");
+const iller = (await al("cities?select=id,name&order=name")).filter((c) => c.id !== 999);   // 999 = gizli test şehri (e2e-izole.sql)
 const ilceler = await al("districts?select=id,city_id,name&order=name&limit=2000");
 const urls = [`${SITE}/`];
 let n = 0;

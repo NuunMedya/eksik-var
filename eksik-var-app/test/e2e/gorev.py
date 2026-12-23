@@ -13,7 +13,7 @@ s,u=req("GET",f"/rest/v1/users?id=eq.{hId}&select=hesap_onay",None,hT)
 check("kendi kendine onay verilemiyor", u[0]["hesap_onay"]!="onayli")
 
 print("2) İlan: 'hakem lazım' + 'kameraman lazım'")
-s,ev=req("POST","/rest/v1/events",{"organizer_id":oId,"category_id":1,"city_id":6,"title":"Görev Testi","venue_name":"S","event_date":tarih(),"total_capacity":10,"needed_count":2,"price_per_person":100,"skill_level":"farketmez","kind":"oyuncu","gorev_hakem":True,"gorev_medya":True},oT,"return=representation")
+s,ev=req("POST","/rest/v1/events",{"organizer_id":oId,"category_id":1,"city_id": TEST_IL,"title":"Görev Testi","venue_name":"S","event_date":tarih(),"total_capacity":10,"needed_count":2,"price_per_person":100,"skill_level":"farketmez","kind":"oyuncu","gorev_hakem":True,"gorev_medya":True},oT,"return=representation")
 check(f"ilan açıldı ({s})", s==201); evId=ev[0]["id"]
 s,e=req("GET",f"/rest/v1/events?id=eq.{evId}&select=gorev_hakem,gorev_medya,hakem_id,medya_id,hakem:users!events_hakem_id_fkey(full_name)",None,pT)
 check("alanlar okunuyor (hakem aranıyor, atanmamış)", s==200 and e[0]["gorev_hakem"] and e[0]["gorev_medya"] and e[0]["hakem_id"] is None and e[0]["hakem"] is None)

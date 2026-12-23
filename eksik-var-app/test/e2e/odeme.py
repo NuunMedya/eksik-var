@@ -12,7 +12,7 @@ s,d=req("POST","/rest/v1/payment_details",{"user_id":orgId,"iban":"TR33000610051
 check(f"payment_details upsert ({s})", s in (200,201,204))
 
 print("3) Ücretli maç açılır")
-s,d=req("POST","/rest/v1/events",{"organizer_id":orgId,"category_id":1,"city_id":6,"title":"E2E Ödeme Testi","venue_name":"Test Saha","event_date":tarih(),"total_capacity":10,"needed_count":3,"price_per_person":180,"skill_level":"farketmez","kind":"oyuncu"},orgT,"return=representation")
+s,d=req("POST","/rest/v1/events",{"organizer_id":orgId,"category_id":1,"city_id": TEST_IL,"title":"E2E Ödeme Testi","venue_name":"Test Saha","event_date":tarih(),"total_capacity":10,"needed_count":3,"price_per_person":180,"skill_level":"farketmez","kind":"oyuncu"},orgT,"return=representation")
 check(f"event insert ({s})", s==201)
 if s!=201: print(d); sys.exit(1)
 evId=d[0]["id"]

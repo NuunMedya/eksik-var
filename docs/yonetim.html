@@ -390,7 +390,7 @@ function actResetPass(id, name){
 let CITIES = null;
 async function ligIller(){
   if (CITIES) return CITIES;
-  const { data } = await db.from("cities").select("id, name").order("name");
+  const { data } = await db.from("cities").select("id, name").neq("id", 999).order("name");   // 999 = gizli test şehri
   CITIES = data || [];
   const sel = $("lg-il");
   CITIES.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o); });
