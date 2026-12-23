@@ -627,6 +627,16 @@ export function needsSummary(ev) {
   return open.length ? open.map((s) => `${s.icon} ${s.quota - s.filled} ${s.label.toLowerCase()}`).join(" · ") : null;
 }
 export const matchesMyPositions = (ev, mine) => openPositions(ev).some((s) => s.id === "farketmez" || (mine || []).includes(s.id));
+// Misafir eklerken mevki çipleri: branşın mevkileri + kaç kişi eksik (ev.needs − ev.filledPos).
+// missing > 0 → sarı rozet; ihtiyaçta olup dolmuş → full (soluk ama seçilebilir).
+export function guestPositionOptions(ev) {
+  const needs = ev.needs || {}; const filledPos = ev.filledPos || {};
+  return (POSITIONS[ev.cat] || []).map((p) => {
+    const quota = Number(needs[p.id] || 0);
+    const missing = Math.max(0, quota - Number(filledPos[p.id] || 0));
+    return { id: p.id, label: p.label, icon: p.icon, missing, full: quota > 0 && missing === 0 };
+  });
+}
 export const positionAvailable = (ev, pos) => { const s = positionSlots(ev).find((x) => x.id === (pos || "farketmez")); return s ? s.filled < s.quota : openPositions(ev).some((x) => x.id === "farketmez"); };
 
 /* ---------- rakip bul ---------- */
