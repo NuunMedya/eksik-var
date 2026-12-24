@@ -2,6 +2,7 @@ import React from "react";
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
+import { ARAMA_AKTIF } from "../config";
 import { C, onThemeChange } from "../theme";
 import { Avatar, Stars, BACK_ICON, IconButton, RolRozeti, GuvenRozeti } from "../components";
 import { posLabel, relInfo, guvenInfo, CATEGORIES, timeAgo } from "../data";
@@ -81,14 +82,16 @@ export default function UserProfileScreen({ user, comments = [], rules, blocked 
               <Ionicons name="chatbubble-ellipses-outline" size={16} color={C.turfText} />
               <Text style={[st.btnText, { color: C.turfText }]}>{t("Mesaj")}</Text>
             </TouchableOpacity>
-            <TouchableOpacity disabled={!rules.canCall} onPress={() => onCall(user)}
-              style={[st.btn, { backgroundColor: C.pitch }, !rules.canCall && { opacity: 0.4 }]}>
-              <Ionicons name="call" size={16} color="#fff" />
-              <Text style={[st.btnText, { color: "#fff" }]}>{t("Ara")}</Text>
-            </TouchableOpacity>
+            {ARAMA_AKTIF && (
+              <TouchableOpacity disabled={!rules.canCall} onPress={() => onCall(user)}
+                style={[st.btn, { backgroundColor: C.pitch }, !rules.canCall && { opacity: 0.4 }]}>
+                <Ionicons name="call" size={16} color="#fff" />
+                <Text style={[st.btnText, { color: "#fff" }]}>{t("Ara")}</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
-        {rules && (!rules.canMessage || !rules.canCall) && (
+        {rules && !!(rules.messageReason || rules.callReason) && (
           <Text style={st.reason}>{rules.messageReason || rules.callReason}</Text>
         )}
         {onInvite && !user.isMe && !blocked && (
