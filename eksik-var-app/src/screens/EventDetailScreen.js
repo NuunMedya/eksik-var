@@ -5,7 +5,7 @@ import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, guestPositionOptions } from "../data";
 import { parseRoster } from "../roster";
-import { journeySteps, primaryActionFor, nextStepFor } from "../journey";
+import { journeySteps, primaryActionFor, nextStepFor, applicationCardFor, yonelmeEki } from "../journey";
 import { Avatar, Stars, SquadDots, EksikBadge, BACK_ICON } from "../components";
 import { usePrompt } from "../components/TextPromptModal";
 import PositionChips from "../components/PositionChips";
@@ -21,6 +21,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   onCheckIn = () => {}, disputes = [], onFixAttendance = () => {}, onConfirmAllPayments = () => {},
   statRoster = [], onSetStat = () => {}, onShareSummary = () => {}, checkinCode = null, onOpenCode = () => {}, onCheckInWithCode = () => {},
   me = null, onGorevAl = () => {}, onGorevBirak = () => {}, onOpenUser = () => {},
+  onConfirmJoin = null, onWithdraw = () => {}, onSwapToWaitlist = () => {}, similarEvents = [], onSimilar = () => {},
 }) {
   const kadroRef = useRef(null);
   const scrollRef = useRef(null);
@@ -107,6 +108,19 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   const steps = journeySteps(phase, rakip);
   const action = primaryActionFor(ev, { phase, myApp, rated, hasRepeat: !!onRepeat });
   const nextStep = nextStepFor(ev, { phase, myApp, rated });
+  // "Başvuru durumu" kartı (oyuncu, davetsiz başvuru): bekliyor | onaylandi | dolu | alinmadin
+  const appCard = applicationCardFor(ev, { phase, myApp, similarCount: similarEvents.length });
+  const [onaylaniyor, setOnaylaniyor] = React.useState(false);
+  const [onayHata, setOnayHata] = React.useState(false);
+  const orgAd = ev.org && ev.org.name ? ev.org.name.split(" ")[0] : t("Organizatör");
+  const sonOnay = async () => {
+    if (onaylaniyor || !myApp) return;
+    setOnayHata(false); setOnaylaniyor(true);
+    try {
+      const r = onConfirmJoin ? await onConfirmJoin(myApp.id) : await onAcceptInvite(myApp.id);
+      if (r === "ag") setOnayHata(true);
+    } finally { setOnaylaniyor(false); }
+  };
   const [barH, setBarH] = React.useState(0);
   const [kbOpen, setKbOpen] = React.useState(false);
   React.useEffect(() => {
@@ -139,7 +153,8 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
     { text: "📝 " + t("Metin"), onPress: () => onShare(ev) },
     { text: t("Vazgeç"), style: "cancel" },
   ]);
-  const chatId = myApp && !ev.joined && !ev.mine ? "dm-" + ev.id : "g-" + ev.id;
+  // Başvuran: başvurunun birebir sohbeti (organizatörle); kadrodaysa grup
+  const chatId = myApp && !ev.joined && !ev.mine ? (myApp.conversationId || "dm-" + ev.id) : "g-" + ev.id;
   const doAction = () => {
     if (!action) return;
     switch (action.kind) {
@@ -152,13 +167,18 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
       case "rate": return onRate(ev.id);
       case "repeat": return onRepeat && onRepeat(ev);
       case "chat": case "applied": return onGoChat(chatId);
+      case "confirm": return sonOnay();
+      case "swapWaitlist": return onSwapToWaitlist(ev);
+      case "similar": return onSimilar(ev);
       case "invite": return onAcceptInvite(myApp.id);
       case "waitlist": return onJoinWaitlist(ev.id);
       case "apply": return onApply();
       default: return undefined;
     }
   };
-  const actionColor = !action ? C.pitch : { attendance: C.kit, waitlist: C.kit, chat: C.turf, rate: C.turf, repeat: C.turf }[action.kind] || C.pitch;
+  const actionColor = !action ? C.pitch : { attendance: C.kit, waitlist: C.kit, swapWaitlist: C.kit, chat: C.turf, rate: C.turf, repeat: C.turf }[action.kind] || C.pitch;
+  // Koyu temada pitch zemin açık yeşil: üstündeki yazı koyu (chipOnText), açıkta beyaz
+  const ctaYazi = C.chipOn === C.pitch ? C.chipOnText : "#fff";
   const passiveAction = action && (action.kind === "rated" || action.kind === "waitlisted");
   const [promptEl, openPrompt] = usePrompt();
 
@@ -234,7 +254,47 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
           ))}
         </View>
 
-        {nextStep && (
+        {appCard && (
+          <View testID="basvuru-durumu" style={[st.card, appCard.state === "onaylandi" && { borderColor: C.pitch }]}>
+            <Text style={st.cardTitle}>{t("BAŞVURU DURUMU")}</Text>
+            <View testID={"basvuru-durum-" + appCard.state} accessibilityRole="summary" style={{ flexDirection: "row", alignItems: "center", gap: 14, marginTop: 12 }}>
+              <View style={[st.durumDaire, appCard.state === "onaylandi" ? { backgroundColor: C.pitch }
+                : appCard.state === "alinmadin" ? { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line } : { backgroundColor: C.kitSoft }]}>
+                <Ionicons name={appCard.icon === "checkmark" ? "checkmark" : appCard.icon === "close" ? "close" : "hourglass-outline"} size={appCard.icon === "checkmark" ? 26 : 22}
+                  color={appCard.state === "onaylandi" ? "#fff" : appCard.state === "alinmadin" ? C.faint : C.kit} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 17, fontWeight: "900", color: C.ink }}>{t(appCard.title)}</Text>
+                <Text style={{ fontSize: 13, color: C.faint, marginTop: 2, lineHeight: 18 }}>{t(appCard.sub)}</Text>
+              </View>
+            </View>
+            {appCard.state !== "alinmadin" && (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+                {[myApp && myApp.position ? `${posIcon(myApp.position)} ${posLabel(myApp.position)}` : null, ev.date, ev.price > 0 ? `${ev.price}₺/${t("kişi")}` : t("Ücretsiz")]
+                  .filter(Boolean).map((x) => (
+                    <View key={x} style={st.durumHap}><Text style={{ fontSize: 13, fontWeight: "800", color: C.ink }}>{x}</Text></View>
+                  ))}
+              </View>
+            )}
+            {appCard.warn && (
+              <View style={{ backgroundColor: C.kitSoft, borderRadius: 12, padding: 12, marginTop: 12 }}>
+                <Text style={{ fontSize: 13.5, fontWeight: "800", color: C.kit, lineHeight: 19 }}>{t(appCard.warn)}</Text>
+              </View>
+            )}
+            {onayHata && (
+              <Text testID="basvuru-hata" accessibilityLiveRegion="polite" style={{ fontSize: 13, fontWeight: "800", color: C.danger, marginTop: 10 }}>{t("Bağlantı koptu, tekrar dene")}</Text>
+            )}
+            {appCard.state !== "alinmadin" && (
+              <TouchableOpacity testID="basvuru-sohbet" onPress={() => onGoChat(chatId)} hitSlop={8} accessibilityRole="button"
+                style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 14, alignSelf: "flex-start" }}>
+                <Ionicons name="chatbubble-ellipses-outline" size={17} color={C.ink} />
+                <Text style={{ fontSize: 14, fontWeight: "900", color: C.ink }}>{yonelmeEki(orgAd)} {t("yaz")}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {!appCard && nextStep && (
           <View testID="event-next-step" style={st.nextCard}>
             <View style={[st.nextIcon, phase === "oynandi" && ev.mine && { backgroundColor: C.kit }]}>
               <Ionicons name={phase === "tamamlandi" ? "star" : phase === "oynandi" ? "clipboard-outline" : phase === "bugun" ? "location" : "arrow-forward"} size={20} color="#fff" />
@@ -1013,6 +1073,9 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                 {a.status === "reddedildi" && (
                   <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 8 }}>{t("Reddedildi")}</Text>
                 )}
+                {a.status === "iptal" && (
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 8 }}>{t("Başvurusunu geri çekti")}</Text>
+                )}
               </View>
             ))}
           </View>
@@ -1093,15 +1156,31 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
               </View>
             ) : (
               <TouchableOpacity testID="event-primary-cta" onPress={doAction} activeOpacity={0.9}
-                style={[st.cta, { flex: 1, backgroundColor: action.kind === "applied" ? C.pitchSoft : actionColor, flexDirection: "row", justifyContent: "center", gap: 8 }]}>
+                disabled={action.kind === "confirm" && onaylaniyor} accessibilityState={{ busy: action.kind === "confirm" && onaylaniyor }}
+                style={[st.cta, { flex: 1, backgroundColor: action.kind === "applied" ? C.pitchSoft : actionColor, flexDirection: "row", justifyContent: "center", gap: 8 },
+                  action.kind === "confirm" && onaylaniyor && { opacity: 0.8 }]}>
                 {action.kind === "rate" && <Ionicons name="star" size={16} color={C.star} />}
                 {action.kind === "code" && <Ionicons name="keypad-outline" size={16} color="#fff" />}
-                <Text style={[st.ctaText, action.kind === "applied" && { color: C.turfText }]}>{t(action.label)}</Text>
+                {action.kind === "applied" && <Ionicons name="chatbubble-ellipses-outline" size={16} color={C.turfText} />}
+                {action.kind === "confirm" && onaylaniyor && <ActivityIndicator size="small" color={ctaYazi} />}
+                <Text style={[st.ctaText, action.kind === "applied" && { color: C.turfText }, action.kind === "confirm" && { color: ctaYazi }]}>
+                  {action.kind === "confirm" && onaylaniyor ? t("Onaylanıyor…") : t(action.label)}
+                </Text>
               </TouchableOpacity>
             )}
             {action.kind === "invite" && (
               <TouchableOpacity onPress={() => onDeclineInvite(myApp.id)} style={[st.cta, st.btnGhost, { paddingHorizontal: 16 }]}>
                 <Text style={[st.ctaText, { color: C.danger }]}>{t("Reddet")}</Text>
+              </TouchableOpacity>
+            )}
+            {action.canDecline && (
+              <TouchableOpacity testID="basvuru-vazgec" onPress={() => onWithdraw(ev)} disabled={onaylaniyor} style={[st.cta, st.btnGhost, { paddingHorizontal: 18 }]}>
+                <Text style={[st.ctaText, { color: C.danger }]}>{t("Vazgeç")}</Text>
+              </TouchableOpacity>
+            )}
+            {action.canWithdraw && (
+              <TouchableOpacity testID="basvuru-geri-cek" onPress={() => onWithdraw(ev)} style={[st.cta, st.btnGhost, { paddingHorizontal: 14 }]}>
+                <Text style={[st.ctaText, { color: C.faint }]}>{t("Geri çek")}</Text>
               </TouchableOpacity>
             )}
             {action.kind === "chat" && action.canLeave && (
@@ -1172,6 +1251,8 @@ const mkSt = () => StyleSheet.create({
   stepDot: { width: 30, height: 30, borderRadius: 15, backgroundColor: C.turfLight, alignItems: "center", justifyContent: "center" },
   stepLabel: { color: C.mist, fontSize: 11, fontWeight: "700", textAlign: "center", marginTop: 6, lineHeight: 13 },
   nextCard: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: C.pitchSoft, borderRadius: 20, padding: 16, marginTop: 12 },
+  durumDaire: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
+  durumHap: { backgroundColor: C.chalk, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
   nextIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.pitch, alignItems: "center", justifyContent: "center" },
   detayRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, borderTopWidth: 1, borderTopColor: C.line, marginTop: 8 },
   cta: { borderRadius: 16, alignItems: "center", paddingVertical: 15, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4 },

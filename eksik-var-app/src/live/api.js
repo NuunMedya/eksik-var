@@ -101,7 +101,8 @@ export function mapEvent(e, ctx) {
 
 function mapApplicationStatus(a) {
   if (a.status === "onaylandi") return "onaylandi";
-  if (a.status === "reddedildi" || a.status === "iptal") return "reddedildi";
+  if (a.status === "reddedildi") return "reddedildi";
+  if (a.status === "iptal") return "iptal";          // oyuncu geri çekti ya da yedek teklifinin süresi doldu
   if (a.organizer_approved && !a.applicant_approved) return "orgBekliyor";
   return "beklemede";
 }
@@ -427,6 +428,11 @@ export async function applyToEvent(meId, eventId, note, position = null) {
   const { data, error } = await supabase.from("applications").insert({ event_id: eventId, applicant_id: meId, message: note, position }).select("id, conversation_id").single();
   if (error) throw error;
   return data;
+}
+// Oyuncu kadroya girmemiş başvurusunu geri çeker (28-basvuru-geri-cek.sql); yeniden başvurabilir
+export async function withdrawApplication(eventId) {
+  const { error } = await supabase.rpc("withdraw_application", { p_event: eventId });
+  if (error) throw error;
 }
 export async function setApplication(appId, patch) {
   const { error } = await supabase.from("applications").update(patch).eq("id", appId);
