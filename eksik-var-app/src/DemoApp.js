@@ -88,7 +88,7 @@ export default function DemoApp() {
     else if (k === "kesfet") { setTab("search"); setView({ name: "root" }); }
     else if (k === "vitrin") setView({ name: "editProfile", bolum: "vitrin" });
     else if (k === "sahalar") setVenueHub(true);
-    else showToast(t("Çok yakında 🏗"));
+
   };
 
   const [view, setView] = useState({ name: "root" });
@@ -224,7 +224,7 @@ export default function DemoApp() {
   /* --- başvuru akışı (katılımcı tarafı) --- */
   const applyToEvent = (ev, note, position = null) => {
     const appId = "app-" + ev.id;
-    setApps((a) => [...a, { id: appId, eventId: ev.id, who: "me", status: "beklemede", position }]);
+    setApps((a) => [...a.filter((x) => x.id !== appId), { id: appId, eventId: ev.id, who: "me", status: "beklemede", position }]);
     const chatId = "dm-" + ev.id;
     setChats((cs) => [
       {
@@ -235,7 +235,7 @@ export default function DemoApp() {
           { id: uid(), from: "me", text: note, time: nowTime() },
         ],
       },
-      ...cs,
+      ...cs.filter((c) => c.id !== chatId),
     ]);
     if (hizliKatilim(ev, user, position)) {     // hızlı katılım: onay beklemeden kadroya
       setView({ name: "event", id: ev.id });
@@ -393,7 +393,7 @@ export default function DemoApp() {
     return contactRules(other, sharesSquad(chat.otherId), !!chat.eventId);
   };
 
-  const startCall = () => showToast(t("Sesli arama yakında geliyor — şimdilik mesajlaşabilirsin"));
+  const startCall = () => {}; // arama kapalı (ARAMA_AKTIF)
   const endCall = (seconds) => {
     if (call) {
       const m = Math.floor(seconds / 60), sn = seconds % 60;
@@ -431,7 +431,7 @@ export default function DemoApp() {
     openChat(c.id);
   };
 
-  const callMember = () => showToast(t("Sesli arama yakında geliyor — şimdilik mesaj at"));
+  const callMember = () => {}; // arama kapalı (ARAMA_AKTIF)
 
   const removeMember = (chatId, member) => {
     setChats((cs) => cs.map((c) => {
@@ -924,7 +924,15 @@ export default function DemoApp() {
   const profileUser = view.name === "profile" ? findMember(view.id) : null;
   const activeEvent = view.name === "event" ? events.find((e) => e.id === view.id) : null;
   const applyEvent = view.name === "apply" ? events.find((e) => e.id === view.id) : null;
-  const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me");
+  const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me" && a.status !== "iptal");
+  // Başvuruyu geri çek (demo): durum 'iptal' olur, yeniden başvurulabilir
+  const withdrawApp = (ev) => Alert.alert(t("Başvurun silinsin mi?"), t("Yeniden başvurabilirsin."), [
+    { text: t("Vazgeç"), style: "cancel" },
+    { text: t("Geri çek"), style: "destructive", onPress: () => {
+      setApps((a) => a.map((x) => (x.eventId === ev.id && x.who === "me" && x.status !== "onaylandi" ? { ...x, status: "iptal" } : x)));
+      showToast(t("Başvurun geri çekildi"));
+    } },
+  ]);
   const totalUnread = chats.reduce((s, c) => s + (c.unread || 0), 0);
   const hideTabs = ["event", "chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
   const ustEkran = ["hub", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name) || !!activeEvent || !!call;
@@ -1106,7 +1114,9 @@ export default function DemoApp() {
                 statRoster={rosterWithGuests(activeEvent).filter((m) => (activeEvent.attendance || {})[m.id] !== "gelmedi")} onSetStat={setStat} onShareSummary={shareSummary}
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)}
-                onLeaveWaitlist={leaveWaitlist}
+                onLeaveWaitlist={leaveWaitlist} onWithdraw={withdrawApp}
+                onSwapToWaitlist={(ev2) => { setApps((a) => a.map((x) => (x.eventId === ev2.id && x.who === "me" && x.status !== "onaylandi" ? { ...x, status: "iptal" } : x))); setWaitEvent(ev2); }}
+                onSimilar={() => { setTab("home"); setView({ name: "root" }); }}
                 onBack={() => setView({ name: "root" })}
                 onApply={() => setView({ name: "apply", id: activeEvent.id })}
                 onApprove={approveApp}

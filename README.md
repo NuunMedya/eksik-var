@@ -42,6 +42,7 @@ yönetici paneli · push (Edge Function) · KVKK/gizlilik/şartlar · site
 3. Authentication → Providers → **Phone** → aç; SMS sağlayıcısı (Twilio deneme hesabı ya da test telefon numaraları).
 4. Project Settings → API → Project URL ve anon anahtarı `eksik-var-app/src/config.js` içine yaz.
 5. Kurulu bir projeye sonradan: `1-veritabani/25-saat-dilimi.sql` → Run (bildirim/sohbet metinlerinde maç saati Türkiye saatiyle; hangi şema kuruluysa onda çalışır, tekrar çalıştırmak güvenlidir).
+6. Kurulu bir projeye sonradan: `1-veritabani/28-basvuru-geri-cek.sql` → Run (oyuncu başvurusunu maç ekranından geri çeker; `withdraw_application` uygulama sürümünden önce kurulmalı, tekrar çalıştırmak güvenlidir).
 
 ## Geliştirme kuralları
 

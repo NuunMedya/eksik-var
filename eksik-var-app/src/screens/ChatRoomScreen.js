@@ -5,6 +5,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
+import { ARAMA_AKTIF } from "../config";
 import { C, onThemeChange } from "../theme";
 import { senderColor, REACTION_EMOJIS, myReaction, reactionList, replyPreview } from "../data";
 import { Avatar, BACK_ICON, IconButton } from "../components";
@@ -464,8 +465,8 @@ export default function ChatRoomScreen({
             <Ionicons name="shuffle" size={20} color="#fff" />
           </TouchableOpacity>
         )}
-        {chat.type === "birebir" && (
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Sesli ara")}
+        {ARAMA_AKTIF && chat.type === "birebir" && (
+          <TouchableOpacity testID="sohbet-ara" accessibilityRole="button" accessibilityLabel={t("Sesli ara")}
             onPress={onCall}
             style={[st.callBtn, rules && !rules.canCall && { opacity: 0.35 }]}
           >
@@ -501,7 +502,7 @@ export default function ChatRoomScreen({
         <View style={st.blockedBar}>
           <Ionicons name="lock-closed-outline" size={16} color={C.faint} />
           <Text style={st.blockedText}>{rules.messageReason}</Text>
-          {rules.canCall && (
+          {ARAMA_AKTIF && rules.canCall && (
             <TouchableOpacity onPress={onCall} style={st.blockedCall}>
               <Ionicons name="call" size={14} color="#fff" />
               <Text style={{ color: "#fff", fontWeight: "800", fontSize: 13 }}>{t("Ara")}</Text>

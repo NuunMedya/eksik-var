@@ -23,6 +23,15 @@
 
 Fonksiyon başlık/gövdeyi istekten değil `notifications` tablosundan `record.id` ile okur; tabloda olmayan kayıt push üretmez.
 
+### Göç sırası ve setup.sql'i yeniden çalıştırmak
+Sonradan eklenen dosyaların bağımlılık sırası: `gorev-arayan.sql` → `gorev-kosul.sql` → `herkese-acik.sql` (gorev_* sütunlarını okur; `kisa_ad`'ı tanımlar)
+→ `guven-vitrini.sql` / `davet.sql` (`kisa_ad`'ı kullanır) → `koruma-duzelt.sql` → `guven-duzelt.sql`. `eksik-alarmi.sql` ve `odeme-bolustur.sql` sırasızdır.
+
+`setup.sql` artık sonraki göçlerin sütun izinlerini (güven, alarm, davet, hesap türü; ilanlarda gorev_*/total_cost) ve güven puanı
+tetikleyicisini ezmez. Eski bir setup.sql yeniden çalıştırıldıysa ya da emin değilseniz: **`kurulum-sapma-onar.sql` → Run**
+(yeniden çalıştırılabilir; izinleri geri verir, tetikleyiciyi düzeltir, `kisa_ad`'ı ters bölüsüz desene çevirir, herkesin puanını yeniden hesaplar).
+Yerel doğrulama: `test_local.sh` göçlerden sonra setup.sql'i yeniden çalıştırıp `test/kurulum_sapma_testleri.sql`'i koşar.
+
 ### Hızlı katılım (`hizli-katilim.sql`)
 setup.sql'den sonra **Run** (yeniden çalıştırılabilir, alan silmez). `events.hizli_katilim` (varsayılan kapalı) açıkken güvenilirliği
 ≥%85 (en az 5 maç) olan oyuncu başvurduğu anda kadroya girer; karar maç satırı kilitlenerek verilir (son yere iki kişi giremez).

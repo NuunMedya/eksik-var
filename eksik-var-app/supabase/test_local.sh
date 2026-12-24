@@ -32,6 +32,13 @@ run test/push_belirteci_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run gorev-arayan.sql > /dev/null 2>&1 || run gorev-arayan.sql
 run gorev-kosul.sql > /dev/null 2>&1 && run gorev-kosul.sql > /dev/null 2>&1 && echo "✓ gorev-kosul.sql iki kez sorunsuz" || run gorev-kosul.sql
 run test/gorev_kosul_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Kurulum sapması: güven/davet/alarm göçleri → onarım göçü (iki kez) → setup.sql YENİDEN → yamalar geri dönmemeli
+for f in eksik-alarmi.sql herkese-acik.sql guven-vitrini.sql davet.sql odeme-bolustur.sql koruma-duzelt.sql guven-duzelt.sql; do
+  run $f > /dev/null 2>&1 || run $f
+done
+run kurulum-sapma-onar.sql > /dev/null 2>&1 && run kurulum-sapma-onar.sql > /dev/null 2>&1 && echo "✓ kurulum-sapma-onar.sql iki kez sorunsuz" || run kurulum-sapma-onar.sql
+run setup.sql > /dev/null 2>&1 && echo "✓ setup.sql göçlerden SONRA yeniden çalıştı" || run setup.sql
+run test/kurulum_sapma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Hızlı katılım: tek onaylı açık başvuru + güvenilir oyunculara oto-onay (iki kez: yeniden çalıştırılabilir olmalı)
 run hizli-katilim.sql > /dev/null 2>&1 && run hizli-katilim.sql > /dev/null 2>&1 && echo "✓ hizli-katilim.sql iki kez sorunsuz" || run hizli-katilim.sql
 run test/hizli_katilim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
