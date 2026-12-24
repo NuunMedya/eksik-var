@@ -483,4 +483,37 @@ t("arama: belirtme eki ve ilçe önerileri", () => {
   assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
   assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
 });
+t("hizliUygun: sunucuyla aynı eşik (en az 5 maç, yumuşatılmış %85)", () => {
+  assert.equal(d.hizliUygun({ joined: 9, noShow: 1 }), true);    // 13/14 = %93
+  assert.equal(d.hizliUygun({ joined: 5, noShow: 3 }), false);    // 9/12 = %75
+  assert.equal(d.hizliUygun({ joined: 4, noShow: 0 }), false);    // yeni (<5 maç)
+  assert.equal(d.hizliUygun({ joined: 16, noShow: 3 }), true);    // 20/23 = %87
+  assert.equal(d.hizliUygun({ joined: 13, noShow: 3 }), true);    // 17/20 = %85 tam sınır
+  assert.equal(d.hizliUygun({ joined: 12, noShow: 3 }), false);   // 16/19 = %84,2 (yuvarlanınca 84; sunucu da reddeder)
+  assert.equal(d.hizliUygun(null), false);
+
+});
+t("hizliKatilim: rakip, dolu maç, mevki kotası, kapalı anahtar", () => {
+  const u = { joined: 9, noShow: 1 };
+  const ev = { hizli: true, kind: "oyuncu", status: "acik", needed: 2, filled: 0, needs: { kaleci: 1 }, filledPos: {} };
+  assert.equal(d.hizliKatilim(ev, u, "kaleci"), true);
+  assert.equal(d.hizliKatilim(ev, u, null), true);                                     // serbest 1 yer
+  assert.equal(d.hizliKatilim({ ...ev, filled: 1, filledPos: { kaleci: 1 } }, u, "kaleci"), false);   // kota dolu
+  assert.equal(d.hizliKatilim({ ...ev, filled: 1, filledPos: { kaleci: 1 } }, u, null), true);
+  assert.equal(d.hizliKatilim({ ...ev, needs: { kaleci: 2 } }, u, null), false);      // serbest yer yok
+  assert.equal(d.hizliKatilim({ ...ev, needs: { kaleci: 2 } }, u), true);              // maç detayı: herhangi açık yer
+  assert.equal(d.hizliKatilim({ ...ev, hizli: false }, u, null), false);
+  assert.equal(d.hizliKatilim({ ...ev, kind: "rakip" }, u, null), false);
+  assert.equal(d.hizliKatilim({ ...ev, status: "doldu", filled: 2 }, u, null), false);
+  assert.equal(d.hizliKatilim(ev, { joined: 2, noShow: 0 }, null), false);
+});
+t("journey: açık ilan tek onaylı, hızlı katılımda 'Katıl · yerim kesin'", () => {
+  const ev = { kind: "oyuncu", status: "acik", needed: 3, filled: 1, price: 150 };
+  assert.equal(jr.primaryActionFor(ev, { phase: "acik" }).label, "Başvur · 150₺/kişi");
+  const h = jr.primaryActionFor(ev, { phase: "acik", hizli: true });
+  assert.equal(h.kind, "apply"); assert.equal(h.label, "Katıl · yerim kesin");
+  assert.equal(jr.nextStepFor(ev, { phase: "acik", hizli: true }).next, "katıl, yerin hemen kesinleşir ⚡");
+  assert.equal(jr.nextStepFor(ev, { phase: "acik" }).next, "başvur, organizatör onaylasın");
+  assert.equal(jr.primaryActionFor({ ...ev, kind: "rakip" }, { phase: "acik", hizli: true }).label, "Rakip ol · teklif gönder");
+});
 console.log(`\n${n} test geçti`);

@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { C, onThemeChange } from "./theme";
-import { SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, SEED_MARKET, SEED_POSTS, CATEGORIES, MY_COMMENTS } from "./data";
+import { SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, hizliKatilim, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, SEED_MARKET, SEED_POSTS, CATEGORIES, MY_COMMENTS } from "./data";
 import { yanitDurumu, bildirimOlayi } from "./bildirim";
 import { MY_TEAM } from "./team";
 import { DEFAULT_SPONSORS } from "./sponsors";
@@ -237,13 +237,18 @@ export default function DemoApp() {
       },
       ...cs,
     ]);
+    if (hizliKatilim(ev, user, position)) {     // hızlı katılım: onay beklemeden kadroya
+      setView({ name: "event", id: ev.id });
+      later(() => joinRef.current(appId), 300);
+      return;
+    }
     setView({ name: "root" });
     openChat(chatId);
     later(() => pushMsg(chatId, { from: ev.org.id, name: ev.org.name, text: "Selam! Başvurunu gördüm 👋 Hangi mevkide oynuyorsun?" }, true, ev.org.name), 1500);
     later(() => {
-      pushMsg(chatId, { from: ev.org.id, name: ev.org.name, text: "Süper, tam aradığımız profil. Seni onaylıyorum 👍" }, true, ev.org.name);
-      pushMsg(chatId, { from: "approval", appId }, true);
-      addNotif("onay", `${ev.org.name.split(" ")[0]} seni onayladı`, `"${ev.title}" için son onayı sen ver, yerin kesinleşsin`, { chatId }, isViewingChat(chatId));
+      // açık ilan başvurusu tek onaylı: organizatörün onayı yeri kesinleştirir (son onay yalnız davette ve yedek teklifinde)
+      pushMsg(chatId, { from: ev.org.id, name: ev.org.name, text: "Süper, tam aradığımız profil. Seni kadroya aldım 👍" }, true, ev.org.name);
+      joinRef.current(appId);
     }, 4200);
   };
 
@@ -289,6 +294,8 @@ export default function DemoApp() {
     addNotif("kadro", "Kadrodasın! 🎉", `${ev.title} · ${ev.date} · ${ev.venue.split(",")[0]}`, { chatId: gid });
     showToast(full ? "Kadrodasın 🎉 Kontenjan tamamlandı!" : "Kadrodasın 🎉 Grup sohbetine eklendin");
   };
+  const joinRef = useRef(confirmJoin);       // zamanlayıcıdan güncel durumla çağırmak için
+  joinRef.current = confirmJoin;
 
   /* --- başvuru akışı (organizatör tarafı) --- */
   const approveApp = (appId) => {
@@ -296,8 +303,7 @@ export default function DemoApp() {
     if (!app) return;
     const target = events.find((e) => e.id === app.eventId);
     if (target && !positionAvailable(target, app.position)) { showToast(t("{p0} için yer kalmadı", { p0: posLabel(app.position || "farketmez") })); return; }
-    setApps((a) => a.map((x) => (x.id === appId ? { ...x, status: "orgBekliyor" } : x)));
-    showToast(t("Onayladın · {p0}'ın son onayı bekleniyor", { p0: app.who.name.split(" ")[0] }));
+    // açık ilan başvurusu tek onaylı: organizatör onayı doğrudan kadroya alır
     later(() => {
       setApps((a) => a.map((x) => (x.id === appId ? { ...x, status: "onaylandi" } : x)));
       setEvents((es) =>
@@ -326,10 +332,10 @@ export default function DemoApp() {
         setChats((cs) => cs.map((c) => (c.id === "g-" + app.eventId ? { ...c, title: `${target.teamName} 🆚 ${teamLabel(app.who)}` } : c)));
       } else {
         addNotif(willFill ? "doldu" : "kadro", willFill ? "Kadro tamamlandı 🏆" : "Kadroya katılım",
-          `${app.who.name} onayladı ve kadroya eklendi${willFill ? " · kontenjan doldu" : ""}`, { eventId: app.eventId });
+          `${app.who.name} kadroya eklendi${willFill ? " · kontenjan doldu" : ""}`, { eventId: app.eventId });
       }
       showToast(t("{p0} kadroya eklendi 🎉", { p0: app.who.name.split(" ")[0] }));
-    }, 2200);
+    }, 300);
   };
 
   const rejectApp = (appId) =>
@@ -343,6 +349,7 @@ export default function DemoApp() {
       id, title: f.title, cat: Number(f.cat), city: f.city, district: f.district, venue: f.venue,
       dateISO: f.dateISO, time: f.time, weekday: f.weekday, date: fmtEventDate(f.dateISO, f.time),
       recurrence: weekly ? "haftalik" : "yok", seriesId: weekly ? id : null, needs: f.needs || {}, filledPos: {}, offlineRegulars: Number(f.offlineRegulars) || 0,
+      hizli: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
       kind: f.kind || "oyuncu", teamName: f.teamName || null, format: f.format || null, venueMode: f.venueMode || null, costMode: f.costMode || null,
       recurrenceUntil: weekly && f.weeks ? addDays(f.dateISO, f.weeks * 7 - 1) : null,
       price: Number(f.price) || 0, capacity: Number(f.capacity),
@@ -731,6 +738,7 @@ export default function DemoApp() {
       ...e, title: f.title, cat: Number(f.cat), city: f.city, district: f.district, venue: f.venue,
       dateISO: f.dateISO, time: f.time, weekday: f.weekday, date, price: Number(f.price) || 0,
       capacity: Number(f.capacity), needed: Number(f.needed), level: f.level, desc: f.desc || e.desc, needs: f.needs || {},
+      hizli: !!f.hizli && e.kind !== "rakip",
       status: e.filled >= Number(f.needed) ? "doldu" : "acik",
     } : e));
     if (gid) pushMsg(gid, { from: "sys", text: `Etkinlik güncellendi: ${date} · ${f.venue}` });
@@ -1362,6 +1370,7 @@ export default function DemoApp() {
             ev={applyEvent}
             onClose={() => applyEvent && setView({ name: "event", id: applyEvent.id })}
             myPositions={user.positions || []}
+            me={user}
             onSend={(note, position) => applyEvent && applyToEvent(applyEvent, note, position)}
           />
 

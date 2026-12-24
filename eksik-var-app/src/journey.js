@@ -34,11 +34,11 @@ const saatli = (ev) => (ev.time ? " " + ev.time : "");
 
 /**
  * Ekranın altındaki tek ana düğme. Dönen `kind` değerini ekran bir eyleme bağlar.
- * ctx: { phase, myApp, rated, hasRepeat }
+ * ctx: { phase, myApp, rated, hasRepeat, hizli } — hizli: oyuncu bu ilana onaysız girer (data.js hizliKatilim)
  * kind: share | code | attendance | rate | rated | repeat | chat | invite | applied | waitlisted | waitlist | apply | null
  */
 export function primaryActionFor(ev, ctx = {}) {
-  const { phase = "acik", myApp = null, rated = false, hasRepeat = false } = ctx;
+  const { phase = "acik", myApp = null, rated = false, hasRepeat = false, hizli = false } = ctx;
   const rakip = ev.kind === "rakip";
   if (phase === "iptal") return null;
 
@@ -66,15 +66,16 @@ export function primaryActionFor(ev, ctx = {}) {
   if (myApp) return { kind: "applied", label: "Başvurun iletildi · Sohbete git" };
   if (ev.myWaitlist) return { kind: "waitlisted", label: "Yedek listesindesin ⏳" + (ev.waitlistCount ? ` · ${ev.waitlistCount} yedek` : "") };
   if (ev.status === "doldu") return { kind: "waitlist", label: "Yedek ol" + (ev.waitlistCount ? ` · ${ev.waitlistCount} yedek bekliyor` : "") };
+  if (!rakip && hizli) return { kind: "apply", label: "Katıl · yerim kesin", hizli: true };
   return { kind: "apply", label: rakip ? "Rakip ol · teklif gönder" : `Başvur${ev.price > 0 ? ` · ${ev.price}₺/kişi` : ""}` };
 }
 
 /**
  * "Sıradaki adım" kartı: { title, next } ya da null (iptal / söylenecek adım yok).
- * ctx: { phase, myApp, rated }
+ * ctx: { phase, myApp, rated, hizli }
  */
 export function nextStepFor(ev, ctx = {}) {
-  const { phase = "acik", myApp = null, rated = false } = ctx;
+  const { phase = "acik", myApp = null, rated = false, hizli = false } = ctx;
   const rakip = ev.kind === "rakip";
   const eksik = eksikSayisi(ev);
   if (phase === "iptal") return null;
@@ -105,5 +106,5 @@ export function nextStepFor(ev, ctx = {}) {
   if (ev.myWaitlist) return { title: "Yedektesin", next: "yer açılınca 2 saatlik onay teklifi gelir" };
   if (ev.status === "doldu") return { title: "Kadro dolu", next: "yedek listesine yazıl" };
   if (rakip) return { title: "Rakip aranıyor", next: "takımınla teklif gönder" };
-  return { title: eksik > 0 ? `${eksik} kişi eksik` : "Yer var", next: "başvur, organizatör onaylasın" };
+  return { title: eksik > 0 ? `${eksik} kişi eksik` : "Yer var", next: hizli ? "katıl, yerin hemen kesinleşir ⚡" : "başvur, organizatör onaylasın" };
 }

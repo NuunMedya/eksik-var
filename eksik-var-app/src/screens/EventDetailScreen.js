@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, StyleSheet,
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, guestPositionOptions } from "../data";
+import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, guestPositionOptions, hizliKatilim } from "../data";
 import { parseRoster } from "../roster";
 import { journeySteps, primaryActionFor, nextStepFor } from "../journey";
 import { Avatar, Stars, SquadDots, EksikBadge, BACK_ICON } from "../components";
@@ -26,6 +26,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   const scrollRef = useRef(null);
   const codeY = useRef(null);
   const [codeInput, setCodeInput] = React.useState("");
+  const [onaylanan, setOnaylanan] = React.useState(null);   // "Kadroya al" dönen gösterge + çift dokunuş engeli
   const [codeErr, setCodeErr] = React.useState(null);        // alan altı hata: "Kod hatalı (kalan deneme 3)"
   const [kilitBitis, setKilitBitis] = React.useState(null);  // çok hatalı denemede sunucu kilidi (ms)
   const [kodGonderiliyor, setKodGonderiliyor] = React.useState(false);
@@ -105,8 +106,9 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
 
   // Maç yolculuğu: şerit, sıradaki adım, faza göre tek ana düğme (src/journey.js)
   const steps = journeySteps(phase, rakip);
-  const action = primaryActionFor(ev, { phase, myApp, rated, hasRepeat: !!onRepeat });
-  const nextStep = nextStepFor(ev, { phase, myApp, rated });
+  const hizli = !ev.mine && hizliKatilim(ev, me);    // güvenilir oyuncu onay beklemeden girer (supabase/hizli-katilim.sql)
+  const action = primaryActionFor(ev, { phase, myApp, rated, hasRepeat: !!onRepeat, hizli });
+  const nextStep = nextStepFor(ev, { phase, myApp, rated, hizli });
   const [barH, setBarH] = React.useState(0);
   const [kbOpen, setKbOpen] = React.useState(false);
   React.useEffect(() => {
@@ -952,6 +954,12 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
               <Text style={st.cardTitle}>{rakip ? "RAKİP TEKLİFLERİ" : "BAŞVURULAR"} ({eventApps.length})</Text>
               <Ionicons name={openApps ? "chevron-up" : "chevron-down"} size={16} color={C.faint} />
             </TouchableOpacity>
+            {!rakip && ev.hizli && (
+              <View testID="hizli-katilim-bilgi" style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.pitchSoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7, marginTop: 8 }}>
+                <Ionicons name="flash" size={13} color={C.ink} />
+                <Text style={{ flex: 1, fontSize: 12, fontWeight: "700", color: C.ink }}>{t("Hızlı katılım açık · %85+ güvenilir oyuncular onaysız kadroya giriyor")}</Text>
+              </View>
+            )}
             {openApps && eventApps.length === 0 && (
               <Text style={{ color: C.faint, fontSize: 13, marginTop: 6 }}>
                 {rakip ? "Henüz teklif yok — ilan yayında, rakip takımlar burada listelenecek." : "Henüz başvuru yok — talep yayında, gelenler burada listelenecek."}
@@ -990,8 +998,11 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                 <Text style={st.note}>"{a.note}"</Text>
                 {a.status === "beklemede" && (
                   <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-                    <TouchableOpacity onPress={() => onApprove(a.id)} style={[st.btn, { backgroundColor: C.pitch }]}>
-                      <Text style={st.btnText}>{t("Onayla")}</Text>
+                    <TouchableOpacity testID={`basvuru-onayla-${a.id}`} accessibilityRole="button" disabled={onaylanan === a.id}
+                      onPress={() => { if (onaylanan) return; setOnaylanan(a.id); Promise.resolve(onApprove(a.id)).finally(() => setOnaylanan(null)); }}
+                      style={[st.btn, { backgroundColor: C.pitch }, onaylanan === a.id && { flexDirection: "row", justifyContent: "center", gap: 6, opacity: 0.7 }]}>
+                      {onaylanan === a.id && <ActivityIndicator size="small" color="#fff" />}
+                      <Text style={st.btnText}>{rakip ? t("Onayla") : t("Kadroya al")}</Text>
                     </TouchableOpacity>
                     <TouchableOpacity onPress={() => onReject(a.id)} style={[st.btn, st.btnGhost]}>
                       <Text style={[st.btnText, { color: C.faint }]}>{t("Reddet")}</Text>
@@ -1000,7 +1011,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                 )}
                 {a.status === "orgBekliyor" && (
                   <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit, marginTop: 8 }}>
-                    {a.invited ? `Davet ettin · ${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…` : `Onayladın · ${a.who.name.split(" ")[0]}'ın son onayı bekleniyor…`}
+                    {a.fromWaitlist ? `Yer teklif edildi · ${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…` : a.invited ? `Davet ettin · ${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…` : `${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…`}
                   </Text>
                 )}
                 {a.status === "onaylandi" && (

@@ -445,7 +445,7 @@ export function buildShareText(ev, user) {
 export function buildInviteText(user) {
   return [
     `Selam! Halı saha / basket / voleybol için kadro tamamlama uygulaması kullanıyorum: Eksik Var.`,
-    `"Bir kişi eksiğiz" mesajı yerine talep açıyorsun, gelenler başvuruyor, çift onayla kadro doluyor; kim güvenilir kim gelmiyor puanla belli.`,
+    `"Bir kişi eksiğiz" mesajı yerine talep açıyorsun, gelenler başvuruyor, organizatör onaylayınca kadro doluyor; kim güvenilir kim gelmiyor puanla belli.`,
     ``,
     `İndir: ${APP_LINK}/d/${user.username}`,
   ].join("\n");
@@ -622,6 +622,24 @@ export function positionSlots(ev) {
   return slots;
 }
 export const openPositions = (ev) => positionSlots(ev).filter((s) => s.filled < s.quota);
+/* Hızlı katılım (sunucu: supabase/hizli-katilim.sql — aynı kural): en az 5 maç ve yumuşatılmış güvenilirlik
+   (katıldı + 4) / (toplam + 4) ≥ %85. Yeni oyuncu (<5 maç) normal başvuruya düşer. */
+export const HIZLI_ESIK = 85;
+export function hizliUygun(u) {
+  const j = Number((u && u.joined) || 0), n = Number((u && u.noShow) || 0), total = j + n;
+  return total >= 5 && ((j + 4) * 100) / (total + 4) >= HIZLI_ESIK;
+}
+// Bu oyuncu bu ilana onay beklemeden girer mi? Rakip ilanı, dolu maç ve dolu mevki kotası → hayır.
+// position: seçilen mevki (null = "farketmez"); verilmezse (undefined) herhangi bir açık yer yeter (maç detayı düğmesi).
+export function hizliKatilim(ev, u, position) {
+  if (!ev || !ev.hizli || ev.kind === "rakip" || (ev.status && ev.status !== "acik")) return false;
+  if ((ev.filled || 0) >= (ev.needed || 0) || !hizliUygun(u)) return false;
+  const slots = positionSlots(ev);
+  if (slots.length === 0) return true;
+  if (position === undefined) return slots.some((s) => s.filled < s.quota);
+  const slot = position && ev.needs && ev.needs[position] != null ? position : "farketmez";
+  return slots.some((s) => s.id === slot && s.filled < s.quota);
+}
 export function needsSummary(ev) {
   const open = openPositions(ev).filter((s) => s.id !== "farketmez");
   return open.length ? open.map((s) => `${s.icon} ${s.quota - s.filled} ${s.label.toLowerCase()}`).join(" · ") : null;
