@@ -32,3 +32,6 @@ run test/push_belirteci_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run gorev-arayan.sql > /dev/null 2>&1 || run gorev-arayan.sql
 run gorev-kosul.sql > /dev/null 2>&1 && run gorev-kosul.sql > /dev/null 2>&1 && echo "✓ gorev-kosul.sql iki kez sorunsuz" || run gorev-kosul.sql
 run test/gorev_kosul_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Katılım gizliliği: participants satır + sütun kuralı (iki kez: yeniden çalıştırılabilir olmalı)
+run katilim-gizlilik.sql > /dev/null 2>&1 && run katilim-gizlilik.sql > /dev/null 2>&1 && echo "✓ katilim-gizlilik.sql iki kez sorunsuz" || run katilim-gizlilik.sql
+run test/katilim_gizlilik_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'

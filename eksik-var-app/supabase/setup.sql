@@ -12,7 +12,8 @@
 --  · Hata mesajları anahtar döner (cok_hizli, engellendi, kadro_dolu, yetki_yok,
 --    gec_kaldi, kapali_hesap, kod_hatali...); uygulama bunları Türkçeleştirir.
 --  · users.push_token gibi hassas kolonlar sütun-izinleriyle gizlenir.
---  · Görünümler security_invoker: RLS görünümden delinemez.
+--  · Görünümler security_invoker: RLS görünümden delinemez. İstisna: v_event_payments ve
+--    v_event_position_fill sahibinin yetkisiyle çalışır, süzgeç içeridedir (katilim-gizlilik.sql).
 -- ============================================================================
 
 create extension if not exists pgcrypto;
@@ -65,6 +66,18 @@ $$;
 create or replace function public.katilimci_mi(p_event uuid, p_user uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.participants where event_id = p_event and user_id = p_user)
+$$;
+-- Katılım kaydını görebilir mi: kadrodaki · organizatör · görevli (hakem/kameraman; sütunlar
+-- gorev-arayan.sql'den gelir, yoksa to_jsonb ile hata vermeden atlanır). Ayrıntı: katilim-gizlilik.sql
+create or replace function public.katilim_gorur(p_event uuid, p_user uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_user is not null and (
+       exists (select 1 from public.participants where event_id = p_event and user_id = p_user)
+    or exists (select 1 from public.events e
+                where e.id = p_event
+                  and (e.organizer_id = p_user
+                       or p_user::text in (to_jsonb(e) ->> 'hakem_id', to_jsonb(e) ->> 'medya_id')))
+  )
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -785,8 +798,10 @@ create trigger guest_after_insert after insert on public.guests
 -- ---------------------------------------------------------------------------
 -- 6) Görünümler (security_invoker: RLS görünümden delinmez)
 -- ---------------------------------------------------------------------------
+-- Mevki doluluğu herkese açık bir sayıdır (kişi bilgisi yok); participants satır kuralı dar
+-- olduğundan bu görünüm bilerek sahibinin yetkisiyle sayar. Ayrıntı: katilim-gizlilik.sql
 drop view if exists public.v_event_position_fill;
-create view public.v_event_position_fill with (security_invoker = true) as
+create view public.v_event_position_fill as
   select event_id, position, count(*)::int as filled
     from public.participants where position is not null group by event_id, position;
 
@@ -794,15 +809,21 @@ drop view if exists public.v_event_waitlist_count;
 create view public.v_event_waitlist_count with (security_invoker = true) as
   select event_id, count(*)::int as waiting from public.waitlist group by event_id;
 
+-- Ödeme alanları tablodan okunamaz (sütun izni yok); yalnız bu görünümden, organizatöre
+-- (bütün kadro) ve kişinin kendisine (kendi satırı). Görünüm sahibinin yetkisiyle çalışır,
+-- satır süzgeci auth.uid() ile içeride. Ayrıntı: katilim-gizlilik.sql
+alter table public.participants add column if not exists payment_proof_url text;
 drop view if exists public.v_event_payments;
-create view public.v_event_payments with (security_invoker = true) as
+create view public.v_event_payments as
   select p.event_id, p.user_id, u.full_name, u.avatar_url,
-         e.price_per_person as amount, p.payment_status as status
+         e.price_per_person as amount, p.payment_status as status,
+         p.payment_proof_url as proof_url, p.payment_claimed_at as claimed_at
     from public.participants p
     join public.events e on e.id = p.event_id
     join public.users u on u.id = p.user_id
    where e.price_per_person > 0
-     and (public.katilimci_mi(p.event_id, auth.uid()) or public.organizatoru_mu(p.event_id, auth.uid()));
+     and auth.uid() is not null
+     and (p.user_id = auth.uid() or e.organizer_id = auth.uid());
 
 drop view if exists public.v_event_mvp;
 create view public.v_event_mvp with (security_invoker = true) as
@@ -1243,7 +1264,8 @@ create policy p_events_update on public.events for update to authenticated
 
 -- kadro
 drop policy if exists p_part_read on public.participants;
-create policy p_part_read on public.participants for select to authenticated using (true);
+create policy p_part_read on public.participants for select to authenticated
+  using (user_id = auth.uid() or public.katilim_gorur(event_id, auth.uid()));   -- yabancı başkasının maç geçmişini göremez
 drop policy if exists p_part_update on public.participants;
 create policy p_part_update on public.participants for update to authenticated
   using (public.organizatoru_mu(event_id, auth.uid()));
@@ -1421,6 +1443,8 @@ grant select, insert, update, delete on
 to authenticated;
 grant select on public.v_event_position_fill, public.v_event_waitlist_count, public.v_event_payments,
   public.v_event_mvp, public.v_event_guests, public.v_event_availability to authenticated;
+-- sahibinin yetkisiyle çalışan iki görünümde RLS yok: girişsize açıkça kapalı
+revoke all on public.v_event_position_fill, public.v_event_payments from public, anon;
 grant usage, select on all sequences in schema public to authenticated;
 
 -- users: push_token dışarıya kapalı; puan/sayaç/durum sütunları istemciden değiştirilemez
@@ -1447,6 +1471,17 @@ grant update (category_id, city_id, district_id, title, description, venue_name,
 -- participants: istemci yalnız yoklama işaretler (organizatör, RLS ile)
 revoke insert, update on public.participants from authenticated;
 grant update (attendance) on public.participants to authenticated;
+-- participants okuma: ödeme alanları (durum, zaman, dekont) dışındaki sütunlar; ödeme yalnız v_event_payments
+revoke select on public.participants from anon, authenticated;
+do $$
+declare v_cols text;
+begin
+  select string_agg(quote_ident(column_name), ', ' order by ordinal_position) into v_cols
+    from information_schema.columns
+   where table_schema = 'public' and table_name = 'participants'
+     and column_name not in ('payment_status', 'payment_claimed_at', 'payment_proof_url');
+  execute format('grant select (%s) on public.participants to authenticated', v_cols);
+end $$;
 
 -- applications: taraflar yalnız onay/karar alanlarını değiştirir
 revoke insert, update on public.applications from authenticated;
