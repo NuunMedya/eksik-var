@@ -39,7 +39,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test": "node test/run.mjs && node test/send_push.mjs && bash test/e2e/run.sh",
+    "test": "node test/run.mjs && node test/send_push.mjs && node test/harita-yapilandirma.mjs && bash test/e2e/run.sh",
     "lint": "expo lint"
   },
   "private": true,

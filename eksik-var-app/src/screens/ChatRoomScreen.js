@@ -12,6 +12,7 @@ import { Avatar, BACK_ICON, IconButton } from "../components";
 import { useAudioRecorder, RecordingPresets, AudioModule, createAudioPlayer } from "expo-audio";
 import * as Location from "expo-location";
 import MapView from "react-native-maps";
+import { haritaDurumu, HARITA_ZAMAN_ASIMI_MS } from "../harita";
 import { Linking } from "react-native";
 import { PollSheet } from "./sheets";
 import { pollVoters, extractIban, sesParse as sesCoz } from "../data";
@@ -89,6 +90,19 @@ export default function ChatRoomScreen({
   const [merkez, setMerkez] = useState(null);
   const [adresQ, setAdresQ] = useState("");
   const konumMapRef = useRef(null);
+  // Harita yedeği: Android derlemesinde Google Maps anahtarı yoksa ya da harita
+  // zamanında hazır olmazsa haritasız görünüm: mevcut konum ya da aranan adres gönderilir.
+  const haritaYapilandi = haritaDurumu();
+  const [konumHaritaHata, setKonumHaritaHata] = useState(false);
+  const [konumHaritaHazir, setKonumHaritaHazir] = useState(false);
+  const [adresNokta, setAdresNokta] = useState(null);   // haritasız görünümde bulunan adres {lat,lng,q}
+  const konumHaritaVar = haritaYapilandi && !konumHaritaHata;
+  useEffect(() => {
+    if (!konumSec || !konumHaritaVar || konumHaritaHazir) return;
+    const z = setTimeout(() => setKonumHaritaHata(true), HARITA_ZAMAN_ASIMI_MS);
+    return () => clearTimeout(z);
+  }, [konumSec, konumHaritaVar, konumHaritaHazir]);
+  useEffect(() => { if (!konumSec) { setKonumHaritaHazir(false); setKonumHaritaHata(false); setAdresNokta(null); } }, [konumSec]);
   const konumGonder = async () => {
     try {
       const izin = await Location.requestForegroundPermissionsAsync();
@@ -110,7 +124,9 @@ export default function ChatRoomScreen({
     try {
       let r = await Location.geocodeAsync(q);
       if (!(r && r[0])) r = await Location.geocodeAsync(q + ", Ankara");
-      if (r && r[0] && konumMapRef.current) {
+      if (r && r[0] && !konumHaritaVar) {
+        setAdresNokta({ lat: r[0].latitude, lng: r[0].longitude, q });
+      } else if (r && r[0] && konumMapRef.current) {
         konumMapRef.current.animateToRegion({ latitude: r[0].latitude, longitude: r[0].longitude, latitudeDelta: 0.015, longitudeDelta: 0.015 }, 500);
       } else {
         Alert.alert("\u{1F50D} " + t("Adres bulunamadı"),
@@ -583,8 +599,29 @@ export default function ChatRoomScreen({
               <TextInput value={adresQ} onChangeText={setAdresQ} placeholder={t("Adres ara…")} placeholderTextColor={C.placeholder}
                 style={{ flex: 1, fontSize: 14, color: C.ink, paddingVertical: 9 }} returnKeyType="search" onSubmitEditing={adresAra} />
             </View>
+            {!konumHaritaVar && (
+              <View style={{ flex: 1, marginTop: 10, paddingHorizontal: 12, gap: 10 }} testID="konum-harita-yedek">
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.pitchSoft, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }}>
+                  <Ionicons name="map-outline" size={18} color={C.turfText} />
+                  <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "800", color: C.turfText }}>{t("Harita açılamadı — mevcut konumunu ya da aradığın adresi gönderebilirsin.")}</Text>
+                  {haritaYapilandi && (
+                    <TouchableOpacity accessibilityRole="button" onPress={() => { setKonumHaritaHazir(false); setKonumHaritaHata(false); }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: "900", color: C.turfText }}>{t("Tekrar dene")}</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                {adresNokta && (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.surface, borderRadius: 12, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 10 }}>
+                    <Text style={{ fontSize: 16 }}>{"\u{1F4CD}"}</Text>
+                    <Text style={{ flex: 1, fontSize: 13, fontWeight: "800", color: C.ink }} numberOfLines={2}>{adresNokta.q}</Text>
+                  </View>
+                )}
+              </View>
+            )}
+            {konumHaritaVar && (
             <View style={{ flex: 1, marginTop: 10 }}>
               <MapView ref={konumMapRef} style={{ flex: 1 }}
+                onMapReady={() => setKonumHaritaHazir(true)}
                 initialRegion={{ latitude: konumSec.benim.lat, longitude: konumSec.benim.lng, latitudeDelta: 0.01, longitudeDelta: 0.01 }}
                 showsUserLocation
                 onPress={() => Keyboard.dismiss()}
@@ -598,6 +635,7 @@ export default function ChatRoomScreen({
                 <Ionicons name="locate" size={22} color={C.ink} />
               </TouchableOpacity>
             </View>
+            )}
             <View style={{ padding: 14, paddingBottom: 30, gap: 9, backgroundColor: C.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20 }}>
               <TouchableOpacity onPress={() => konumYolla(konumSec.benim.lat, konumSec.benim.lng)}
                 style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.turf, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 13 }}>
@@ -607,11 +645,19 @@ export default function ChatRoomScreen({
                   <Text style={{ color: "rgba(255,255,255,0.85)", fontSize: 11.5 }}>{konumSec.benim.acc ? konumSec.benim.acc + t("m'ye kadar doğru") : t("GPS konumun")}</Text>
                 </View>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => merkez && konumYolla(merkez.lat, merkez.lng)}
-                style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.pitchSoft, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 13 }}>
-                <Text style={{ fontSize: 17 }}>{"\u{1F3AF}"}</Text>
-                <Text style={{ flex: 1, fontWeight: "900", fontSize: 14, color: C.turfText }}>{t("Haritadaki noktayı gönder")}</Text>
-              </TouchableOpacity>
+              {konumHaritaVar ? (
+                <TouchableOpacity onPress={() => merkez && konumYolla(merkez.lat, merkez.lng)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.pitchSoft, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 13 }}>
+                  <Text style={{ fontSize: 17 }}>{"\u{1F3AF}"}</Text>
+                  <Text style={{ flex: 1, fontWeight: "900", fontSize: 14, color: C.turfText }}>{t("Haritadaki noktayı gönder")}</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity disabled={!adresNokta} onPress={() => adresNokta && konumYolla(adresNokta.lat, adresNokta.lng)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.pitchSoft, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 13, opacity: adresNokta ? 1 : 0.45 }}>
+                  <Text style={{ fontSize: 17 }}>{"\u{1F50D}"}</Text>
+                  <Text style={{ flex: 1, fontWeight: "900", fontSize: 14, color: C.turfText }}>{adresNokta ? t("Bulunan adresi gönder") : t("Önce yukarıdan adres ara")}</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         </Modal>
