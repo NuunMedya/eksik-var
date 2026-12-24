@@ -655,7 +655,16 @@ export default function LiveApp() {
   });
   const approveApp = async (appId) => {
     try { await api.setApplication(appId, { organizer_approved: true }); await refreshApps(); showToast(t("Onayladın · karşı tarafın son onayı bekleniyor")); }
-    catch (e) { fail(e); }
+    catch (e) {
+      // Eşzamanlı onayda son yer az önce dolduysa sunucu 'kadro_dolu' döner (supabase/kadro-kilit.sql):
+      // organizatöre kendi diliyle söyle ve listeyi yenile ki sayaç ile başvuru durumu güncel görünsün.
+      if (((e && e.message) || "").trim() === "kadro_dolu") {
+        showToast(t("Kadro az önce doldu — bu başvuru onaylanamadı"));
+        try { await Promise.all([refreshApps(), refreshEvents()]); } catch { /* sessiz */ }
+        return;
+      }
+      fail(e);
+    }
   };
   const rejectApp = async (appId) => { try { await api.setApplication(appId, { status: "reddedildi" }); await refreshApps(); } catch (e) { fail(e); } };
   const creatingRef = useRef(false);          // çift dokunuş kilidi

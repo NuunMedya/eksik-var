@@ -32,6 +32,10 @@ tetikleyicisini ezmez. Eski bir setup.sql yeniden çalıştırıldıysa ya da em
 (yeniden çalıştırılabilir; izinleri geri verir, tetikleyiciyi düzeltir, `kisa_ad`'ı ters bölüsüz desene çevirir, herkesin puanını yeniden hesaplar).
 Yerel doğrulama: `test_local.sh` göçlerden sonra setup.sql'i yeniden çalıştırıp `test/kurulum_sapma_testleri.sql`'i koşar.
 
+**Kadro kilidi:** `kadro-kilit.sql` → Run (sırasız, yeniden çalıştırılabilir). Başvuru tetikleyicileri maç satırını `FOR UPDATE` ile kilitler,
+katılımcı tetikleyicisi sayacı yalnız `filled_count < needed_count` iken artırır; eşzamanlı iki onay 5/4 kadro üretemez.
+`saat-dilimi.sql` sonradan yeniden çalıştırılsa da kilitli gövdeyi taşır. Yerel doğrulama: `test/kadro_kilit_testi.sh` (iki oturum).
+
 ## Güvenlik modeli (özet)
 
 **Çift kilit:** Her kural hem satır güvenliği (RLS) hem tetikleyici/RPC katmanında doğrulanır; istemciden gelen hiçbir yazma güvenilmez.

@@ -513,7 +513,8 @@ create or replace function public.trg_application_check() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare e record;
 begin
-  select * into e from public.events where id = new.event_id;
+  -- Kilit sırası her yerde 'önce events': aynı maça eşzamanlı başvuru/onay sırayla işlenir
+  select * into e from public.events where id = new.event_id for update;
   if e is null then perform public.hata('bulunamadi'); end if;
   if not public.aktif_mi(new.applicant_id) then perform public.hata('kapali_hesap'); end if;
   if e.organizer_id = new.applicant_id then perform public.hata('kendi_ilanin'); end if;
@@ -570,7 +571,8 @@ create or replace function public.trg_application_update() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare e record;
 begin
-  select * into e from public.events where id = new.event_id;
+  -- FOR UPDATE: eşzamanlı iki onay aynı filled_count'u görüp ikisi de 'kadro_dolu' kontrolünü geçemesin
+  select * into e from public.events where id = new.event_id for update;
   -- çift onay tamam → kadroya al
   if new.organizer_approved and new.applicant_approved and old.status = 'beklemede' and new.status = 'beklemede' then
     new.status := 'onaylandi';
@@ -599,9 +601,11 @@ declare e record; v_conv bigint; v_name text;
 begin
   select * into e from public.events where id = new.event_id;
   select full_name into v_name from public.users where id = new.user_id;
+  -- Koşullu artış: sayaç kontenjanı asla aşmaz (kilit atlansa bile son savunma)
   update public.events set filled_count = filled_count + 1,
     status = case when filled_count + 1 >= needed_count and status = 'acik' then 'doldu' else status end
-  where id = new.event_id;
+  where id = new.event_id and filled_count < needed_count;
+  if not found then perform public.hata('kadro_dolu'); end if;
   select id into v_conv from public.conversations
    where type = 'grup' and (event_id = new.event_id or (series_id is not null and series_id = e.series_id)) limit 1;
   if v_conv is not null then

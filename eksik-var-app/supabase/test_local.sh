@@ -39,3 +39,7 @@ done
 run kurulum-sapma-onar.sql > /dev/null 2>&1 && run kurulum-sapma-onar.sql > /dev/null 2>&1 && echo "✓ kurulum-sapma-onar.sql iki kez sorunsuz" || run kurulum-sapma-onar.sql
 run setup.sql > /dev/null 2>&1 && echo "✓ setup.sql göçlerden SONRA yeniden çalıştı" || run setup.sql
 run test/kurulum_sapma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Kadro kilidi: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (kilit ezilmemeli) → iki oturumlu yarış testi
+run kadro-kilit.sql > /dev/null 2>&1 && run kadro-kilit.sql > /dev/null 2>&1 && echo "✓ kadro-kilit.sql iki kez sorunsuz" || run kadro-kilit.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+DB=$DB bash test/kadro_kilit_testi.sh
