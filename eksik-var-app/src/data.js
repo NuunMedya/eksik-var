@@ -642,9 +642,15 @@ export function hizliKatilim(ev, u, position) {
   if ((ev.filled || 0) >= (ev.needed || 0) || !hizliUygun(u)) return false;
   const slots = positionSlots(ev);
   if (slots.length === 0) return true;
-  if (position === undefined) return slots.some((s) => s.filled < s.quota);
-  const slot = position && ev.needs && ev.needs[position] != null ? position : "farketmez";
-  return slots.some((s) => s.id === slot && s.filled < s.quota);
+  // filledPos (v_event_position_fill) mevkisiz katılımcıyı saymaz; sunucu (mevki_yer_var) sayar. Serbest yer doluluğunu
+  // toplam kadrodan kotalı mevkileri düşerek hesapla ki "Katıl · yerim kesin" boş görünen ama dolu yere söz vermesin.
+  const needs = ev.needs || {}, fp = ev.filledPos || {};
+  const kotali = Object.keys(needs).reduce((a, k) => a + Number(fp[k] || 0), 0);
+  const serbestDolu = Math.max(0, (ev.filled || 0) - kotali);
+  const acik = (s) => s.filled < s.quota && (s.id !== "farketmez" || serbestDolu < s.quota);
+  if (position === undefined) return slots.some(acik);
+  const slot = position && needs[position] != null ? position : "farketmez";
+  return slots.some((s) => s.id === slot && acik(s));
 }
 export function needsSummary(ev) {
   const open = openPositions(ev).filter((s) => s.id !== "farketmez");

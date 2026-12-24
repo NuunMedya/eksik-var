@@ -31,7 +31,7 @@ BEKLEYEN=$(q "select count(*) from public.applications where event_id='$EV' and 
 # İkinci başvuru ya normal başvuru olur (bekleyen 1) ya da kadro_dolu ile reddedilir (bekleyen 0; kadro-kilit.sql
 # başvuru kontrolünü de kilitlediğinde). Asıl ölçüt: kadro taşmaz.
 if [ "$DOLU" = "1" ] && [ "$KADRO" = "1" ] && { [ "$BEKLEYEN" = "1" ] || [ "$BEKLEYEN" = "0" ]; }; then
-  echo "✓ h10 iki oturum aynı son yere hızlı başvurdu: yalnız biri kadroda (kadro 1/1, ikinci başvuru bekleyen=$BEKLEYEN)"
+  echo "✓ h11 iki oturum aynı son yere hızlı başvurdu: yalnız biri kadroda (kadro 1/1, ikinci başvuru bekleyen=$BEKLEYEN)"
 else
-  echo "✗ h10 son yer yarışı: filled=$DOLU kadro=$KADRO bekleyen=$BEKLEYEN"; exit 1
+  echo "✗ h11 son yer yarışı: filled=$DOLU kadro=$KADRO bekleyen=$BEKLEYEN"; exit 1
 fi

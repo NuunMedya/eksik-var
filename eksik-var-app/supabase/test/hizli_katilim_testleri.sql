@@ -145,4 +145,23 @@ begin
   if not (select hizli_katilim from public.events where id = ev_hizli) then raise exception 'başkası hızlı katılımı kapattı'; end if;
   if v_err is null then raise exception 'hizli_uygun istemciye açık'; end if;
   perform pg_temp.gec('yalnız organizatör hızlı katılımı değiştirir; yardımcılar istemciye kapalı');
+
+  -- 9) Haftalık seri: maç tamamlanınca açılan gelecek hafta ilanı hızlı katılım ayarını devralır
+  declare ev_seri uuid; v_sonraki boolean; org2 uuid;
+  begin
+    insert into auth.users (phone, raw_user_meta_data) values
+      ('+905329980008', '{"full_name":"Seri Organizatör","username":"hk_seri","city_id":"6"}');
+    select id into org2 from public.users where username = 'hk_seri';
+    perform pg_temp.ol(org2);
+    insert into public.events (organizer_id, category_id, city_id, title, venue_name, event_date, total_capacity, needed_count, price_per_person, recurrence, hizli_katilim)
+    values (org2, 1, 6, 'Haftalık Hızlı', 'Test Saha', now() + interval '1 day', 14, 2, 0, 'haftalik', true) returning id into ev_seri;
+    perform pg_temp.yonetici();
+    update public.events set event_date = now() - interval '2 hours' where id = ev_seri;
+    perform pg_temp.ol(org2);
+    perform public.complete_event(ev_seri);
+    perform pg_temp.yonetici();
+    select hizli_katilim into v_sonraki from public.events where series_id = ev_seri and id <> ev_seri;
+    if v_sonraki is distinct from true then raise exception 'seri devri hızlı katılımı kaybetti: %', v_sonraki; end if;
+  end;
+  perform pg_temp.gec('haftalık seride gelecek hafta ilanı hızlı katılım ayarını devralır');
 end $testler$;

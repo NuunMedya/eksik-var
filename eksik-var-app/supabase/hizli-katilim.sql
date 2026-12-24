@@ -19,6 +19,22 @@ alter table public.events add column if not exists hizli_katilim boolean not nul
 grant insert (hizli_katilim) on public.events to authenticated;
 grant update (hizli_katilim) on public.events to authenticated;
 
+-- Haftalık seri: complete_event gelecek haftayı açık sütun listesiyle açar (hizli_katilim yok → varsayılan false).
+-- Seriden gelen yeni ilan, serinin en son ilanındaki ayarı devralır. İstemci series_id yazamaz (sütun izni yok).
+create or replace function public.trg_event_hizli_seri() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.series_id is not null and new.series_id <> new.id and not new.hizli_katilim then
+    new.hizli_katilim := coalesce((select e.hizli_katilim from public.events e
+      where e.series_id = new.series_id order by e.event_date desc limit 1), false);
+  end if;
+  return new;
+end $$;
+drop trigger if exists event_hizli_seri on public.events;
+create trigger event_hizli_seri before insert on public.events
+  for each row execute function public.trg_event_hizli_seri();
+revoke execute on function public.trg_event_hizli_seri() from public, anon;
+
 -- Güvenilirlik eşiği (istemci: src/data.js relInfo)
 create or replace function public.hizli_uygun(p_user uuid) returns boolean
 language sql stable security definer set search_path = public as $$

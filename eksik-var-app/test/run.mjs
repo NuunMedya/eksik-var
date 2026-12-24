@@ -547,6 +547,11 @@ t("hizliKatilim: rakip, dolu maç, mevki kotası, kapalı anahtar", () => {
   assert.equal(d.hizliKatilim({ ...ev, kind: "rakip" }, u, null), false);
   assert.equal(d.hizliKatilim({ ...ev, status: "doldu", filled: 2 }, u, null), false);
   assert.equal(d.hizliKatilim(ev, { joined: 2, noShow: 0 }, null), false);
+  // mevkisiz katılımcı serbest yeri doldurmuş (filledPos onu saymaz, filled sayar): sunucu gibi hayır
+  const mevkisiz = { ...ev, filled: 1, filledPos: {} };
+  assert.equal(d.hizliKatilim(mevkisiz, u, null), false);
+  assert.equal(d.hizliKatilim(mevkisiz, u, "kaleci"), true);
+  assert.equal(d.hizliKatilim(mevkisiz, u), true);                                     // kaleci yeri hâlâ açık
 });
 t("journey: açık ilan tek onaylı, hızlı katılımda 'Katıl · yerim kesin'", () => {
   const ev = { kind: "oyuncu", status: "acik", needed: 3, filled: 1, price: 150 };
