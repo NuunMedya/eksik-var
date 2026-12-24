@@ -1980,6 +1980,7 @@ revoke all on public.yoklama_kodlari, public.yoklama_denemeleri from public, ano
 -- (politika yok: yalnız SECURITY DEFINER fonksiyonlar okur/yazar)
 
 alter table public.participants add column if not exists checkin_kodlu boolean;   -- null: bu göçten önce
+grant select (checkin_kodlu) on public.participants to authenticated;   -- sütun izinleri yukarıda bu sütun yokken verildi (katilim-gizlilik.sql)
 
 -- 2) Var olan kodları taşı, herkese açık sütunu boşalt (sütun silinmez) -------
 insert into public.yoklama_kodlari (event_id, kod, acildi)

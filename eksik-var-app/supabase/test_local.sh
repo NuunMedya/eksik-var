@@ -7,6 +7,9 @@ run() { su postgres -c "psql -q -v ON_ERROR_STOP=1 -d $DB -f '$PWD/$1'"; }
 su postgres -c "dropdb --if-exists $DB && createdb $DB"
 run test/auth_stub.sql
 run setup.sql 2>&1 | grep -v "skipping" || true
+# Temiz kurulumda (tek çalıştırma) sonradan eklenen participants sütunları da okunabilmeli
+su postgres -c "psql -tA -d $DB -c \"select has_column_privilege('authenticated', 'public.participants', 'checkin_kodlu', 'SELECT') and not has_column_privilege('authenticated', 'public.participants', 'payment_status', 'SELECT')\"" | grep -qx t \
+  && echo "✓ temiz kurulum: checkin_kodlu okunur, payment_status okunmaz" || { echo "✗ temiz kurulumda participants sütun izinleri yanlış"; exit 1; }
 run setup.sql > /dev/null 2>&1 && echo "✓ setup.sql ikinci kez de sorunsuz (yeniden çalıştırılabilir)"
 run seed_iller.sql
 for i in 1 2; do run chat-gizli.sql > /dev/null 2>&1 || run chat-gizli.sql; done   # hata olursa ikinci deneme çıktıyı gösterip durdurur
