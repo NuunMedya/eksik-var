@@ -8,7 +8,7 @@ create or replace function public.trg_application_update() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare e record;
 begin
-  select * into e from public.events where id = new.event_id;
+  select * into e from public.events where id = new.event_id for update;  -- kadro-kilit.sql ile aynı
   -- çift onay tamam → kadroya al
   if new.organizer_approved and new.applicant_approved and old.status = 'beklemede' and new.status = 'beklemede' then
     new.status := 'onaylandi';
