@@ -7,8 +7,12 @@ Netlify de ayni sekilde calisir (_redirects dosyasini tanir). GitHub Pages: /e/<
 Sayfalar: /  (tanitim)   /gizlilik  /kvkk  /kullanim-sartlari   /e/<id> (uygulamayi ac / magazaya git)
 Magaza dugmeleri "Yakinda": yayinda App Store / Google Play linkleri ve resmi rozetlerle degistirilecek.
 
-Universal / App Links (uygulama yayinlandiginda):
-  .well-known/apple-app-site-association -> TEAMID ve bundle id (app.json ios.bundleIdentifier) yazilir
-  .well-known/assetlinks.json -> Android paket adi ve imza SHA256 parmak izi yazilir
+CANLI SITE: depo kokundeki docs/ (GitHub Pages + CNAME eksikvarapp.com; .nojekyll sayesinde .well-known yayinlanir).
+/e/<id> ve /d/<kullanici> GitHub Pages'te docs/404.html ile acilir; bu klasorde _redirects ile.
+
+Universal / App Links (docs/.well-known ve site/.well-known ayni tutulur; test/run.mjs denetler):
+  apple-app-site-association -> 43PPJK955B.com.nuunmedya.eksikvar, /e/* ve /d/*
+  assetlinks.json -> com.nuunmedya.eksikvar + Play App Signing ve EAS yukleme anahtari SHA-256'lari
+    (Play Console > Uygulama butunlugu > Uygulama imzalama; `eas credentials -p android`)
   app.json'a: "scheme": "eksikvar", "ios": {"associatedDomains": ["applinks:eksikvar.app"]},
               "android": {"intentFilters": [{"action":"VIEW","autoVerify":true,"data":[{"scheme":"https","host":"eksikvar.app","pathPrefix":"/e"}],"category":["BROWSABLE","DEFAULT"]}]}

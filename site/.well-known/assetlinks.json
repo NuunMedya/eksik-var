@@ -1,1 +1,15 @@
-[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"app.eksikvar.mobile","sha256_cert_fingerprints":["SHA256_PARMAK_IZI_BURAYA"]}}]
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.nuunmedya.eksikvar",
+      "sha256_cert_fingerprints": [
+        "PLAY_APP_SIGNING_SHA256_EKLENECEK",
+        "EAS_YUKLEME_ANAHTARI_SHA256_EKLENECEK"
+      ]
+    }
+  }
+]

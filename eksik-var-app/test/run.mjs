@@ -483,4 +483,29 @@ t("arama: belirtme eki ve ilçe önerileri", () => {
   assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
   assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
 });
+t("derin bağlantı doğrulama dosyaları app.json ile uyumlu (docs/ canlı, site/ yedek)", () => {
+  const app = JSON.parse(fs.readFileSync(path.join(here, "../app.json"), "utf8")).expo;
+  const bid = app.ios.bundleIdentifier, pkg = app.android.package;
+  const host = app.ios.associatedDomains.find((x) => x.startsWith("applinks:")).slice(9);
+  const onekler = app.android.intentFilters.flatMap((f) => f.data).filter((x) => x.host === host).map((x) => x.pathPrefix);
+  assert.ok(onekler.includes("/e/") && onekler.includes("/d/"));
+  const kok = path.join(here, "../..");
+  assert.equal(fs.readFileSync(path.join(kok, "docs/CNAME"), "utf8").trim(), host);
+  assert.ok(fs.existsSync(path.join(kok, "docs/.nojekyll")), "GitHub Pages .well-known'ı yayınlasın");
+  for (const yer of ["docs", "site"]) {
+    const aasa = JSON.parse(fs.readFileSync(path.join(kok, yer, ".well-known/apple-app-site-association"), "utf8"));
+    const det = aasa.applinks.details;
+    assert.ok(det.length >= 1, yer);
+    for (const dd of det) {
+      for (const id of [...(dd.appIDs || []), dd.appID].filter(Boolean)) assert.match(id, new RegExp("^[A-Z0-9]{10}\\." + bid.replace(/\./g, "\\.") + "$"), yer + " appID");
+      const yollar = (dd.components || []).map((c) => c["/"]);
+      for (const o of onekler) { assert.ok(yollar.includes(o + "*"), yer + " components " + o); assert.ok(dd.paths.includes(o + "*"), yer + " paths " + o); }
+    }
+    const al = JSON.parse(fs.readFileSync(path.join(kok, yer, ".well-known/assetlinks.json"), "utf8"));
+    assert.equal(al[0].target.package_name, pkg, yer + " assetlinks paket");
+    assert.ok(al[0].relation.includes("delegate_permission/common.handle_all_urls"));
+    assert.ok(al[0].target.sha256_cert_fingerprints.length >= 1);
+  }
+  assert.ok(/^\/d\/\*\s/m.test(fs.readFileSync(path.join(kok, "site/_redirects"), "utf8")), "site/_redirects /d/*");
+});
 console.log(`\n${n} test geçti`);
