@@ -876,6 +876,12 @@ export async function saveAttendance(eventId, marks) {
   if (error) throw error;
   return Array.isArray(data) ? data[0] : data;
 }
+// "İlanı aç" (seri_acilamadi): aynı seriyi sunucuda sürdürür (series_id istemciye yazdırılmaz); yeni maçın kimliği döner
+export async function seriDevamAc(eventId) {
+  const { data, error } = await supabase.rpc("seri_devam_ac", { p_event: eventId });
+  if (error) throw error;
+  return data;
+}
 export async function disputeAttendance(meId, eventId, organizerId) {
   const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: organizerId, event_id: eventId, reason: "yoklama_itiraz", description: "Gelmedi işaretine itiraz" });
   if (error) throw error;

@@ -173,13 +173,21 @@ export function benzerMaclar(ev, events = [], now = new Date()) {
 
 /**
  * Maç detayındaki "Başvuru durumu" kartı (oyuncu, kadroya girmemiş, davetsiz başvuru).
- * null: kart yok (başvuru yok, geri çekilmiş, davet, kadroda, organizatör, maç bitti/iptal).
- * state: bekliyor | onaylandi | dolu | alinmadin
+ * null: kart yok (başvuru yok, geri çekilmiş, davet, kadroda, organizatör, maç bitti).
+ * state: bekliyor | onaylandi | dolu | alinmadin | iptal
+ * iptal: maç iptal edildiğinde başvurusu olan (sunucu bekleyen başvuruyu 'iptal' yapar) kadro dışı oyuncu;
+ *        ctx.myApp burada geri çekilmiş/iptal durumlu başvuru da olabilir.
  */
 export function applicationCardFor(ev, ctx = {}) {
   const { phase = "acik", similarCount = 0 } = ctx;
+  if (phase === "iptal") {
+    if (!ctx.myApp || ev.mine || ev.joined) return null;
+    const yer = ev.district || ev.city || "";
+    return { state: "iptal", icon: "close", title: "Maç iptal edildi", action: "similar",
+      sub: similarCount > 0 && yer ? `${bulunmaEki(yer)} bu hafta ${similarCount} maç daha var` : "Benzer maçlara bak" };
+  }
   const myApp = gecerliBasvuru(ctx.myApp);
-  if (!myApp || ev.mine || ev.joined || phase === "iptal" || phase === "oynandi" || phase === "tamamlandi" || ev.ended) return null;
+  if (!myApp || ev.mine || ev.joined || phase === "oynandi" || phase === "tamamlandi" || ev.ended) return null;
   if (myApp.invited) return null;            // davet / yedek teklifi kendi şeridini kullanır
   const ad = ilkAd(ev);
   if (myApp.status === "reddedildi") {
