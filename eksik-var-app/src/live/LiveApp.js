@@ -14,7 +14,7 @@ import { copyText } from "../clipboard";
 import { pickPhoto } from "../avatar";
 import OdemeSheet from "../screens/OdemeSheet";
 import { olay, kimlik, hata } from "../izleme";
-import { addToCalendar } from "../calendar";
+import { addToCalendar, takvimIzniUyarisi } from "../calendar";
 import { Linking, Modal, ScrollView, TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { t, onLangChange } from "../i18n";
 import { ARAMA_AKTIF } from "../config";
@@ -736,7 +736,7 @@ export default function LiveApp() {
   /* --- takvim & yol tarifi --- */
   const calendarFor = async (ev) => {
     try { await addToCalendar(ev); showToast(t("Takvime eklendi · maçtan 2 saat önce hatırlatır 📅")); }
-    catch (e) { const m = String(e && e.message); showToast(m.includes("IZIN_YOK") ? "Takvim izni verilmedi" : "Takvime eklenemedi"); }
+    catch (e) { const m = String(e && e.message); if (m.includes("IZIN_YOK")) takvimIzniUyarisi(t); else showToast(t("Takvime eklenemedi")); }
   };
   const directionsFor = (ev) => yolSec(ev.venue || t("Saha"), ev.venueLat, ev.venueLng, `${ev.venue || ""} ${ev.city || user.city}`);
 
