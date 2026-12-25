@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View, Text, TouchableOpacity, Share, BackHandler, ActivityIndicator, Image,
-  StyleSheet,
+  StyleSheet, AppState,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -47,7 +47,8 @@ import CommentsSheet from "../screens/CommentsSheet";
 import NewChatModal from "../screens/NewChatModal";
 import VolleyScreen from "../screens/VolleyScreen";
 import TennisScreen from "../screens/TennisScreen";
-import { registerForPush, onNotificationTap } from "../push";
+import { registerForPush, onNotificationTap, denemeBildirimi } from "../push";
+import { kartDurumu } from "../bildirimIzni";
 import AuthScreen from "../screens/AuthScreen";
 import HomeScreen from "../screens/HomeScreen";
 import BosSaatScreen from "../screens/BosSaatScreen";
@@ -536,8 +537,20 @@ export default function LiveApp() {
   /* ---------- push: belirteci kaydet, dokununca yönlendir ---------- */
   const [pushTap, setPushTap] = useState(null);
   const pushAsked = useRef(false);
-  const [pushKapali, setPushKapali] = useState(false);   // belirteç kaydedilemedi → Ayarlar'da "Bildirimler bu cihazda kapalı"
-  const pushKaydet = async (token) => { if (!token || !meId) return; const r = await api.savePushToken(meId, token).catch((e) => ({ error: e })); setPushKapali(!!r?.error); };
+  // Bildirim durumu: izin (izinli/kapali/sorulmadi) ve belirteç kaydı ayrı tutulur → Ayarlar'daki kart doğru hali gösterir
+  const [pushIzin, setPushIzin] = useState({ yukleniyor: true, destek: true, izin: "sorulmadi", canAskAgain: true, kayitHatasi: false });
+  const sonToken = useRef(null);
+  const pushKaydet = async (sonuc) => {
+    if (!sonuc || !meId) return;
+    let kayitHatasi = !!sonuc.hata;
+    if (sonuc.token && sonuc.token !== sonToken.current) {
+      const r = await api.savePushToken(meId, sonuc.token).catch((e) => ({ error: e }));
+      if (r?.error) kayitHatasi = true; else sonToken.current = sonuc.token;
+    }
+    setPushIzin({ yukleniyor: false, destek: sonuc.destek !== false, izin: sonuc.izin, canAskAgain: sonuc.canAskAgain !== false, kayitHatasi });
+  };
+  // Sistem penceresi açmadan durumu oku; izin zaten verilmişse belirteci kaydet
+  const pushYenile = () => registerForPush({ sor: false }).then(pushKaydet).catch(() => {});
   const askPush = async () => {          // ilk kadroya giriş / ilk ilan sonrasında, gerekçesiyle
     if (pushAsked.current || !meId) return; pushAsked.current = true;
     const flag = await AsyncStorage.getItem("ev_push_asked").catch(() => null);
@@ -547,11 +560,23 @@ export default function LiveApp() {
       { text: t("Evet, bildir"), onPress: async () => { AsyncStorage.setItem("ev_push_asked", "1").catch(() => {}); pushKaydet(await registerForPush()); } },
     ]);
   };
+  // Kart eylemleri: sistem izni iste / sistem ayarını aç / kaydı yeniden dene / deneme bildirimi
+  const bildirimSor = async () => { AsyncStorage.setItem("ev_push_asked", "1").catch(() => {}); await pushKaydet(await registerForPush({ sor: true })); };
+  const bildirimAyarlari = () => { olay("bildirim_ayarlari"); Linking.openSettings().catch(() => {}); };
+  const bildirimDeneme = async () => {
+    try { await denemeBildirimi(t("Eksik Var"), t("Deneme bildirimi: bu cihaza bildirim gidiyor ✓")); }
+    catch { showToast(t("Deneme bildirimi gönderilemedi")); }
+  };
   useEffect(() => {
     if (!meId) return;
-    AsyncStorage.getItem("ev_push_asked").then((f) => { if (f) registerForPush().then(pushKaydet); }).catch(() => {});
-    return onNotificationTap((data) => setPushTap({ ...data, t: Date.now() }));
+    pushYenile();
+    // Kullanıcı Ayarlar'dan dönünce izin yeniden okunur; kart kendiliğinden yeşile döner ve belirteç kaydedilir
+    const sub = AppState.addEventListener("change", (s) => { if (s === "active") pushYenile(); });
+    const off = onNotificationTap((data) => setPushTap({ ...data, t: Date.now() }));
+    return () => { sub.remove(); off(); };
   }, [meId]);
+  const bildirimDurumu = kartDurumu(pushIzin);
+  useEffect(() => { if (!pushIzin.yukleniyor) olay("bildirim_durumu", { durum: bildirimDurumu }); }, [bildirimDurumu]);
   useEffect(() => {
     if (!pushTap || !meId) return;
     openNotif({ id: "push", type: pushTap.type, data: pushTap });
@@ -593,7 +618,7 @@ export default function LiveApp() {
   const changePassword = ({ current, next }) => api.changePassword({ phone: session && session.user && session.user.phone ? "+" + String(session.user.phone).replace(/^\+/, "") : "", current, next });
   const changeEmail = async (email) => { await api.changeEmail(meId, email); await refreshEmail(); };
   const verifyEmail = async (email, code) => { await api.verifyEmailCode(meId, email, code); await refreshEmail(); };
-  const logout = async () => { olay("cikis"); if (meId) await api.clearPushToken(meId); await api.signOut(); setPushKapali(false); kimlik(null); setView({ name: "root" }); setTab("home"); };
+  const logout = async () => { olay("cikis"); if (meId) await api.clearPushToken(meId); await api.signOut(); sonToken.current = null; setPushIzin((p) => ({ ...p, kayitHatasi: false })); kimlik(null); setView({ name: "root" }); setTab("home"); };
 
   /* ---------- yardımcılar ---------- */
   const groupFor = (ev) => chats.find((c) => c.type === "grup" && (c.eventId === ev.id || (ev.seriesId && c.seriesId === ev.seriesId)));
@@ -1084,6 +1109,7 @@ export default function LiveApp() {
     if (n.dbId) api.markNotifRead(n.dbId);
     const d = n.data || {};
     const evId = d.event_id || d.eventId, chId = d.conversation_id || d.chatId;
+    if (n.type === "test") { setView({ name: "settings" }); return; }
     if (n.type === "teklif") { refreshOffers(); setView({ name: "teklifler" }); return; }
     if (n.type === "yoklama" && evId) { setTab("home"); setView({ name: "attendance", id: evId }); return; }
     if (n.type === "alarm" && evId) { olay("alarm_acildi"); setTab("home"); setView({ name: "event", id: evId }); return; }
@@ -1398,7 +1424,7 @@ export default function LiveApp() {
           {view.name === "settings" && (
             <View style={StyleSheet.absoluteFill}>
               <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeletePreview={api.accountDeletionSummary}
-                blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang} pushKapali={pushKapali}
+                blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang} bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari} onBildirimTekrar={pushYenile} onBildirimDeneme={bildirimDeneme}
                 authEmail={emailState.email} pendingEmail={emailState.pending} onChangePassword={changePassword} onChangeEmail={changeEmail} onVerifyEmail={verifyEmail} />
             </View>
           )}
@@ -1443,6 +1469,7 @@ export default function LiveApp() {
           {view.name === "notifications" && (
             <View style={StyleSheet.absoluteFill}>
               <NotificationsScreen attendance={events.filter((e) => e.mine && e.ended && e.status !== "tamamlandi")} onAttendance={(id) => setView({ name: "attendance", id })} notifications={notifs} onBack={() => setView({ name: "root" })} onOpen={openNotif} onReadAll={readAllNotifs} onSettings={() => setView({ name: "settings" })}
+                bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari}
                 answerFor={notifAnswer} onRespond={respondNotif} onSeriAc={(n) => { setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x))); if (n.dbId) api.markNotifRead(n.dbId); seriAc(n); }} onRefresh={refreshNotifs} loading={notifsLoading} error={notifsError} onRetry={() => refreshNotifs().catch(() => {})}
                 onFindMatch={() => { setTab("search"); setView({ name: "root" }); }} />
             </View>

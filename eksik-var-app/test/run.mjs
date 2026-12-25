@@ -591,4 +591,38 @@ t("engelliSuz ve içerik şikayeti nedenleri (Apple 1.2)", () => {
   for (const x of ["spam", "hakaret", "uygunsuz_gorsel", "diger"]) assert.ok(ids.includes(x), x);
   assert.ok(d.CONTENT_REPORT_REASONS.every((r) => r.id.length <= 40), "reports.reason ≤ 40 karakter");
 });
+const bi = await import("../src/bildirimIzni.js");
+t("bildirim izni: izinli / kapalı / sorulmadı ayrımı (iOS geçici izin dahil)", () => {
+  assert.equal(bi.izinDurumu({ status: "granted", granted: true, canAskAgain: true }), "izinli");
+  assert.equal(bi.izinDurumu({ status: "denied", granted: false, canAskAgain: false }), "kapali");
+  assert.equal(bi.izinDurumu({ status: "undetermined", granted: false, canAskAgain: true }), "sorulmadi");
+  assert.equal(bi.izinDurumu({ status: "undetermined", granted: false, ios: { status: 3 } }), "izinli"); // provisional
+  assert.equal(bi.izinDurumu(null), "sorulmadi");
+});
+t("bildirim kartı: reddedildi ile kayıt hatası ayrı, web'de desteklenmiyor", () => {
+  assert.equal(bi.kartDurumu({ yukleniyor: true }), "yukleniyor");
+  assert.equal(bi.kartDurumu({ destek: false, izin: "izinli" }), "desteklenmiyor");
+  assert.equal(bi.kartDurumu({ izin: "kapali", kayitHatasi: true }), "kapali");   // izin yoksa kayıt hatası gösterilmez
+  assert.equal(bi.kartDurumu({ izin: "izinli", kayitHatasi: true }), "hata");
+  assert.equal(bi.kartDurumu({ izin: "izinli" }), "izinli");
+  assert.equal(bi.kartDurumu({ izin: "sorulmadi" }), "sorulmadi");
+});
+t("bildirim kartı birincil eylemi: sistem bir daha soramıyorsa yalnız Ayarlar", () => {
+  assert.equal(bi.birincilEylem("sorulmadi", true), "sor");
+  assert.equal(bi.birincilEylem("sorulmadi", false), "ayarlar");
+  assert.equal(bi.birincilEylem("kapali", false), "ayarlar");
+  assert.equal(bi.birincilEylem("kapali", true), "sor");          // Android: ilk retten sonra bir kez daha sorulabilir
+  assert.equal(bi.birincilEylem("hata"), "tekrar");
+  assert.equal(bi.birincilEylem("izinli"), "deneme");
+  assert.equal(bi.anahtarlarSoluk("kapali"), true); assert.equal(bi.anahtarlarSoluk("izinli"), false); assert.equal(bi.anahtarlarSoluk(null), false);
+});
+t("bildirim şeridi: kapatılınca 7 gün gizli, izinliyken hiç yok", () => {
+  const now = 1_800_000_000_000, gun = 24 * 3600 * 1000;
+  assert.equal(bi.seritGoster("kapali", null, now), true);
+  assert.equal(bi.seritGoster("kapali", String(now - 2 * gun), now), false);
+  assert.equal(bi.seritGoster("kapali", String(now - 7 * gun), now), true);
+  assert.equal(bi.seritGoster("sorulmadi", "bozuk", now), true);
+  assert.equal(bi.seritGoster("izinli", null, now), false);
+  assert.equal(bi.seritGoster("hata", null, now), false);
+});
 console.log(`\n${n} test geçti`);
