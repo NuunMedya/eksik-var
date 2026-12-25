@@ -741,13 +741,13 @@ export default function DemoApp() {
     const ev = events.find((e) => e.id === id); if (!ev) return;
     const h = hoursUntil(ev); const late = h != null && h < 24;
     Alert.alert(t("Etkinliği iptal et"),
-      `${ev.title} iptal edilecek, kadrodakilere bildirim gidecek.${late ? " Maça 24 saatten az kaldığı için geç iptal olarak kaydedilir ve güvenilirliğini etkiler." : ""}`,
+      `${ev.title} iptal edilecek; kadroya, bekleyen başvurulara ve yedeklere bildirim gidecek.${late ? " Maça 24 saatten az kaldığı için geç iptal olarak kaydedilir ve güvenilirliğini etkiler." : ""}`,
       [{ text: t("Vazgeç"), style: "cancel" }, { text: t("İptal et"), style: "destructive", onPress: () => {
         setEvents((es) => es.map((e) => e.id === id ? { ...e, status: "iptal", cancelReason: late ? "geç iptal" : null } : e));
         const gid = (chats.find((c) => c.type === "grup" && c.eventId === id) || {}).id;
         if (gid) pushMsg(gid, { from: "sys", text: `Maç iptal edildi (${ev.date}). Bilgi için organizatöre yazabilirsin.` });
         if (late) setUser((u) => ({ ...u, rel: relAfterNoShow(u.rel) }));
-        showToast(late ? "İptal edildi · geç iptal güvenilirliğine işlendi" : "Etkinlik iptal edildi, kadroya bildirildi");
+        showToast(late ? "İptal edildi · geç iptal güvenilirliğine işlendi" : "Etkinlik iptal edildi, herkese bildirildi");
         setView({ name: "root" });
       } }]);
   };

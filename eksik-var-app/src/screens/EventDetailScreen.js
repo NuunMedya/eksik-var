@@ -109,7 +109,9 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   const action = primaryActionFor(ev, { phase, myApp, rated, hasRepeat: !!onRepeat });
   const nextStep = nextStepFor(ev, { phase, myApp, rated });
   // "Başvuru durumu" kartı (oyuncu, davetsiz başvuru): bekliyor | onaylandi | dolu | alinmadin
-  const appCard = applicationCardFor(ev, { phase, myApp, similarCount: similarEvents.length });
+  // İptal edilen maçta sunucu bekleyen başvuruyu 'iptal' yapar; kart bu durumda da çıksın diye ham başvuru da verilir
+  const sonBasvurum = myApp || apps.find((a) => a.eventId === ev.id && a.who === "me") || null;
+  const appCard = applicationCardFor(ev, { phase, myApp: phase === "iptal" ? sonBasvurum : myApp, similarCount: similarEvents.length });
   const [onaylaniyor, setOnaylaniyor] = React.useState(false);
   const [onayHata, setOnayHata] = React.useState(false);
   const orgAd = ev.org && ev.org.name ? ev.org.name.split(" ")[0] : t("Organizatör");
@@ -259,16 +261,16 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
             <Text style={st.cardTitle}>{t("BAŞVURU DURUMU")}</Text>
             <View testID={"basvuru-durum-" + appCard.state} accessibilityRole="summary" style={{ flexDirection: "row", alignItems: "center", gap: 14, marginTop: 12 }}>
               <View style={[st.durumDaire, appCard.state === "onaylandi" ? { backgroundColor: C.pitch }
-                : appCard.state === "alinmadin" ? { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line } : { backgroundColor: C.kitSoft }]}>
+                : appCard.state === "alinmadin" || appCard.state === "iptal" ? { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line } : { backgroundColor: C.kitSoft }]}>
                 <Ionicons name={appCard.icon === "checkmark" ? "checkmark" : appCard.icon === "close" ? "close" : "hourglass-outline"} size={appCard.icon === "checkmark" ? 26 : 22}
-                  color={appCard.state === "onaylandi" ? "#fff" : appCard.state === "alinmadin" ? C.faint : C.kit} />
+                  color={appCard.state === "onaylandi" ? "#fff" : appCard.state === "alinmadin" || appCard.state === "iptal" ? C.faint : C.kit} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 17, fontWeight: "900", color: C.ink }}>{t(appCard.title)}</Text>
                 <Text style={{ fontSize: 13, color: C.faint, marginTop: 2, lineHeight: 18 }}>{t(appCard.sub)}</Text>
               </View>
             </View>
-            {appCard.state !== "alinmadin" && (
+            {appCard.state !== "alinmadin" && appCard.state !== "iptal" && (
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
                 {[myApp && myApp.position ? `${posIcon(myApp.position)} ${posLabel(myApp.position)}` : null, ev.date, ev.price > 0 ? `${ev.price}₺/${t("kişi")}` : t("Ücretsiz")]
                   .filter(Boolean).map((x) => (
@@ -284,7 +286,14 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
             {onayHata && (
               <Text testID="basvuru-hata" accessibilityLiveRegion="polite" style={{ fontSize: 13, fontWeight: "800", color: C.danger, marginTop: 10 }}>{t("Bağlantı koptu, tekrar dene")}</Text>
             )}
-            {appCard.state !== "alinmadin" && (
+            {appCard.action === "similar" && (
+              <TouchableOpacity testID="basvuru-benzer" onPress={() => onSimilar(ev)} hitSlop={8} accessibilityRole="button"
+                style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 14, alignSelf: "flex-start" }}>
+                <Ionicons name="search" size={17} color={C.ink} />
+                <Text style={{ fontSize: 14, fontWeight: "900", color: C.ink }}>{t("Benzer maçlara bak")}</Text>
+              </TouchableOpacity>
+            )}
+            {appCard.state !== "alinmadin" && appCard.state !== "iptal" && (
               <TouchableOpacity testID="basvuru-sohbet" onPress={() => onGoChat(chatId)} hitSlop={8} accessibilityRole="button"
                 style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 14, alignSelf: "flex-start" }}>
                 <Ionicons name="chatbubble-ellipses-outline" size={17} color={C.ink} />

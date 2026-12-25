@@ -430,6 +430,14 @@ t("Başvuru durumu: beklemede / orgBekliyor / reddedildi / iptal ayrı ana düğ
   assert.equal(c("iptal"), null); assert.equal(c("orgBekliyor", { invited: true }), null);
   assert.equal(jr.applicationCardFor({ ...p, joined: true }, { phase: "acik", myApp: { status: "onaylandi" } }), null);
   assert.equal(jr.applicationCardFor(p, { phase: "acik", myApp: null }), null);
+  // maç iptal: başvurusu olan (sunucu 'iptal' yaptı) kadro dışı oyuncu "Maç iptal edildi · Benzer maçlara bak" görür
+  const ip = (myApp, ctx = {}, ev = p) => jr.applicationCardFor(ev, { phase: "iptal", myApp, ...ctx });
+  assert.equal(ip({ status: "iptal" }).state, "iptal"); assert.equal(ip({ status: "iptal" }).title, "Maç iptal edildi");
+  assert.equal(ip({ status: "iptal" }).action, "similar"); assert.equal(ip({ status: "iptal" }).sub, "Benzer maçlara bak");
+  assert.equal(ip({ status: "beklemede" }, { similarCount: 2 }).sub, "Keçiören'de bu hafta 2 maç daha var");
+  assert.equal(ip({ status: "orgBekliyor", invited: true }).state, "iptal");   // davet / yedek teklifi de
+  assert.equal(ip(null), null); assert.equal(ip({ status: "iptal" }, {}, { ...p, joined: true }), null);
+  assert.equal(ip({ status: "iptal" }, {}, { ...p, mine: true }), null);
 });
 t("bulunmaEki / yonelmeEki: Türkçe ekler", () => {
   assert.equal(jr.bulunmaEki("Keçiören"), "Keçiören'de"); assert.equal(jr.bulunmaEki("Çankaya"), "Çankaya'da");
