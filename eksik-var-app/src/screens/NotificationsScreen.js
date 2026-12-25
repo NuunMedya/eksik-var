@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { BACK_ICON, IconButton } from "../components";
 import { View, Text, TouchableOpacity, SectionList, RefreshControl, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -6,6 +6,11 @@ import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { NOTIF_META } from "../data";
 import { bildirimBolumleri, GRUP_BASLIK } from "../bildirim";
+import { BildirimSeridi } from "./BildirimDurumu";
+import { seritGoster } from "../bildirimIzni";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+const SERIT_ANAHTAR = "ev_bildirim_serit_kapatildi";
 
 // Renkli zemin üstündeki yazı: açık temada beyaz yüzey, koyu temada koyu zemin (yalnız tokenlar)
 const onAccent = () => (C.isDark ? C.chalk : C.surface);
@@ -13,7 +18,17 @@ const onAccent = () => (C.isDark ? C.chalk : C.surface);
 export default function NotificationsScreen({
   notifications, onBack, onOpen, onReadAll, onSettings, attendance = [], onAttendance = () => {},
   answerFor = () => null, onRespond = null, onRefresh = null, loading = false, error = null, onRetry = null, onFindMatch = null,
+  bildirimDurumu = null, bildirimCanAskAgain = true, onBildirimSor = () => {}, onBildirimAyarlari = () => {},
 }) {
+  // İzin kapalıyken üstte ince şerit; kapatılırsa 7 gün sonra yeniden çıkar
+  const [seritKapatildi, setSeritKapatildi] = useState(undefined);   // undefined: henüz okunmadı
+  useEffect(() => {
+    AsyncStorage.getItem(SERIT_ANAHTAR).then((v) => setSeritKapatildi(v || null)).catch(() => setSeritKapatildi(null));
+  }, []);
+  const seritKapat = () => { const now = String(Date.now()); setSeritKapatildi(now); AsyncStorage.setItem(SERIT_ANAHTAR, now).catch(() => {}); };
+  const serit = seritKapatildi !== undefined && seritGoster(bildirimDurumu, seritKapatildi) ? (
+    <BildirimSeridi durum={bildirimDurumu} canAskAgain={bildirimCanAskAgain} onSor={onBildirimSor} onAyarlar={onBildirimAyarlari} onKapat={seritKapat} />
+  ) : null;
   const unread = notifications.filter((n) => !n.read).length;
   const [refreshing, setRefreshing] = useState(false);
   const [optimistic, setOptimistic] = useState({});   // bildirim id → "varim" | "yokum" (sunucu yanıtı gelene kadar)
@@ -128,14 +143,14 @@ export default function NotificationsScreen({
         stickySectionHeadersEnabled={false}
         contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
         refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.pitch} colors={[C.pitch]} /> : undefined}
-        ListHeaderComponent={error ? (
+        ListHeaderComponent={<>{serit}{error ? (
           <TouchableOpacity onPress={onRetry || refresh} style={st.error} accessibilityRole="button" testID="bildirim-hata">
             <Ionicons name="alert-circle-outline" size={18} color={C.danger} />
             <Text style={{ flex: 1, color: C.ink, fontSize: 13, fontWeight: "700" }}>
               {t("Bildirimler yüklenemedi")} · <Text style={{ color: C.kit, fontWeight: "900" }}>{t("Tekrar dene")}</Text>
             </Text>
           </TouchableOpacity>
-        ) : null}
+        ) : null}</>}
         renderSectionHeader={({ section }) => (
           <Text style={st.section}>{section.key === "bekleyen" ? t("BEKLEYEN İŞLER") : t(GRUP_BASLIK[section.key])}</Text>
         )}
