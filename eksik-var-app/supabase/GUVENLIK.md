@@ -39,22 +39,30 @@ katılımcı tetikleyicisi sayacı yalnız `filled_count < needed_count` iken ar
 **İptal haberi:** `iptal-bildirim.sql` → Run (sırasız, yeniden çalıştırılabilir; `eksik-alarmi.sql`'den sonra). `cancel_event` ve hesap silme,
 iç yardımcı `_iptal_bildir` ile kadroya, bekleyen başvuranlara ve yedeklere `etkinlik_iptal` bildirimi yazar; bekleyen başvurular `iptal`
 olur, yedek listesi temizlenir. `etkinlik_iptal` sessiz saatlerden muaftır. Yerel doğrulama: `test/iptal_bildirim_testleri.sql`.
+### Hızlı katılım (`hizli-katilim.sql`)
+setup.sql'den sonra **Run** (yeniden çalıştırılabilir, alan silmez). `events.hizli_katilim` (varsayılan kapalı) açıkken güvenilirliği
+≥%85 (en az 5 maç) olan oyuncu başvurduğu anda kadroya girer; karar maç satırı kilitlenerek verilir (son yere iki kişi giremez).
+Davet ve yedek teklifinde son onay oyuncuda kalır. setup.sql yeniden çalıştırılırsa bu dosya da yeniden çalıştırılmalıdır
+(`trg_application_after_insert` gövdesini yeniler). Uygulama `hizli_katilim` sütununu okuduğu için **göç, uygulama güncellemesinden önce** çalıştırılmalı.
 
 ## Güvenlik modeli (özet)
 
 **Çift kilit:** Her kural hem satır güvenliği (RLS) hem tetikleyici/RPC katmanında doğrulanır; istemciden gelen hiçbir yazma güvenilmez.
 
-- **RLS her tabloda açık.** Mesajlar/anketler yalnızca sohbet üyelerine, bildirimler ve IBAN yalnızca sahibine, başvurular yalnızca taraflara görünür. Görünümler `security_invoker` — görünüm üzerinden RLS delinemez.
+- **RLS her tabloda açık.** Mesajlar/anketler yalnızca sohbet üyelerine, bildirimler ve IBAN yalnızca sahibine, başvurular yalnızca taraflara görünür. Görünümler `security_invoker` — görünüm üzerinden RLS delinemez (iki bilinçli istisna: aşağıda "Katılım kayıtları").
 - **Push belirteci tek sahipli:** `claim_push_token()` + `push_token_tek_sahip` tetikleyicisi aynı belirteci taşıyan diğer hesapları boşaltır; kısmi benzersiz indeks son güvencedir. Aynı telefonda hesap değişince önceki kişinin bildirimleri yeni kullanıcıya gitmez.
 - **Sütun izinleri:** `users.push_token` istemciden okunamaz; `rating_avg`, `reliability_pct`, sayaçlar, `events.status/filled_count/skor/MVP` istemciden yazılamaz (yalnızca tetikleyici/RPC değiştirir).
 - **Kimlik sahteciliği kapalı:** mesajda `sender_id`, ilanlarda `organizer_id`, başvuruda `applicant_id` = oturum kimliği olmak zorunda. Başvuran organizatör onayını, organizatör başvuran onayını işaretleyemez.
 - **Hız sınırları (veritabanında):** mesaj 20/dk · ilan 5/gün ve 10 açık · başvuru 20/gün · şikayet 10/gün, aynı kişiye günde 1 · arama kaydı 30/gün.
 - **Engelleme:** engelliyken başvuru, birebir sohbet ve arama kurulamaz.
+- **Keşfet içerik şikayeti (Apple 1.2):** gönderi ve yorum `reports.post_id` / `reports.comment_id` ile şikayet edilir; şikayet edilen kişi tetikleyicide içeriğin sahibinden alınır (istemci başkasını yazamaz), aynı içerik bir kez şikayet edilir. `posts` / `post_comments` okuma kuralı iki yönlü engeli ve okuyanın şikayet ettiği içeriği süzer (gizleme yalnız şikayet edene). Herkesten kaldırma yöneticide: `admin_icerik_sikayetleri()` önizleme, `admin_icerik_kaldir(rapor)` gönderiyi arşivler / yorumu siler. Kurulu projeler için: `icerik-sikayet.sql`.
 - **Güvenilirlik:** "gelmedi" işaretleri, maça <24 saat kala iptal/ayrılma sayaçlara tetikleyiciyle işler.
 - **Hesap silme:** `delete_own_account()` profili anonimleştirir, gelecekteki ilanları iptal eder, IBAN'ı siler; geçmiş maç kayıtları bozulmaz.
 - **Girişsiz (anon) çağrı kapalı:** Fonksiyonların anon EXECUTE yetkisi yoktur; yalnız vitrin fonksiyonları (`public_event`, `public_feed`, `public_stats`, `public_slots`, `public_davetci`) açıktır. Organizatör kontrolleri `organizer_id is distinct from auth.uid()` biçimindedir — `<>` JWT yokken NULL döndüğü için kontrolü atlıyordu. Kurulu projeler için: `yetki-anon.sql`.
 - **Yoklama kodu:** Kod istemcinin okuyamadığı `yoklama_kodlari` tablosundadır (`events.checkin_code` kullanılmaz, hep boş). `open_checkin_code` geçerli kodu aynen döndürür, yenisi yalnız `p_yeni = true` ile. Kod açık maçta kodsuz `check_in` → `kod_gerekli`; `check_in_kodla` hatalı denemeyi sayar (5 hata → 10 dk kilit). Kodsuz "Sahadayım" `participants.checkin_kodlu = false` ile ayrışır. Kurulu projeler için: `yoklama-kodu.sql`.
 - **Hakem/kameraman görevi:** `gorev_al` yalnız organizatörün o maç için aradığı rolde (`gorev_hakem` / `gorev_medya`) ve görevlinin kendi şehrindeki maçta çalışır; hesap türü/onay `is distinct from` ile karşılaştırılır (NULL kontrolü atlatamaz), engelli taraflar görev alamaz. Organizatör işareti kapatınca görevli düşer ve maçta oyuncu değilse grup sohbetinden çıkar. Kurulu projeler için: `gorev-arayan.sql` sonrası `gorev-kosul.sql`.
+- **Başvuru koruması:** İstemci başvuruda yalnız kendi kararını yazar: organizatör `organizer_approved` / ret, başvuran `applicant_approved` / geri çekme (`iptal`) / davet reddi, ikisi de yalnız `beklemede` iken. `status = 'onaylandi'` istemciden yazılamaz (yalnız çift onaydan tetikleyiciyle gelir); `offer_expires_at`, `from_waitlist`, `invited_by`, `event_id`, `applicant_id` değişmez. Kural `current_user` istemci rolüyken uygulanır; definer RPC'ler (davet, ayrılma, yedek) serbesttir. Kurulu projeler için: `basvuru-koruma.sql` (sonundaki denetim sorgularını bir kez çalıştırın).
+- **Katılım kayıtları:** `participants` satırını yalnız kişinin kendisi, maçın organizatörü, o maçın kadrosundakiler ve görevlisi (hakem/kameraman) okur; yabancı boş dizi alır. Ödeme alanları (`payment_status`, `payment_claimed_at`, `payment_proof_url`) tablodan kimseye okunmaz; yalnız `v_event_payments` görünümünden, organizatöre (bütün kadro) ve kişinin kendisine (kendi satırı). `v_event_payments` ve mevki doluluğu sayan `v_event_position_fill` bilerek görünüm sahibinin yetkisiyle çalışır (süzgeç içeride, girişsize kapalı). Kurulu projeler için: `katilim-gizlilik.sql`.
 - **Misafir:** Yalnız maçın/serinin organizatörü misafir ekler; organizatör kendi maçındaki misafiri silebilir.
 - **Hata sözleşmesi:** Sunucu kısa anahtar döner (`cok_hizli`, `kadro_dolu`, `engellendi`…); uygulama `LiveApp.friendly()` ile Türkçeleştirir.
 

@@ -94,6 +94,7 @@ export function mapEvent(e, ctx) {
     // Organizatör yoklama kodu açtıysa (6 saat geçerli) "Sahadayım" yalnız kodla; kodun kendisi istemciye inmez
     kodAcik: !!e.checkin_opened_at && Date.now() - new Date(e.checkin_opened_at).getTime() < 6 * 3600000,
     gorev: { hakem: !!e.gorev_hakem, medya: !!e.gorev_medya },
+    hizli: !!e.hizli_katilim,
     hakem: e.hakem ? { id: e.hakem.id, name: e.hakem.full_name, username: e.hakem.username, avatar: e.hakem.avatar_url } : null,
     medya: e.medya ? { id: e.medya.id, name: e.medya.full_name, username: e.medya.username, avatar: e.medya.avatar_url } : null,
   };
@@ -150,7 +151,7 @@ export function mapChat(c, ctx) {
     };
   });
   const other = c.type === "birebir" ? members.find((m) => m.id !== "me") : null;
-  // başvuru sohbeti: organizatör onayladı, son onay bende → onay kartı
+  // başvuru sohbeti: davet / yedek teklifi — organizatör onayladı, son onay bende → onay kartı
   const app = ctx.myApps.find((a) => a.conversationId === c.id);
   if (app && (app.status === "orgBekliyor" || app.status === "onaylandi")) {
     msgs.push({ id: "approval-" + app.id, from: "approval", appId: app.id, time: "" });
@@ -317,23 +318,27 @@ export async function deleteAccount() {
 
 /* ---------- etkinlikler ---------- */
 // "*" değil: yoklama kodu gibi istemciye inmemesi gereken sütunlar yanlışlıkla çekilmesin (checkin_code bilerek yok)
-const EVENT_BASE_COLS = "id, organizer_id, category_id, city_id, district_id, title, description, venue_name, event_date, total_capacity, needed_count, filled_count, price_per_person, total_cost, skill_level, status, recurrence, recurrence_until, series_id, needed_positions, kind, team_name, format, venue_mode, venue_lat, venue_lng, cost_mode, offline_regulars, availability_asked_at, availability_poll_id, score_home, score_away, score_label, mvp_user_id, mvp_finalized_at, checkin_opened_at, completed_at, cancelled_reason, created_at, gorev_hakem, gorev_medya, hakem_id, medya_id";
+const EVENT_BASE_COLS = "id, organizer_id, category_id, city_id, district_id, title, description, venue_name, event_date, total_capacity, needed_count, filled_count, price_per_person, total_cost, skill_level, status, recurrence, recurrence_until, series_id, needed_positions, kind, team_name, format, venue_mode, venue_lat, venue_lng, cost_mode, offline_regulars, availability_asked_at, availability_poll_id, score_home, score_away, score_label, mvp_user_id, mvp_finalized_at, checkin_opened_at, completed_at, cancelled_reason, created_at, gorev_hakem, gorev_medya, hakem_id, medya_id, hizli_katilim";
 const EVENT_COLS = EVENT_BASE_COLS + ", organizer:users!organizer_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, kurucu, odeme_pct, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end), hakem:users!events_hakem_id_fkey(id, full_name, username, avatar_url), medya:users!events_medya_id_fkey(id, full_name, username, avatar_url), district:districts(name), city:cities(name)";
 
 export async function listEvents(meId, cityId) {
   const since = new Date(Date.now() - 3 * 86400000).toISOString();
-  const [feed, mine, part] = await Promise.all([
+  const [feed, mine, part, iptal] = await Promise.all([
     supabase.from("events").select(EVENT_COLS).eq("city_id", cityId).in("status", ["acik", "doldu"]).gte("event_date", since).order("event_date"),
     supabase.from("events").select(EVENT_COLS).eq("organizer_id", meId).gte("event_date", since).order("event_date"),
     supabase.from("participants").select("event_id, attendance, checked_in_at, events(" + EVENT_COLS + ")").eq("user_id", meId),
+    // Başvurduğum ama kadroya girmediğim iptal maçlar: iptal bildirimine dokununca detay ve "Maç iptal edildi" kartı açılsın
+    supabase.from("applications").select("event_id, events!inner(" + EVENT_COLS + ")").eq("applicant_id", meId)
+      .eq("events.status", "iptal").gte("events.event_date", since),
   ]);
   for (const r of [feed, mine, part]) if (r.error) throw r.error;
+  const iptalBasvuru = iptal.error ? [] : (iptal.data || []).map((a) => a.events).filter(Boolean);   // ek bilgi: hata akışı bozmaz
   const joinedIds = new Set(part.data.map((p) => p.event_id));
   const attendance = {};
   const checked = {};
   part.data.forEach((p) => { attendance[p.event_id] = p.attendance === "bekleniyor" ? null : p.attendance; checked[p.event_id] = !!p.checked_in_at; });
   const byId = new Map();
-  [...feed.data, ...mine.data, ...part.data.map((p) => p.events).filter(Boolean)].forEach((e) => byId.set(e.id, e));
+  [...iptalBasvuru, ...feed.data, ...mine.data, ...part.data.map((p) => p.events).filter(Boolean)].forEach((e) => byId.set(e.id, e));
   const fill = {};
   const ids = [...byId.keys()];
   if (ids.length) {
@@ -411,6 +416,7 @@ export async function createEvent(meId, f) {
     offline_regulars: Number(f.offlineRegulars) || 0,
     venue_lat: f.venueLat ?? null, venue_lng: f.venueLng ?? null,
     gorev_hakem: !!f.gorevHakem, gorev_medya: !!f.gorevMedya,
+    hizli_katilim: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
   }).select("id").single();
   if (error) throw error;
   if (f.kind === "rakip" && f.teamName) await supabase.from("users").update({ team_name: f.teamName }).eq("id", meId);
@@ -425,7 +431,7 @@ export async function listApplications(meId) {
   return data.map((a) => mapApplication(a, meId));
 }
 export async function applyToEvent(meId, eventId, note, position = null) {
-  const { data, error } = await supabase.from("applications").insert({ event_id: eventId, applicant_id: meId, message: note, position }).select("id, conversation_id").single();
+  const { data, error } = await supabase.from("applications").insert({ event_id: eventId, applicant_id: meId, message: note, position }).select("id, conversation_id, status").single();
   if (error) throw error;
   return data;
 }
@@ -589,7 +595,7 @@ export async function userExtras(userId) {
   const [{ data: ls }, { data: ps }] = await Promise.all([
     supabase.from("player_listings").select("category_id, positions, bio").eq("user_id", userId).eq("active", true).maybeSingle(),
     supabase.from("posts").select("id, caption, image_url, video_url, created_at, post_likes(user_id)")
-      .eq("user_id", userId).order("created_at", { ascending: false }).limit(3),
+      .eq("user_id", userId).eq("archived", false).order("created_at", { ascending: false }).limit(3),
   ]);
   return {
     listing: ls ? { cat: ls.category_id, positions: ls.positions || [], bio: ls.bio || "" } : null,
@@ -958,6 +964,13 @@ export async function reportUser(meId, otherId, reason, description = null, even
   const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: otherId, reason, description, event_id: eventId });
   if (error) throw error;
 }
+// Keşfet içerik şikayeti: gönderi ya da yorum. Şikayet edilen kişi sunucuda içeriğin sahibinden alınır;
+// içerik şikayet edene hemen gizlenir (RLS).
+export async function reportContent(meId, { postId = null, commentId = null, authorId }, reason) {
+  const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: authorId, reason,
+    post_id: postId, comment_id: commentId });
+  if (error) throw error;
+}
 export async function rateTeammates(meId, eventId, ratings) {
   const rows = Object.entries(ratings).filter(([, r]) => r.stars > 0)
     .map(([ratedId, r]) => ({ event_id: eventId, rater_id: meId, rated_id: ratedId, score: r.stars, comment: (r.comment || "").trim() || null }));
@@ -982,6 +995,7 @@ export async function updateEvent(eventId, f) {
     team_name: f.teamName || null, format: f.format || null, venue_mode: f.venueMode || null, cost_mode: f.costMode || null,
     offline_regulars: Number(f.offlineRegulars) || 0,
     gorev_hakem: !!f.gorevHakem, gorev_medya: !!f.gorevMedya,
+    hizli_katilim: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
   }).eq("id", eventId);
   if (error) throw error;
   await supabase.rpc("event_updated_notice", { p_event: eventId });

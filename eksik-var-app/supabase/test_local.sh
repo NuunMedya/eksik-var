@@ -7,6 +7,9 @@ run() { su postgres -c "psql -q -v ON_ERROR_STOP=1 -d $DB -f '$PWD/$1'"; }
 su postgres -c "dropdb --if-exists $DB && createdb $DB"
 run test/auth_stub.sql
 run setup.sql 2>&1 | grep -v "skipping" || true
+# Temiz kurulumda (tek çalıştırma) sonradan eklenen participants sütunları da okunabilmeli
+su postgres -c "psql -tA -d $DB -c \"select has_column_privilege('authenticated', 'public.participants', 'checkin_kodlu', 'SELECT') and not has_column_privilege('authenticated', 'public.participants', 'payment_status', 'SELECT')\"" | grep -qx t \
+  && echo "✓ temiz kurulum: checkin_kodlu okunur, payment_status okunmaz" || { echo "✗ temiz kurulumda participants sütun izinleri yanlış"; exit 1; }
 run setup.sql > /dev/null 2>&1 && echo "✓ setup.sql ikinci kez de sorunsuz (yeniden çalıştırılabilir)"
 run seed_iller.sql
 for i in 1 2; do run chat-gizli.sql > /dev/null 2>&1 || run chat-gizli.sql; done   # hata olursa ikinci deneme çıktıyı gösterip durdurur
@@ -52,3 +55,17 @@ run test/iptal_bildirim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run seri-devam.sql > /dev/null 2>&1 && run seri-devam.sql > /dev/null 2>&1 && echo "✓ seri-devam.sql iki kez sorunsuz" || run seri-devam.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run test/seri_devam_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Hızlı katılım: tek onaylı açık başvuru + güvenilir oyunculara oto-onay (iki kez: yeniden çalıştırılabilir olmalı)
+run hizli-katilim.sql > /dev/null 2>&1 && run hizli-katilim.sql > /dev/null 2>&1 && echo "✓ hizli-katilim.sql iki kez sorunsuz" || run hizli-katilim.sql
+run test/hizli_katilim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+DB=$DB bash test/hizli_kilit.sh
+# Başvuru koruması: istemci status/onay/sunucu alanlarını taklit edemez (iki kez: yeniden çalıştırılabilir olmalı)
+run basvuru-koruma.sql > /dev/null 2>&1 && run basvuru-koruma.sql > /dev/null 2>&1 && echo "✓ basvuru-koruma.sql iki kez sorunsuz" || run basvuru-koruma.sql
+run test/basvuru_koruma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Keşfet içerik şikayeti + iki yönlü engel süzgeci (iki kez: yeniden çalıştırılabilir olmalı)
+run test/admin_stub.sql > /dev/null
+run icerik-sikayet.sql > /dev/null 2>&1 && run icerik-sikayet.sql > /dev/null 2>&1 && echo "✓ icerik-sikayet.sql iki kez sorunsuz" || run icerik-sikayet.sql
+run test/icerik_sikayet_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Katılım gizliliği: participants satır + sütun kuralı (iki kez: yeniden çalıştırılabilir olmalı)
+run katilim-gizlilik.sql > /dev/null 2>&1 && run katilim-gizlilik.sql > /dev/null 2>&1 && echo "✓ katilim-gizlilik.sql iki kez sorunsuz" || run katilim-gizlilik.sql
+run test/katilim_gizlilik_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
