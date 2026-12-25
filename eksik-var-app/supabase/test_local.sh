@@ -43,6 +43,11 @@ run test/kurulum_sapma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run kadro-kilit.sql > /dev/null 2>&1 && run kadro-kilit.sql > /dev/null 2>&1 && echo "✓ kadro-kilit.sql iki kez sorunsuz" || run kadro-kilit.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 DB=$DB bash test/kadro_kilit_testi.sh
+# İptal haberi: göç iki kez (yeniden çalıştırılabilir) → setup.sql ve eksik-alarmi.sql yeniden (yama ezilmemeli) → testler
+run iptal-bildirim.sql > /dev/null 2>&1 && run iptal-bildirim.sql > /dev/null 2>&1 && echo "✓ iptal-bildirim.sql iki kez sorunsuz" || run iptal-bildirim.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
+run test/iptal_bildirim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Haftalık seri devamı: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (düzeltme ezilmemeli) → seri testleri
 run seri-devam.sql > /dev/null 2>&1 && run seri-devam.sql > /dev/null 2>&1 && echo "✓ seri-devam.sql iki kez sorunsuz" || run seri-devam.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
