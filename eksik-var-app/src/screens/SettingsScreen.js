@@ -6,6 +6,7 @@ import { Chip, BACK_ICON, IconButton } from "../components";
 import { isValidIban, formatIban } from "../data";
 import { t } from "../i18n";
 import { getThemeMode } from "../theme";
+import { ARAMA_AKTIF } from "../config";
 
 const MODES = [
   { id: "ikisi", title: "Mesaj ve arama", desc: "Sana hem yazılabilir hem de uygulama içinden aranabilirsin.", icons: ["chatbubble-outline", "call-outline"] },
@@ -200,6 +201,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 60 }}>
+        {ARAMA_AKTIF && (<>
         <Text style={st.section}>{t("SANA NASIL ULAŞILSIN?")}</Text>
         <View style={st.card}>
           {MODES.map((m) => (
@@ -216,6 +218,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
             {t("Grup sohbetleri bu ayardan etkilenmez — kadro koordinasyonu her zaman açık.")}
           </Text>
         </View>
+        </>)}
 
         <Text style={st.section}>{t("KİMLER ULAŞABİLİR?")}</Text>
         <View style={st.card}>
@@ -236,7 +239,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
           <Row
             icon="moon-outline"
             title={t("Sessiz saatleri aç")}
-            desc={t("Bu aralıkta arama alma; mesajlar sessizce gelir.")}
+            desc={ARAMA_AKTIF ? t("Bu aralıkta arama alma; mesajlar sessizce gelir.") : t("Bu aralıkta mesajlar sessizce gelir.")}
             value={contact.quiet.enabled}
             onChange={(v) => setQuiet({ enabled: v })}
           />
@@ -328,11 +331,6 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
               <Chip key={id} label={label} active={themeMode === id} onPress={() => onTheme(id)} />
             ))}
           </View>
-          <Text style={{ fontSize: 12, fontWeight: "800", color: C.faint, marginTop: 12, marginBottom: 6 }}>{t("settings.language")}</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
-            <Text style={{ fontSize: 13, color: C.faint }}>Türkçe · İngilizce yakında 🌐</Text>
-          </View>
-          <Text style={{ fontSize: 11, color: C.faint, marginTop: 8 }}>İngilizce çeviri tamamlanınca burada seçilebilir olacak.</Text>
         </View>
 
         <Text style={st.section}>{t("settings.payment")}</Text>
@@ -352,7 +350,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
 
         <Text style={st.section}>{t("settings.legal")}</Text>
         <View style={st.card}>
-          {[["Gizlilik Politikası", "https://eksikvarapp.com/gizlilik.html"], ["KVKK Aydınlatma Metni", "https://eksikvarapp.com/gizlilik.html"], ["Hesap silme", "https://eksikvarapp.com/hesap-silme.html"]].map(([ad, u]) => (
+          {[["Gizlilik Politikası", "https://eksikvarapp.com/gizlilik.html"], ["KVKK Aydınlatma Metni", "https://eksikvarapp.com/kvkk.html"], ["Kullanım Koşulları", "https://eksikvarapp.com/kullanim-sartlari.html"], ["Hesap silme", "https://eksikvarapp.com/hesap-silme.html"]].map(([ad, u]) => (
             <TouchableOpacity key={ad} onPress={() => open(u)} style={st.row}>
               <Ionicons name="document-text-outline" size={18} color={C.turfText} style={{ width: 26 }} />
               <Text style={{ flex: 1, fontWeight: "700", fontSize: 14, color: C.ink }}>{ad}</Text>

@@ -6,13 +6,14 @@ import fs from "node:fs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // data.js "./theme" içe aktarımını ESM'de çözebilmek için geçici kopya
 const tmp = path.join(here, "_data.mjs");
-fs.writeFileSync(tmp, fs.readFileSync(path.join(here, "../src/data.js"), "utf8").replace('from "./theme"', 'from "../src/theme.js"').replace('from "./i18n"', 'from "../src/i18n.js"'));
+fs.writeFileSync(tmp, fs.readFileSync(path.join(here, "../src/data.js"), "utf8").replace('from "./theme"', 'from "../src/theme.js"').replace('from "./i18n"', 'from "../src/i18n.js"').replace('from "./config"', 'from "../src/config.js"'));
 const d = await import(tmp); fs.unlinkSync(tmp);
 const lineup = await import("../src/lineup.js");
 const jr = await import("../src/journey.js");
 const arm = await import("../src/aramaDurum.js");
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("✓", name); };
 
+t("NOTIF_META: seri_acilamadi bildirimi simgeli", () => { assert.ok(d.NOTIF_META.seri_acilamadi.icon); });
 t("normalizePhone: Türkiye cep biçimleri", () => {
   for (const x of ["0532 123 45 67", "532 123 45 67", "+90 532 123 45 67", "905321234567"]) assert.equal(d.normalizePhone(x), "+905321234567");
   assert.equal(d.normalizePhone("0212 555 66 77"), null); assert.equal(d.normalizePhone("abc"), null);
@@ -404,6 +405,55 @@ t("nextStepFor: sıradaki adım metni", () => {
   assert.equal(jr.nextStepFor({ joined: true }, { phase: "dolu" }).title, "Kadrodasın");
   assert.equal(jr.nextStepFor({ needed: 2, filled: 2, status: "doldu" }, { phase: "dolu" }).title, "Kadro dolu");
 });
+t("Başvuru durumu: beklemede / orgBekliyor / reddedildi / iptal ayrı ana düğme ve kart", () => {
+  const p = { mine: false, needed: 3, filled: 1, status: "acik", price: 150, district: "Keçiören", city: "Ankara", org: { name: "Mert Kaya" } };
+  const a = (ev, status, extra = {}) => jr.primaryActionFor(ev, { phase: "acik", myApp: { status, ...extra } });
+  // beklemede: sohbet + geri çek
+  assert.equal(a(p, "beklemede").kind, "applied"); assert.equal(a(p, "beklemede").label, "Sohbete git"); assert.equal(a(p, "beklemede").canWithdraw, true);
+  // organizatör onayladı: son onay detayda
+  assert.equal(a(p, "orgBekliyor").kind, "confirm"); assert.equal(a(p, "orgBekliyor").label, "Onayla ve kadroya katıl"); assert.equal(a(p, "orgBekliyor").canDecline, true);
+  assert.equal(a({ ...p, filled: 3, status: "doldu" }, "orgBekliyor").kind, "swapWaitlist");
+  assert.equal(a(p, "orgBekliyor", { invited: true }).kind, "invite");       // davet kendi akışında
+  // reddedilen "Başvurun iletildi" görmez
+  assert.equal(a(p, "reddedildi").kind, "similar"); assert.notEqual(a(p, "reddedildi").label, "Başvurun iletildi · Sohbete git");
+  assert.equal(jr.nextStepFor(p, { phase: "acik", myApp: { status: "reddedildi" } }).title, "Bu kadroya alınmadın");
+  assert.equal(jr.nextStepFor(p, { phase: "acik", myApp: { status: "orgBekliyor" } }).title, "Mert seni onayladı");
+  // geri çekilen başvuru yok sayılır → yeniden başvur
+  assert.equal(a(p, "iptal").kind, "apply");
+  assert.equal(jr.nextStepFor(p, { phase: "acik", myApp: { status: "iptal" } }).next, "başvur, organizatör onaylasın");
+  // kart
+  const c = (status, extra = {}, ctx = {}) => jr.applicationCardFor(p, { phase: "acik", myApp: { status, ...extra }, ...ctx });
+  assert.equal(c("beklemede").state, "bekliyor"); assert.equal(c("beklemede").title, "Başvurun Mert'te");
+  assert.equal(c("orgBekliyor").state, "onaylandi"); assert.equal(c("orgBekliyor").title, "Mert seni onayladı");
+  assert.ok(c("orgBekliyor").warn.includes("önce Mert'e yaz"));
+  assert.equal(c("reddedildi", {}, { similarCount: 3 }).sub, "Keçiören'de bu hafta 3 maç daha var");
+  assert.equal(c("reddedildi").sub, "Başka bir kadroya göz at");
+  assert.equal(c("iptal"), null); assert.equal(c("orgBekliyor", { invited: true }), null);
+  assert.equal(jr.applicationCardFor({ ...p, joined: true }, { phase: "acik", myApp: { status: "onaylandi" } }), null);
+  assert.equal(jr.applicationCardFor(p, { phase: "acik", myApp: null }), null);
+  // maç iptal: başvurusu olan (sunucu 'iptal' yaptı) kadro dışı oyuncu "Maç iptal edildi · Benzer maçlara bak" görür
+  const ip = (myApp, ctx = {}, ev = p) => jr.applicationCardFor(ev, { phase: "iptal", myApp, ...ctx });
+  assert.equal(ip({ status: "iptal" }).state, "iptal"); assert.equal(ip({ status: "iptal" }).title, "Maç iptal edildi");
+  assert.equal(ip({ status: "iptal" }).action, "similar"); assert.equal(ip({ status: "iptal" }).sub, "Benzer maçlara bak");
+  assert.equal(ip({ status: "beklemede" }, { similarCount: 2 }).sub, "Keçiören'de bu hafta 2 maç daha var");
+  assert.equal(ip({ status: "orgBekliyor", invited: true }).state, "iptal");   // davet / yedek teklifi de
+  assert.equal(ip(null), null); assert.equal(ip({ status: "iptal" }, {}, { ...p, joined: true }), null);
+  assert.equal(ip({ status: "iptal" }, {}, { ...p, mine: true }), null);
+});
+t("bulunmaEki / yonelmeEki: Türkçe ekler", () => {
+  assert.equal(jr.bulunmaEki("Keçiören"), "Keçiören'de"); assert.equal(jr.bulunmaEki("Çankaya"), "Çankaya'da");
+  assert.equal(jr.bulunmaEki("Sincan"), "Sincan'da"); assert.equal(jr.bulunmaEki("Mert"), "Mert'te"); assert.equal(jr.bulunmaEki("Burak"), "Burak'ta");
+  assert.equal(jr.yonelmeEki("Mert"), "Mert'e"); assert.equal(jr.yonelmeEki("Burak"), "Burak'a");
+  assert.equal(jr.yonelmeEki("Ali"), "Ali'ye"); assert.equal(jr.yonelmeEki("Oya"), "Oya'ya");
+});
+t("benzerMaclar: aynı branş + ilçe, açık, önümüzdeki 7 gün", () => {
+  const now = new Date("2026-12-23T12:00:00");
+  const ev = { id: "x", cat: 1, district: "Keçiören", city: "Ankara" };
+  const e = (id, o = {}) => ({ id, cat: 1, district: "Keçiören", city: "Ankara", status: "acik", dateISO: "2026-12-25", time: "21:00", ...o });
+  const list = [e("x"), e("a"), e("b", { dateISO: "2027-01-05" }), e("c", { district: "Çankaya" }), e("d", { cat: 2 }), e("f", { status: "doldu" }),
+    e("g", { mine: true }), e("h", { joined: true }), e("i", { dateISO: "2026-12-23", time: "10:00" }), e("j", { dateISO: "2026-12-29", time: "20:00" })];
+  assert.deepEqual(jr.benzerMaclar(ev, list, now).map((x) => x.id), ["a", "j"]);
+});
 t("chatYolu / sesParse: gizli kova yolu eski adresten ve çıplak yoldan çıkar", () => {
   const u = "8c1f5b6e-0000-4000-8000-000000000001";
   assert.equal(d.chatYolu(`https://x.supabase.co/storage/v1/object/public/chat/${u}/1700.jpg`), `${u}/1700.jpg`);
@@ -482,5 +532,63 @@ t("arama: belirtme eki ve ilçe önerileri", () => {
   assert.equal(arm.ilceyleAra("kale maçı", den, "Tavas"), "Tavas maçı");
   assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
   assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
+});
+t("hizliUygun: sunucuyla aynı eşik (en az 5 maç, yumuşatılmış %85)", () => {
+  assert.equal(d.hizliUygun({ joined: 9, noShow: 1 }), true);    // 13/14 = %93
+  assert.equal(d.hizliUygun({ joined: 5, noShow: 3 }), false);    // 9/12 = %75
+  assert.equal(d.hizliUygun({ joined: 4, noShow: 0 }), false);    // yeni (<5 maç)
+  assert.equal(d.hizliUygun({ joined: 16, noShow: 3 }), true);    // 20/23 = %87
+  assert.equal(d.hizliUygun({ joined: 13, noShow: 3 }), true);    // 17/20 = %85 tam sınır
+  assert.equal(d.hizliUygun({ joined: 12, noShow: 3 }), false);   // 16/19 = %84,2 (yuvarlanınca 84; sunucu da reddeder)
+  assert.equal(d.hizliUygun(null), false);
+
+});
+t("hizliKatilim: rakip, dolu maç, mevki kotası, kapalı anahtar", () => {
+  const u = { joined: 9, noShow: 1 };
+  const ev = { hizli: true, kind: "oyuncu", status: "acik", needed: 2, filled: 0, needs: { kaleci: 1 }, filledPos: {} };
+  assert.equal(d.hizliKatilim(ev, u, "kaleci"), true);
+  assert.equal(d.hizliKatilim(ev, u, null), true);                                     // serbest 1 yer
+  assert.equal(d.hizliKatilim({ ...ev, filled: 1, filledPos: { kaleci: 1 } }, u, "kaleci"), false);   // kota dolu
+  assert.equal(d.hizliKatilim({ ...ev, filled: 1, filledPos: { kaleci: 1 } }, u, null), true);
+  assert.equal(d.hizliKatilim({ ...ev, needs: { kaleci: 2 } }, u, null), false);      // serbest yer yok
+  assert.equal(d.hizliKatilim({ ...ev, needs: { kaleci: 2 } }, u), true);              // maç detayı: herhangi açık yer
+  assert.equal(d.hizliKatilim({ ...ev, hizli: false }, u, null), false);
+  assert.equal(d.hizliKatilim({ ...ev, kind: "rakip" }, u, null), false);
+  assert.equal(d.hizliKatilim({ ...ev, status: "doldu", filled: 2 }, u, null), false);
+  assert.equal(d.hizliKatilim(ev, { joined: 2, noShow: 0 }, null), false);
+  // mevkisiz katılımcı serbest yeri doldurmuş (filledPos onu saymaz, filled sayar): sunucu gibi hayır
+  const mevkisiz = { ...ev, filled: 1, filledPos: {} };
+  assert.equal(d.hizliKatilim(mevkisiz, u, null), false);
+  assert.equal(d.hizliKatilim(mevkisiz, u, "kaleci"), true);
+  assert.equal(d.hizliKatilim(mevkisiz, u), true);                                     // kaleci yeri hâlâ açık
+});
+t("journey: açık ilan tek onaylı, hızlı katılımda 'Katıl · yerim kesin'", () => {
+  const ev = { kind: "oyuncu", status: "acik", needed: 3, filled: 1, price: 150 };
+  assert.equal(jr.primaryActionFor(ev, { phase: "acik" }).label, "Başvur · 150₺/kişi");
+  const h = jr.primaryActionFor(ev, { phase: "acik", hizli: true });
+  assert.equal(h.kind, "apply"); assert.equal(h.label, "Katıl · yerim kesin");
+  assert.equal(jr.nextStepFor(ev, { phase: "acik", hizli: true }).next, "katıl, yerin hemen kesinleşir ⚡");
+  assert.equal(jr.nextStepFor(ev, { phase: "acik" }).next, "başvur, organizatör onaylasın");
+  assert.equal(jr.primaryActionFor({ ...ev, kind: "rakip" }, { phase: "acik", hizli: true }).label, "Rakip ol · teklif gönder");
+});
+const cfg = await import("../src/config.js");
+t("contactRules: arama kapalıyken hiç sunulmaz, 'yalnızca arama' seçeni mesajla ulaşılabilir", () => {
+  if (cfg.ARAMA_AKTIF) return;
+  const kisi = (contact) => ({ name: "Ali Veli", contact });
+  const q = { enabled: false, start: "22:00", end: "08:00" };
+  const r1 = d.contactRules(kisi({ mode: "arama", scope: "herkes", quiet: q }), false);
+  assert.equal(r1.canCall, false); assert.equal(r1.callReason, null); assert.equal(r1.canMessage, true);
+  const r2 = d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false);
+  assert.equal(r2.canMessage, false); assert.match(r2.messageReason, /kadrosundakilerden mesaj/); assert.equal(r2.callReason, null);
+  assert.equal(d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false, true).canMessage, true); // başvuru sohbeti muaf
+});
+t("engelliSuz ve içerik şikayeti nedenleri (Apple 1.2)", () => {
+  const rows = [{ id: 1, userId: "me" }, { id: 2, userId: "u2" }, { id: 3, userId: "u3" }];
+  assert.deepEqual(d.engelliSuz(rows, ["u2"]).map((r) => r.id), [1, 3]);
+  assert.equal(d.engelliSuz(rows, []), rows);
+  assert.deepEqual(d.engelliSuz(null, ["u2"]), []);
+  const ids = d.CONTENT_REPORT_REASONS.map((r) => r.id);
+  for (const x of ["spam", "hakaret", "uygunsuz_gorsel", "diger"]) assert.ok(ids.includes(x), x);
+  assert.ok(d.CONTENT_REPORT_REASONS.every((r) => r.id.length <= 40), "reports.reason ≤ 40 karakter");
 });
 console.log(`\n${n} test geçti`);

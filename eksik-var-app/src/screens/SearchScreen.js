@@ -9,13 +9,14 @@ import { Avatar, Stars, EksikBadge, trLower, Chip } from "../components";
 import PostCard from "./PostCard";
 import { aktifSuzgecler, suzgecUygula, aramaDurumu, suzgecAnalizi, belirtmeEki, ilceOnerileri, ilceyleAra } from "../aramaDurum";
 
-export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestions = [], recent = [], onAddRecent, onOpenUser, onOpenEvent, posts = [], onLikePost = () => {}, onDeletePost = null, onCompose = () => {}, onOfferPost = null, onMessagePost = null, onCommentsPost = null, onEditPost = null, onArchivePost = null, cityName = "", district = "" }) {
-  const [q, setQ] = useState("");
-  const [segment, setSegment] = useState("kisiler");
+export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestions = [], recent = [], onAddRecent, onOpenUser, onOpenEvent, posts = [], onLikePost = () => {}, onDeletePost = null, onCompose = () => {}, onOfferPost = null, onMessagePost = null, onCommentsPost = null, onEditPost = null, onArchivePost = null, onReportPost = null, onBlockPost = null, cityName = "", district = "", seed = null }) {
+  // seed: { q, cat } — "Benzer maçlara bak" maçlar sekmesini ilçe + branşla açar
+  const [q, setQ] = useState(seed ? seed.q || "" : "");
+  const [segment, setSegment] = useState(seed ? "etkinlikler" : "kisiler");
   // Sonuçlar hangi sekmeye ait: sekme değişince eski liste yanlış satırla çizilmesin, yerine iskelet gelsin
-  const [sonuc, setSonuc] = useState({ seg: "kisiler", list: [] });
+  const [sonuc, setSonuc] = useState({ seg: seed ? "etkinlikler" : "kisiler", list: [] });
   const [postIlce, setPostIlce] = useState("Tümü");
-  const [fCat, setFCat] = useState(0); const [fFree, setFFree] = useState(false); const [fLevel, setFLevel] = useState(null);
+  const [fCat, setFCat] = useState(seed && seed.cat ? seed.cat : 0); const [fFree, setFFree] = useState(false); const [fLevel, setFLevel] = useState(null);
   const suzgecler = aktifSuzgecler({ cat: fCat, free: fFree, level: fLevel });
   const suzgecTemizle = () => { setFCat(0); setFFree(false); setFLevel(null); };
   const suzgecKaldir = (id) => { if (id === "cat") setFCat(0); else if (id === "free") setFFree(false); else if (id === "level") setFLevel(null); };
@@ -244,7 +245,7 @@ export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestion
                     </View>
                   ) : gp.map((p) => (
                     <PostCard key={p.id} p={p} onLike={onLikePost} onDelete={onDeletePost} onOffer={onOfferPost} onMessage={onMessagePost}
-                      onComments={onCommentsPost} onEdit={onEditPost} onArchive={onArchivePost}
+                      onComments={onCommentsPost} onEdit={onEditPost} onArchive={onArchivePost} onReport={onReportPost} onBlock={onBlockPost}
                       onOpenUser={(x) => onOpenUser({ id: x.userId, name: x.name })} />
                   )); })()}
                 </View>
