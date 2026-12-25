@@ -29,13 +29,14 @@ export async function bildirimIzniOku() {
 export async function registerForPush({ sor = true } = {}) {
   const once = await bildirimIzniOku();
   if (!once.destek) return { ...once, token: null, hata: false };
+  // İzin penceresinden sonra belirteç alınamazsa (ör. çevrimdışı) güncel izin korunur → kart "Cihaz kaydedilemedi" der
+  let { izin, canAskAgain } = once;
   try {
     if (Platform.OS === "android") {
       await Notifications.setNotificationChannelAsync("default", {
         name: "Eksik Var", importance: Notifications.AndroidImportance.HIGH, vibrationPattern: [0, 250, 250, 250], lightColor: "#17994F",
       });
     }
-    let { izin, canAskAgain } = once;
     if (izin !== "izinli" && sor && canAskAgain) {
       const r = await Notifications.requestPermissionsAsync();
       izin = izinDurumu(r); canAskAgain = r?.canAskAgain !== false;
@@ -47,7 +48,7 @@ export async function registerForPush({ sor = true } = {}) {
     return { destek: true, izin, canAskAgain, token: token || null, hata: !token };
   } catch {
     // Expo Go'da EAS projectId yoksa belirteç alınamaz; build'de çalışır
-    return { destek: true, izin: once.izin, canAskAgain: once.canAskAgain, token: null, hata: once.izin === "izinli" };
+    return { destek: true, izin, canAskAgain, token: null, hata: izin === "izinli" };
   }
 }
 
