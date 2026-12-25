@@ -1,0 +1,22 @@
+# Başvuru durumu kartı (maç detayı) — organizatör onaylamış başvuruda son onay maç ekranından.
+# Ön koşul: canlı kipte, organizatörün onayladığı (davetsiz) bir başvurusu olan oyuncu hesabıyla oturum açık;
+# "Mert seni onayladı" bildirimine dokunulmuş ya da maç detayı açılmış olmalı.
+# Çalıştırma: maestro test maestro/basvuru-durumu.yaml
+appId: com.nuunmedya.eksikvar
+---
+- assertVisible:
+    id: "basvuru-durumu"
+- assertVisible:
+    id: "basvuru-durum-onaylandi"
+- assertVisible:
+    id: "basvuru-sohbet"
+- assertVisible:
+    id: "basvuru-vazgec"
+# Tek dokunuşta kadroya katıl
+- tapOn:
+    id: "event-primary-cta"
+- extendedWaitUntil:
+    notVisible:
+      id: "basvuru-durumu"
+    timeout: 10000
+- assertVisible: "Grup sohbetine git"

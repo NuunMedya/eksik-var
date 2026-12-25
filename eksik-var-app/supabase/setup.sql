@@ -513,7 +513,8 @@ create or replace function public.trg_application_check() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare e record;
 begin
-  select * into e from public.events where id = new.event_id;
+  -- Kilit sırası her yerde 'önce events': aynı maça eşzamanlı başvuru/onay sırayla işlenir
+  select * into e from public.events where id = new.event_id for update;
   if e is null then perform public.hata('bulunamadi'); end if;
   if not public.aktif_mi(new.applicant_id) then perform public.hata('kapali_hesap'); end if;
   if e.organizer_id = new.applicant_id then perform public.hata('kendi_ilanin'); end if;
@@ -570,7 +571,8 @@ create or replace function public.trg_application_update() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare e record;
 begin
-  select * into e from public.events where id = new.event_id;
+  -- FOR UPDATE: eşzamanlı iki onay aynı filled_count'u görüp ikisi de 'kadro_dolu' kontrolünü geçemesin
+  select * into e from public.events where id = new.event_id for update;
   -- çift onay tamam → kadroya al
   if new.organizer_approved and new.applicant_approved and old.status = 'beklemede' and new.status = 'beklemede' then
     new.status := 'onaylandi';
@@ -599,9 +601,11 @@ declare e record; v_conv bigint; v_name text;
 begin
   select * into e from public.events where id = new.event_id;
   select full_name into v_name from public.users where id = new.user_id;
+  -- Koşullu artış: sayaç kontenjanı asla aşmaz (kilit atlansa bile son savunma)
   update public.events set filled_count = filled_count + 1,
     status = case when filled_count + 1 >= needed_count and status = 'acik' then 'doldu' else status end
-  where id = new.event_id;
+  where id = new.event_id and filled_count < needed_count;
+  if not found then perform public.hata('kadro_dolu'); end if;
   select id into v_conv from public.conversations
    where type = 'grup' and (event_id = new.event_id or (series_id is not null and series_id = e.series_id)) limit 1;
   if v_conv is not null then
@@ -630,18 +634,23 @@ drop trigger if exists participant_after_delete on public.participants;
 create trigger participant_after_delete after delete on public.participants
   for each row execute function public.trg_participant_after_delete();
 
--- Yoklama değişince güvenilirlik sayaçları yeniden hesaplanır
+-- Yoklama/ödeme değişince güvenilirlik yeniden hesaplanır. guven_hesapla kuruluysa (guven-vitrini.sql) onu çağırır;
+-- böylece setup.sql yeniden çalışsa da güven puanı tetikleyicisi eski sürüme dönmez (kurulum-sapma-onar.sql ile aynı).
 create or replace function public.trg_participant_attendance() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.attendance is distinct from old.attendance then
-    update public.users u set
-      events_joined  = s.j, no_show_count = s.n,
-      reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
-    from (select count(*) filter (where attendance = 'katildi') j,
-                 count(*) filter (where attendance = 'gelmedi') n
-            from public.participants where user_id = new.user_id) s
-    where u.id = new.user_id;
+  if new.attendance is distinct from old.attendance or new.payment_status is distinct from old.payment_status then
+    if to_regprocedure('public.guven_hesapla(uuid)') is not null then
+      execute 'select public.guven_hesapla($1)' using new.user_id;
+    elsif new.attendance is distinct from old.attendance then
+      update public.users u set
+        events_joined  = s.j, no_show_count = s.n,
+        reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
+      from (select count(*) filter (where attendance = 'katildi') j,
+                   count(*) filter (where attendance = 'gelmedi') n
+              from public.participants where user_id = new.user_id) s
+      where u.id = new.user_id;
+    end if;
   end if;
   return new;
 end $$;
@@ -918,9 +927,26 @@ begin
   where id = p_event;
 end $$;
 
+-- İç yardımcı: e maçının serisinde p_date tarihine aynı değerlerle (aynı eksik sayısı) yeni hafta açar
+create or replace function public._seri_ilan_ac(p_event uuid, p_date timestamptz) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare e record; v_next uuid;
+begin
+  select * into e from public.events where id = p_event;
+  insert into public.events (organizer_id, category_id, city_id, district_id, title, description, venue_name,
+    event_date, total_capacity, needed_count, price_per_person, skill_level, recurrence, recurrence_until,
+    series_id, needed_positions, kind, team_name, format, offline_regulars)
+  values (e.organizer_id, e.category_id, e.city_id, e.district_id, e.title, e.description, e.venue_name,
+    p_date, e.total_capacity, e.needed_count, e.price_per_person, e.skill_level, 'haftalik',
+    e.recurrence_until, e.series_id, e.needed_positions, e.kind, e.team_name, e.format, e.offline_regulars)
+  returning id into v_next;
+  return v_next;
+end $$;
+revoke execute on function public._seri_ilan_ac(uuid, timestamptz) from public, anon, authenticated;
+
 create or replace function public.complete_event(p_event uuid)
 returns table (attended int, noshow int) language plpgsql security definer set search_path = public as $$
-declare e record; v_next uuid; v_next_date timestamptz;
+declare e record; v_next uuid; v_next_date timestamptz; v_hata text;
 begin
   select * into e from public.events where id = p_event;
   if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
@@ -932,17 +958,20 @@ begin
   insert into public.notifications (user_id, type, title, body, data)
   select p.user_id, 'puanlama', e.title || ' tamamlandı', 'Takım arkadaşlarını puanla', jsonb_build_object('rate', true, 'eventId', p_event)
     from public.participants p where p.event_id = p_event;
-  -- haftalık seri: gelecek hafta otomatik açılır
+  -- haftalık seri: gelecek hafta aynı eksik sayısıyla açılır; açılamazsa tamamlama yine biter
   if e.recurrence = 'haftalik' then
     v_next_date := e.event_date + interval '7 days';
     if e.recurrence_until is null or (v_next_date at time zone 'Europe/Istanbul')::date <= e.recurrence_until then
-      insert into public.events (organizer_id, category_id, city_id, district_id, title, description, venue_name,
-        event_date, total_capacity, needed_count, price_per_person, skill_level, recurrence, recurrence_until,
-        series_id, needed_positions, kind, team_name, format, offline_regulars)
-      values (e.organizer_id, e.category_id, e.city_id, e.district_id, e.title, e.description, e.venue_name,
-        v_next_date, e.total_capacity, e.needed_count + e.filled_count, e.price_per_person, e.skill_level, 'haftalik',
-        e.recurrence_until, e.series_id, e.needed_positions, e.kind, e.team_name, e.format, e.offline_regulars)
-      returning id into v_next;
+      begin
+        v_next := public._seri_ilan_ac(p_event, v_next_date);
+      exception when others then
+        v_hata := sqlerrm;
+        insert into public.notifications (user_id, type, title, body, data)
+        values (e.organizer_id, 'seri_acilamadi', 'Gelecek haftanın ilanı açılamadı',
+                e.title || ' · ' || to_char(v_next_date at time zone 'Europe/Istanbul', 'DD.MM HH24:MI') || ' — tek dokunuşla aç',
+                jsonb_build_object('eventId', p_event, 'seriesId', e.series_id, 'nextDate', v_next_date,
+                                   'hata', left(v_hata, 200)));
+      end;
     end if;
   end if;
   return query
@@ -950,6 +979,52 @@ begin
            count(*) filter (where p.attendance = 'gelmedi')::int
       from public.participants p where p.event_id = p_event;
 end $$;
+
+-- İptal haberi: kadro + bekleyen başvurular + yedekler (iptal-bildirim.sql ile aynı)
+create or replace function public._iptal_bildir(p_event uuid, p_neden text default null, p_baslik text default null)
+returns int language plpgsql security definer set search_path = public as $$
+declare e record; n int;
+begin
+  select * into e from public.events where id = p_event;
+  if e is null then return 0; end if;
+  insert into public.notifications (user_id, type, title, body, data)
+  select k.uid, 'etkinlik_iptal',
+         coalesce(nullif(p_baslik, ''), e.title || ' iptal edildi'),
+         coalesce(nullif(left(p_neden, 200), ''), 'Organizatör iptal etti'),
+         jsonb_build_object('eventId', p_event)
+    from (select p.user_id as uid from public.participants p where p.event_id = p_event
+          union
+          select a.applicant_id from public.applications a where a.event_id = p_event and a.status = 'beklemede'
+          union
+          select w.user_id from public.waitlist w where w.event_id = p_event) k
+   where k.uid is not null and k.uid is distinct from e.organizer_id;
+  get diagnostics n = row_count;
+  update public.applications set status = 'iptal' where event_id = p_event and status = 'beklemede';
+  delete from public.waitlist where event_id = p_event;
+  return n;
+end $$;
+revoke execute on function public._iptal_bildir(uuid, text, text) from public, anon, authenticated;
+-- "İlanı aç" (seri_acilamadi bildirimi): aynı seriyi tek dokunuşla sürdürür
+create or replace function public.seri_devam_ac(p_event uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare e record; v_date timestamptz; v_var uuid;
+begin
+  select * into e from public.events where id = p_event for update;           -- aynı anda iki dokunuş sırayla işlenir
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e.recurrence <> 'haftalik' or e.series_id is null or e.status <> 'tamamlandi' then perform public.hata('gecersiz'); end if;
+  select id into v_var from public.events
+   where series_id = e.series_id and event_date > e.event_date and status in ('acik','doldu')
+   order by event_date limit 1;
+  if v_var is not null then return v_var; end if;                                -- zaten açılmış (çift dokunuş)
+  v_date := e.event_date + interval '7 days';
+  while v_date < now() loop v_date := v_date + interval '7 days'; end loop;      -- geç dokunulduysa sonraki aynı gün
+  if e.recurrence_until is not null and (v_date at time zone 'Europe/Istanbul')::date > e.recurrence_until then
+    perform public.hata('seri_bitti');
+  end if;
+  return public._seri_ilan_ac(p_event, v_date);
+end $$;
+revoke execute on function public.seri_devam_ac(uuid) from public, anon;
+grant execute on function public.seri_devam_ac(uuid) to authenticated;
 
 create or replace function public.cancel_event(p_event uuid, p_reason text default null)
 returns boolean language plpgsql security definer set search_path = public as $$
@@ -960,10 +1035,8 @@ begin
   if e.status in ('tamamlandi','iptal') then perform public.hata('kapali_ilan'); end if;
   v_late := e.event_date - now() < interval '24 hours' and e.filled_count > 0;
   update public.events set status = 'iptal', cancelled_reason = left(p_reason, 200) where id = p_event;
-  insert into public.notifications (user_id, type, title, body, data)
-  select p.user_id, 'etkinlik_iptal', e.title || ' iptal edildi',
-         coalesce(nullif(left(p_reason, 200), ''), 'Organizatör iptal etti'), jsonb_build_object('eventId', p_event)
-    from public.participants p where p.event_id = p_event;
+  -- kadro + bekleyen başvurular + yedekler; başvurular 'iptal', yedek listesi temizlenir
+  perform public._iptal_bildir(p_event, p_reason);
   if v_late then                                                                 -- geç iptal güvenilirliğe işler
     update public.users set no_show_count = no_show_count + 1,
       reliability_pct = case when events_joined + no_show_count + 1 > 0
@@ -1176,10 +1249,16 @@ end $$;
 
 create or replace function public.delete_own_account()
 returns void language plpgsql security definer set search_path = public as $$
-declare v uuid := auth.uid();
+declare v uuid := auth.uid(); r record;
 begin
-  update public.events set status = 'iptal', cancelled_reason = 'Organizatör hesabını kapattı'
-   where organizer_id = v and status in ('acik','doldu') and event_date > now();
+  -- İptal edilen her ilan için kadro, bekleyen başvuranlar ve yedekler haberdar edilir (ad tutulmaz: 'Organizatör')
+  for r in update public.events set status = 'iptal', cancelled_reason = 'Organizatör hesabını kapattı'
+            where organizer_id = v and status in ('acik','doldu') and event_date > now()
+           returning id, title
+  loop
+    perform public._iptal_bildir(r.id, 'Organizatör hesabını kapattı',
+                                 'Organizatör hesabını kapattı — ' || r.title || ' iptal');
+  end loop;
   delete from public.participants where user_id = v
     and event_id in (select id from public.events where event_date > now());
   delete from public.payment_details where user_id = v;
@@ -1443,6 +1522,29 @@ grant insert (organizer_id, category_id, city_id, district_id, title, descriptio
 grant update (category_id, city_id, district_id, title, description, venue_name, event_date,
   total_capacity, needed_count, price_per_person, skill_level, needed_positions, team_name,
   format, venue_mode, cost_mode, offline_regulars, recurrence_until, venue_lat, venue_lng) on public.events to authenticated;
+
+-- Sonraki göçlerin eklediği sütunlar: yukarıdaki revoke onların izinlerini de alır, burada geri verilir
+-- (yalnız var olan sütunlara; ilk kurulumda bu sütunlar henüz yoktur). Ayrıntı: kurulum-sapma-onar.sql
+do $$
+declare c text;
+begin
+  foreach c in array array['guven_puani','kurucu','katilim_seri','odeme_pct','odeme_sayisi','hesap_turu','hesap_onay',
+                           'alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','davet_sayisi'] loop
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = c) then
+      execute format('grant select (%I) on public.users to authenticated', c);
+    end if;
+  end loop;
+  foreach c in array array['alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il'] loop
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = c) then
+      execute format('grant update (%I) on public.users to authenticated', c);
+    end if;
+  end loop;
+  foreach c in array array['gorev_hakem','gorev_medya','total_cost'] loop
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = c) then
+      execute format('grant insert (%1$I), update (%1$I) on public.events to authenticated', c);
+    end if;
+  end loop;
+end $$;
 
 -- participants: istemci yalnız yoklama işaretler (organizatör, RLS ile)
 revoke insert, update on public.participants from authenticated;

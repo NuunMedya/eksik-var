@@ -23,6 +23,28 @@
 
 Fonksiyon başlık/gövdeyi istekten değil `notifications` tablosundan `record.id` ile okur; tabloda olmayan kayıt push üretmez.
 
+### Göç sırası ve setup.sql'i yeniden çalıştırmak
+Sonradan eklenen dosyaların bağımlılık sırası: `gorev-arayan.sql` → `gorev-kosul.sql` → `herkese-acik.sql` (gorev_* sütunlarını okur; `kisa_ad`'ı tanımlar)
+→ `guven-vitrini.sql` / `davet.sql` (`kisa_ad`'ı kullanır) → `koruma-duzelt.sql` → `guven-duzelt.sql`. `eksik-alarmi.sql` ve `odeme-bolustur.sql` sırasızdır.
+
+`setup.sql` artık sonraki göçlerin sütun izinlerini (güven, alarm, davet, hesap türü; ilanlarda gorev_*/total_cost) ve güven puanı
+tetikleyicisini ezmez. Eski bir setup.sql yeniden çalıştırıldıysa ya da emin değilseniz: **`kurulum-sapma-onar.sql` → Run**
+(yeniden çalıştırılabilir; izinleri geri verir, tetikleyiciyi düzeltir, `kisa_ad`'ı ters bölüsüz desene çevirir, herkesin puanını yeniden hesaplar).
+Yerel doğrulama: `test_local.sh` göçlerden sonra setup.sql'i yeniden çalıştırıp `test/kurulum_sapma_testleri.sql`'i koşar.
+
+**Kadro kilidi:** `kadro-kilit.sql` → Run (sırasız, yeniden çalıştırılabilir). Başvuru tetikleyicileri maç satırını `FOR UPDATE` ile kilitler,
+katılımcı tetikleyicisi sayacı yalnız `filled_count < needed_count` iken artırır; eşzamanlı iki onay 5/4 kadro üretemez.
+`saat-dilimi.sql` sonradan yeniden çalıştırılsa da kilitli gövdeyi taşır. Yerel doğrulama: `test/kadro_kilit_testi.sh` (iki oturum).
+
+**İptal haberi:** `iptal-bildirim.sql` → Run (sırasız, yeniden çalıştırılabilir; `eksik-alarmi.sql`'den sonra). `cancel_event` ve hesap silme,
+iç yardımcı `_iptal_bildir` ile kadroya, bekleyen başvuranlara ve yedeklere `etkinlik_iptal` bildirimi yazar; bekleyen başvurular `iptal`
+olur, yedek listesi temizlenir. `etkinlik_iptal` sessiz saatlerden muaftır. Yerel doğrulama: `test/iptal_bildirim_testleri.sql`.
+### Hızlı katılım (`hizli-katilim.sql`)
+setup.sql'den sonra **Run** (yeniden çalıştırılabilir, alan silmez). `events.hizli_katilim` (varsayılan kapalı) açıkken güvenilirliği
+≥%85 (en az 5 maç) olan oyuncu başvurduğu anda kadroya girer; karar maç satırı kilitlenerek verilir (son yere iki kişi giremez).
+Davet ve yedek teklifinde son onay oyuncuda kalır. setup.sql yeniden çalıştırılırsa bu dosya da yeniden çalıştırılmalıdır
+(`trg_application_after_insert` gövdesini yeniler). Uygulama `hizli_katilim` sütununu okuduğu için **göç, uygulama güncellemesinden önce** çalıştırılmalı.
+
 ## Güvenlik modeli (özet)
 
 **Çift kilit:** Her kural hem satır güvenliği (RLS) hem tetikleyici/RPC katmanında doğrulanır; istemciden gelen hiçbir yazma güvenilmez.
