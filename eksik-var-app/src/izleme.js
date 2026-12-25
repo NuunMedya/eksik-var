@@ -1,6 +1,7 @@
 // Eksik Var — çökme raporlama (Sentry) + davranış ölçümü (PostHog), tek giriş noktası.
 // Anahtarlar config.js'te boşsa hiçbir şey yüklenmez; ekranlar yalnızca olay(), kimlik(), hata() çağırır.
 import { SENTRY_DSN, POSTHOG_KEY, POSTHOG_HOST } from "./config";
+import { maskeleOlay, maskeleBreadcrumb } from "./maskele";
 
 let Sentry = null, posthog = null;
 
@@ -8,7 +9,13 @@ export function izlemeBaslat() {
   if (SENTRY_DSN) {
     try {
       Sentry = require("@sentry/react-native");
-      Sentry.init({ dsn: SENTRY_DSN, enableAutoSessionTracking: true, tracesSampleRate: 0.1, sendDefaultPii: false });
+      Sentry.init({
+        dsn: SENTRY_DSN, enableAutoSessionTracking: true, tracesSampleRate: 0.1, sendDefaultPii: false,
+        environment: __DEV__ ? "development" : "production",
+        // Telefon, e-posta ve IBAN hiçbir olayda ve breadcrumb'da sunucuya gitmez
+        beforeSend: (e) => maskeleOlay(e),
+        beforeBreadcrumb: (b) => maskeleBreadcrumb(b),
+      });
     } catch { Sentry = null; }
   }
   if (POSTHOG_KEY) {

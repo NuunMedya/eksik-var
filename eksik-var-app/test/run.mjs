@@ -625,4 +625,21 @@ t("bildirim şeridi: kapatılınca 7 gün gizli, izinliyken hiç yok", () => {
   assert.equal(bi.seritGoster("izinli", null, now), false);
   assert.equal(bi.seritGoster("hata", null, now), false);
 });
+const mk = await import("../src/maskele.js");
+t("maskele: Sentry olaylarında telefon, e-posta ve IBAN gizlenir", () => {
+  for (const tel of ["+90 532 123 45 67", "+905321234567", "0532 123 45 67", "05321234567", "905321234567", "532-123-45-67"]) assert.equal(mk.maskeleMetin(`giriş ${tel} başarısız`), "giriş [telefon] başarısız", tel);
+  assert.equal(mk.maskeleMetin("ali.veli+x@ornek.com.tr hata"), "[eposta] hata");
+  assert.equal(mk.maskeleMetin("IBAN: TR12 0006 4000 0011 2345 6789 01"), "IBAN: [iban]");
+  assert.equal(mk.maskeleMetin("event 1234 için kadro 14/14"), "event 1234 için kadro 14/14");
+  const e = mk.maskeleOlay({ message: "otp +905321234567", user: { id: "u-1", phone: "+905321234567", email: "a@b.co" },
+    exception: { values: [{ value: "a@b.co bulunamadı" }] }, extra: { phone: "x", body: { tel: "05321234567", n: 3 } },
+    request: { url: "https://x.supabase.co/rest/v1/users?phone=eq.%2B905321234567&email=eq.a@b.co" },
+    breadcrumbs: [{ message: "sms 0532 123 45 67" }] });
+  assert.deepEqual(e.user, { id: "u-1" });
+  assert.equal(e.message, "otp [telefon]"); assert.equal(e.exception.values[0].value, "[eposta] bulunamadı");
+  assert.equal(e.extra.phone, "[gizli]"); assert.equal(e.extra.body.tel, "[gizli]"); assert.equal(e.extra.body.n, 3);
+  assert.ok(!e.request.url.includes("a@b.co")); assert.ok(!e.request.url.includes("5321234567"), e.request.url); assert.equal(e.breadcrumbs[0].message, "sms [telefon]");
+  assert.equal(mk.maskeleBreadcrumb({ category: "fetch", data: { url: "/auth/v1/otp", phone: "+905321234567" } }).data.phone, "[gizli]");
+  assert.equal(mk.maskeleOlay(null), null);
+});
 console.log(`\n${n} test geçti`);

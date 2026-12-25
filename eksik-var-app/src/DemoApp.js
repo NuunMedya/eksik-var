@@ -17,7 +17,7 @@ import { buildWeeklyDigest, buildDigestShare } from "./badges";
 import { useDeepLink } from "./deeplink";
 import { copyText } from "./clipboard";
 import { pickPhoto } from "./avatar";
-import { addToCalendar } from "./calendar";
+import { addToCalendar, takvimIzniUyarisi } from "./calendar";
 import { Linking } from "react-native";
 import { t, onLangChange } from "./i18n";
 import { saveTheme, saveLang } from "./prefs";
@@ -856,7 +856,7 @@ export default function DemoApp() {
   /* --- takvim & yol tarifi --- */
   const calendarFor = async (ev) => {
     try { await addToCalendar(ev); showToast(t("Takvime eklendi · maçtan 2 saat önce hatırlatır 📅")); }
-    catch (e) { const m = String(e && e.message); showToast(m.includes("TARIH_YOK") ? "Bu etkinliğin tarih bilgisi yok" : m.includes("IZIN_YOK") ? "Takvim izni verilmedi" : "Takvime eklenemedi"); }
+    catch (e) { const m = String(e && e.message); if (m.includes("IZIN_YOK")) takvimIzniUyarisi(t); else showToast(m.includes("TARIH_YOK") ? "Bu etkinliğin tarih bilgisi yok" : "Takvime eklenemedi"); }
   };
   const directionsFor = (ev) => yolSec(ev.venue || t("Saha"), ev.venueLat, ev.venueLng, `${ev.venue || ""} ${ev.city || user.city}`);
 

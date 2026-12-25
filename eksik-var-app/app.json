@@ -67,6 +67,13 @@
       "expo-video",
       "expo-font",
       "expo-asset",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Katıldığın maçı takvimine eklemek ve maçtan 2 saat önce hatırlatmak için takvimine erişilir.",
+          "remindersPermission": "Eksik Var Anımsatıcılar'a bir şey yazmaz; maç hatırlatması takvim etkinliğinin içinde kurulur."
+        }
+      ],
       "@sentry/react-native"
     ],
     "scheme": "eksikvar"
