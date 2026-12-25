@@ -52,3 +52,7 @@ run test/iptal_bildirim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run seri-devam.sql > /dev/null 2>&1 && run seri-devam.sql > /dev/null 2>&1 && echo "✓ seri-devam.sql iki kez sorunsuz" || run seri-devam.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run test/seri_devam_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Hızlı katılım: tek onaylı açık başvuru + güvenilir oyunculara oto-onay (iki kez: yeniden çalıştırılabilir olmalı)
+run hizli-katilim.sql > /dev/null 2>&1 && run hizli-katilim.sql > /dev/null 2>&1 && echo "✓ hizli-katilim.sql iki kez sorunsuz" || run hizli-katilim.sql
+run test/hizli_katilim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+DB=$DB bash test/hizli_kilit.sh

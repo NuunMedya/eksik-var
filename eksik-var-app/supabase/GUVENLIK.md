@@ -39,6 +39,11 @@ katılımcı tetikleyicisi sayacı yalnız `filled_count < needed_count` iken ar
 **İptal haberi:** `iptal-bildirim.sql` → Run (sırasız, yeniden çalıştırılabilir; `eksik-alarmi.sql`'den sonra). `cancel_event` ve hesap silme,
 iç yardımcı `_iptal_bildir` ile kadroya, bekleyen başvuranlara ve yedeklere `etkinlik_iptal` bildirimi yazar; bekleyen başvurular `iptal`
 olur, yedek listesi temizlenir. `etkinlik_iptal` sessiz saatlerden muaftır. Yerel doğrulama: `test/iptal_bildirim_testleri.sql`.
+### Hızlı katılım (`hizli-katilim.sql`)
+setup.sql'den sonra **Run** (yeniden çalıştırılabilir, alan silmez). `events.hizli_katilim` (varsayılan kapalı) açıkken güvenilirliği
+≥%85 (en az 5 maç) olan oyuncu başvurduğu anda kadroya girer; karar maç satırı kilitlenerek verilir (son yere iki kişi giremez).
+Davet ve yedek teklifinde son onay oyuncuda kalır. setup.sql yeniden çalıştırılırsa bu dosya da yeniden çalıştırılmalıdır
+(`trg_application_after_insert` gövdesini yeniler). Uygulama `hizli_katilim` sütununu okuduğu için **göç, uygulama güncellemesinden önce** çalıştırılmalı.
 
 ## Güvenlik modeli (özet)
 
