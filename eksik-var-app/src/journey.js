@@ -38,13 +38,13 @@ const ilkAd = (ev) => (ev.org && ev.org.name ? ev.org.name.split(" ")[0] : "Orga
 
 /**
  * Ekranın altındaki tek ana düğme. Dönen `kind` değerini ekran bir eyleme bağlar.
- * ctx: { phase, myApp, rated, hasRepeat }
+ * ctx: { phase, myApp, rated, hasRepeat, hizli } — hizli: oyuncu bu ilana onaysız girer (data.js hizliKatilim)
  * kind: share | code | attendance | rate | rated | repeat | chat | invite | confirm | swapWaitlist | applied | similar
  *       | waitlisted | waitlist | apply | null
  * İkincil düğme bayrakları: canLeave (Ayrıl), canDecline (Vazgeç), canWithdraw (Geri çek)
  */
 export function primaryActionFor(ev, ctx = {}) {
-  const { phase = "acik", rated = false, hasRepeat = false } = ctx;
+  const { phase = "acik", rated = false, hasRepeat = false, hizli = false } = ctx;
   const myApp = gecerliBasvuru(ctx.myApp);
   const rakip = ev.kind === "rakip";
   if (phase === "iptal") return null;
@@ -78,15 +78,16 @@ export function primaryActionFor(ev, ctx = {}) {
   if (myApp) return { kind: "applied", label: "Sohbete git", canWithdraw: true };
   if (ev.myWaitlist) return { kind: "waitlisted", label: "Yedek listesindesin ⏳" + (ev.waitlistCount ? ` · ${ev.waitlistCount} yedek` : "") };
   if (ev.status === "doldu") return { kind: "waitlist", label: "Yedek ol" + (ev.waitlistCount ? ` · ${ev.waitlistCount} yedek bekliyor` : "") };
+  if (!rakip && hizli) return { kind: "apply", label: "Katıl · yerim kesin", hizli: true };
   return { kind: "apply", label: rakip ? "Rakip ol · teklif gönder" : `Başvur${ev.price > 0 ? ` · ${ev.price}₺/kişi` : ""}` };
 }
 
 /**
  * "Sıradaki adım" kartı: { title, next } ya da null (iptal / söylenecek adım yok).
- * ctx: { phase, myApp, rated }
+ * ctx: { phase, myApp, rated, hizli }
  */
 export function nextStepFor(ev, ctx = {}) {
-  const { phase = "acik", rated = false } = ctx;
+  const { phase = "acik", rated = false, hizli = false } = ctx;
   const myApp = gecerliBasvuru(ctx.myApp);
   const rakip = ev.kind === "rakip";
   const eksik = eksikSayisi(ev);
@@ -123,7 +124,7 @@ export function nextStepFor(ev, ctx = {}) {
   if (ev.myWaitlist) return { title: "Yedektesin", next: "yer açılınca 2 saatlik onay teklifi gelir" };
   if (ev.status === "doldu") return { title: "Kadro dolu", next: "yedek listesine yazıl" };
   if (rakip) return { title: "Rakip aranıyor", next: "takımınla teklif gönder" };
-  return { title: eksik > 0 ? `${eksik} kişi eksik` : "Yer var", next: "başvur, organizatör onaylasın" };
+  return { title: eksik > 0 ? `${eksik} kişi eksik` : "Yer var", next: hizli ? "katıl, yerin hemen kesinleşir ⚡" : "başvur, organizatör onaylasın" };
 }
 
 // Türkçe bulunma eki: "Keçiören" → "Keçiören'de", "Çankaya" → "Çankaya'da", "Sincan" → "Sincan'da"
@@ -172,13 +173,21 @@ export function benzerMaclar(ev, events = [], now = new Date()) {
 
 /**
  * Maç detayındaki "Başvuru durumu" kartı (oyuncu, kadroya girmemiş, davetsiz başvuru).
- * null: kart yok (başvuru yok, geri çekilmiş, davet, kadroda, organizatör, maç bitti/iptal).
- * state: bekliyor | onaylandi | dolu | alinmadin
+ * null: kart yok (başvuru yok, geri çekilmiş, davet, kadroda, organizatör, maç bitti).
+ * state: bekliyor | onaylandi | dolu | alinmadin | iptal
+ * iptal: maç iptal edildiğinde başvurusu olan (sunucu bekleyen başvuruyu 'iptal' yapar) kadro dışı oyuncu;
+ *        ctx.myApp burada geri çekilmiş/iptal durumlu başvuru da olabilir.
  */
 export function applicationCardFor(ev, ctx = {}) {
   const { phase = "acik", similarCount = 0 } = ctx;
+  if (phase === "iptal") {
+    if (!ctx.myApp || ev.mine || ev.joined) return null;
+    const yer = ev.district || ev.city || "";
+    return { state: "iptal", icon: "close", title: "Maç iptal edildi", action: "similar",
+      sub: similarCount > 0 && yer ? `${bulunmaEki(yer)} bu hafta ${similarCount} maç daha var` : "Benzer maçlara bak" };
+  }
   const myApp = gecerliBasvuru(ctx.myApp);
-  if (!myApp || ev.mine || ev.joined || phase === "iptal" || phase === "oynandi" || phase === "tamamlandi" || ev.ended) return null;
+  if (!myApp || ev.mine || ev.joined || phase === "oynandi" || phase === "tamamlandi" || ev.ended) return null;
   if (myApp.invited) return null;            // davet / yedek teklifi kendi şeridini kullanır
   const ad = ilkAd(ev);
   if (myApp.status === "reddedildi") {
@@ -191,6 +200,6 @@ export function applicationCardFor(ev, ctx = {}) {
     return { state: "onaylandi", icon: "checkmark", title: `${ad} seni onayladı`, sub: "Son söz sende · onaylayınca yerin kesinleşir",
       warn: `Bu bir söz: gelmezsen güvenilirliğin düşer. Emin değilsen önce ${yonelmeEki(ad)} yaz.` };
   }
-  if (myApp.status === "beklemede") return { state: "bekliyor", icon: "hourglass", title: `Başvurun ${bulunmaEki(ad)}`, sub: "Organizatörün onayı bekleniyor · onaylayınca son sözü sen verirsin" };
+  if (myApp.status === "beklemede") return { state: "bekliyor", icon: "hourglass", title: `Başvurun ${bulunmaEki(ad)}`, sub: "Organizatörün onayı bekleniyor · onaylayınca yerin kesinleşir" };
   return null;
 }

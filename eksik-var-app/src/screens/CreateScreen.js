@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
 import {
   View, Text, TouchableOpacity, ScrollView,
-  KeyboardAvoidingView, Platform, StyleSheet,
+  KeyboardAvoidingView, Platform, StyleSheet, Switch,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
@@ -19,7 +19,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     dateISO: initial.dateISO || days[0].iso, weekday: initial.weekday != null ? initial.weekday : days[0].weekday, time: initial.time || "21:00",
     recurrence: initial.recurrence || "yok", weeks: 8, needs: initial.needs || {},
     capacity: String(initial.capacity), needed: String(initial.needed), price: String(initial.price), totalCost: initial.totalCost ? String(initial.totalCost) : "", level: initial.level, desc: initial.desc || "",
-    kind: initial.kind || "oyuncu", teamName: initial.teamName || user.teamName || "", format: initial.format || inferFormat(initial.cat, initial.capacity), offlineRegulars: String(initial.offlineRegulars || 0), gorevHakem: !!(initial.gorev && initial.gorev.hakem), gorevMedya: !!(initial.gorev && initial.gorev.medya),
+    kind: initial.kind || "oyuncu", teamName: initial.teamName || user.teamName || "", format: initial.format || inferFormat(initial.cat, initial.capacity), offlineRegulars: String(initial.offlineRegulars || 0), gorevHakem: !!(initial.gorev && initial.gorev.hakem), gorevMedya: !!(initial.gorev && initial.gorev.medya), hizli: !!initial.hizli,
     venueMode: initial.venueMode || "bizde", costMode: initial.costMode || "yari_yariya",
     venueLat: initial.venueLat ?? null, venueLng: initial.venueLng ?? null, venueId: initial.venueId || null,
   } : {
@@ -28,7 +28,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     dateISO: days[0].iso, weekday: days[0].weekday, time: isPastSlot(days[0].iso, "21:00") ? "" : "21:00",
     recurrence: "yok", weeks: 8, needs: {},
     capacity: "14", needed: "2", price: "150", totalCost: "", level: "Farketmez", desc: "",
-    kind: "oyuncu", teamName: user.teamName || "", format: DEFAULT_FORMAT[1], venueMode: "bizde", costMode: "yari_yariya", offlineRegulars: "0", gorevHakem: false, gorevMedya: false,
+    kind: "oyuncu", teamName: user.teamName || "", format: DEFAULT_FORMAT[1], venueMode: "bizde", costMode: "yari_yariya", offlineRegulars: "0", gorevHakem: false, gorevMedya: false, hizli: false,
     ...(preset === "ekip" ? { title: "", recurrence: "haftalik", weeks: 0, needed: "2", offlineRegulars: "10" } : {}),
     ...(preset === "rakip" ? { kind: "rakip", capacity: "7", needed: "1" } : {}),
   });
@@ -383,6 +383,22 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
           )}
         </Field>
 
+        {!rakip && (
+          <Field label={t("Katılım")}>
+            <View testID="hizli-katilim-satir" style={st.hizliRow}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ fontSize: 14, fontWeight: "800", color: C.ink }}>{t("⚡ Hızlı katılım")}</Text>
+                <Text style={{ fontSize: 12, color: C.faint, marginTop: 2, lineHeight: 16 }}>
+                  {t("Güvenilirliği %85 ve üzeri olanlar onay beklemeden kadroya girsin. Diğer başvuruları sen onaylarsın.")}
+                </Text>
+              </View>
+              <Switch testID="hizli-katilim-anahtar" accessibilityLabel={t("Hızlı katılım")}
+                value={!!f.hizli} onValueChange={(x) => setF((s) => ({ ...s, hizli: x }))}
+                trackColor={{ true: C.pitch, false: C.line }} thumbColor="#fff" />
+            </View>
+          </Field>
+        )}
+
         <Field label={t("Seviye")}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
             {["Farketmez", "Başlangıç", "Orta", "İleri"].map((l) => (
@@ -423,6 +439,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
               rakip ? ["Ücret", (COST_MODES.find(([id]) => id === f.costMode) || [null, ""])[1]] : ["Kadro", `${f.capacity} kişi · ${f.needed} eksik${Object.keys(f.needs || {}).length ? ` · ${Object.entries(f.needs).map(([k, v]) => `${v} ${k}`).join(", ")}` : ""}`],
               !rakip ? ["Ücret", Number(f.price) > 0 ? `${f.price}₺/kişi` : "Ücretsiz"] : null,
               ["Seviye", f.level],
+              !rakip && f.hizli ? ["Katılım", "⚡ Hızlı katılım · %85+ onaysız girer"] : null,
               f.gorevHakem || f.gorevMedya ? ["Destek", [f.gorevHakem && "Hakem", f.gorevMedya && "Kameraman"].filter(Boolean).join(" + ") + " aranıyor"] : null,
             ].filter(Boolean).map(([k, v]) => (
               <View key={k} style={{ flexDirection: "row", paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }}>
@@ -516,6 +533,7 @@ const mkSt = () => StyleSheet.create({
   stepDot: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.line, alignItems: "center", justifyContent: "center" },
   stepOn: { backgroundColor: C.turf },
   summaryCard: { backgroundColor: C.surface, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: C.line },
+  hizliRow: { flexDirection: "row", alignItems: "center", backgroundColor: C.surface, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: C.line },
   readonly: { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   kindRow: { flexDirection: "row", gap: 8, marginBottom: 14 },
   kindBtn: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },

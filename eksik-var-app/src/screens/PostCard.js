@@ -14,7 +14,7 @@ function VideoBlok({ uri }) {
 
 /* Keşfet kartı — tek gövde, marka dili:
    kimlik satırı · 🎯 ilan etiketi + çipler · açıklama (💰 rozetli) · medya · ince eylem barı */
-export default function PostCard({ p, onLike, onOpenUser, onDelete, onOffer = null, onMessage = null, onComments = null, onEdit = null, onArchive = null }) {
+export default function PostCard({ p, onLike, onOpenUser, onDelete, onOffer = null, onMessage = null, onComments = null, onEdit = null, onArchive = null, onReport = null, onBlock = null }) {
   const benimki = p.userId === "me";
   const begendim = (p.likes || []).includes("me");
   const kat = p.listing ? CATEGORIES.find((k) => k.id === p.listing.cat) : null;
@@ -41,12 +41,18 @@ export default function PostCard({ p, onLike, onOpenUser, onDelete, onOffer = nu
           </View>
         </TouchableOpacity>
         {kat && <Text style={{ fontSize: 20, marginRight: 4 }}>{kat.icon}</Text>}
-        {benimki && (
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Diğer seçenekler")} onPress={() => {
+        {(benimki || onReport || onBlock) && (
+          <TouchableOpacity testID="gonderi-menu" accessibilityRole="button" accessibilityLabel={t("Diğer seçenekler")} onPress={() => {
             const sec = [];
-            if (onEdit) sec.push({ text: "✏️ " + t("Düzenle"), onPress: () => onEdit(p) });
-            if (onArchive) sec.push({ text: "🗄 " + t("Arşivle"), onPress: () => onArchive(p) });
-            if (onDelete) sec.push({ text: "🗑 " + t("Sil"), style: "destructive", onPress: () => onDelete(p) });
+            if (benimki) {
+              if (onEdit) sec.push({ text: "✏️ " + t("Düzenle"), onPress: () => onEdit(p) });
+              if (onArchive) sec.push({ text: "🗄 " + t("Arşivle"), onPress: () => onArchive(p) });
+              if (onDelete) sec.push({ text: "🗑 " + t("Sil"), style: "destructive", onPress: () => onDelete(p) });
+            } else {
+              // başkasının gönderisi: şikayet et / engelle (kendi içeriğinde görünmez)
+              if (onReport) sec.push({ text: "🚩 " + t("Şikayet et"), style: "destructive", onPress: () => onReport(p) });
+              if (onBlock) sec.push({ text: "🚫 " + t("Kullanıcıyı engelle"), style: "destructive", onPress: () => onBlock(p) });
+            }
             sec.push({ text: t("Vazgeç"), style: "cancel" });
             Alert.alert(t("Gönderi"), "", sec);
           }} style={{ padding: 6 }}>

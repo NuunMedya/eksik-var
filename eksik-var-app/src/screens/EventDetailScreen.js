@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, StyleSheet,
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, guestPositionOptions } from "../data";
+import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, guestPositionOptions, hizliKatilim } from "../data";
 import { parseRoster } from "../roster";
 import { journeySteps, primaryActionFor, nextStepFor, applicationCardFor, yonelmeEki } from "../journey";
 import { Avatar, Stars, SquadDots, EksikBadge, BACK_ICON } from "../components";
@@ -27,6 +27,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   const scrollRef = useRef(null);
   const codeY = useRef(null);
   const [codeInput, setCodeInput] = React.useState("");
+  const [onaylanan, setOnaylanan] = React.useState(null);   // "Kadroya al" dönen gösterge + çift dokunuş engeli
   const [codeErr, setCodeErr] = React.useState(null);        // alan altı hata: "Kod hatalı (kalan deneme 3)"
   const [kilitBitis, setKilitBitis] = React.useState(null);  // çok hatalı denemede sunucu kilidi (ms)
   const [kodGonderiliyor, setKodGonderiliyor] = React.useState(false);
@@ -106,10 +107,13 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
 
   // Maç yolculuğu: şerit, sıradaki adım, faza göre tek ana düğme (src/journey.js)
   const steps = journeySteps(phase, rakip);
-  const action = primaryActionFor(ev, { phase, myApp, rated, hasRepeat: !!onRepeat });
-  const nextStep = nextStepFor(ev, { phase, myApp, rated });
+  const hizli = !ev.mine && hizliKatilim(ev, me);    // güvenilir oyuncu onay beklemeden girer (supabase/hizli-katilim.sql)
+  const action = primaryActionFor(ev, { phase, myApp, rated, hasRepeat: !!onRepeat, hizli });
+  const nextStep = nextStepFor(ev, { phase, myApp, rated, hizli });
   // "Başvuru durumu" kartı (oyuncu, davetsiz başvuru): bekliyor | onaylandi | dolu | alinmadin
-  const appCard = applicationCardFor(ev, { phase, myApp, similarCount: similarEvents.length });
+  // İptal edilen maçta sunucu bekleyen başvuruyu 'iptal' yapar; kart bu durumda da çıksın diye ham başvuru da verilir
+  const sonBasvurum = myApp || apps.find((a) => a.eventId === ev.id && a.who === "me") || null;
+  const appCard = applicationCardFor(ev, { phase, myApp: phase === "iptal" ? sonBasvurum : myApp, similarCount: similarEvents.length });
   const [onaylaniyor, setOnaylaniyor] = React.useState(false);
   const [onayHata, setOnayHata] = React.useState(false);
   const orgAd = ev.org && ev.org.name ? ev.org.name.split(" ")[0] : t("Organizatör");
@@ -259,16 +263,16 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
             <Text style={st.cardTitle}>{t("BAŞVURU DURUMU")}</Text>
             <View testID={"basvuru-durum-" + appCard.state} accessibilityRole="summary" style={{ flexDirection: "row", alignItems: "center", gap: 14, marginTop: 12 }}>
               <View style={[st.durumDaire, appCard.state === "onaylandi" ? { backgroundColor: C.pitch }
-                : appCard.state === "alinmadin" ? { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line } : { backgroundColor: C.kitSoft }]}>
+                : appCard.state === "alinmadin" || appCard.state === "iptal" ? { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line } : { backgroundColor: C.kitSoft }]}>
                 <Ionicons name={appCard.icon === "checkmark" ? "checkmark" : appCard.icon === "close" ? "close" : "hourglass-outline"} size={appCard.icon === "checkmark" ? 26 : 22}
-                  color={appCard.state === "onaylandi" ? "#fff" : appCard.state === "alinmadin" ? C.faint : C.kit} />
+                  color={appCard.state === "onaylandi" ? "#fff" : appCard.state === "alinmadin" || appCard.state === "iptal" ? C.faint : C.kit} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 17, fontWeight: "900", color: C.ink }}>{t(appCard.title)}</Text>
                 <Text style={{ fontSize: 13, color: C.faint, marginTop: 2, lineHeight: 18 }}>{t(appCard.sub)}</Text>
               </View>
             </View>
-            {appCard.state !== "alinmadin" && (
+            {appCard.state !== "alinmadin" && appCard.state !== "iptal" && (
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
                 {[myApp && myApp.position ? `${posIcon(myApp.position)} ${posLabel(myApp.position)}` : null, ev.date, ev.price > 0 ? `${ev.price}₺/${t("kişi")}` : t("Ücretsiz")]
                   .filter(Boolean).map((x) => (
@@ -284,7 +288,14 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
             {onayHata && (
               <Text testID="basvuru-hata" accessibilityLiveRegion="polite" style={{ fontSize: 13, fontWeight: "800", color: C.danger, marginTop: 10 }}>{t("Bağlantı koptu, tekrar dene")}</Text>
             )}
-            {appCard.state !== "alinmadin" && (
+            {appCard.action === "similar" && (
+              <TouchableOpacity testID="basvuru-benzer" onPress={() => onSimilar(ev)} hitSlop={8} accessibilityRole="button"
+                style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 14, alignSelf: "flex-start" }}>
+                <Ionicons name="search" size={17} color={C.ink} />
+                <Text style={{ fontSize: 14, fontWeight: "900", color: C.ink }}>{t("Benzer maçlara bak")}</Text>
+              </TouchableOpacity>
+            )}
+            {appCard.state !== "alinmadin" && appCard.state !== "iptal" && (
               <TouchableOpacity testID="basvuru-sohbet" onPress={() => onGoChat(chatId)} hitSlop={8} accessibilityRole="button"
                 style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 14, alignSelf: "flex-start" }}>
                 <Ionicons name="chatbubble-ellipses-outline" size={17} color={C.ink} />
@@ -1011,6 +1022,12 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
               <Text style={st.cardTitle}>{rakip ? "RAKİP TEKLİFLERİ" : "BAŞVURULAR"} ({eventApps.length})</Text>
               <Ionicons name={openApps ? "chevron-up" : "chevron-down"} size={16} color={C.faint} />
             </TouchableOpacity>
+            {!rakip && ev.hizli && (
+              <View testID="hizli-katilim-bilgi" style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.pitchSoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7, marginTop: 8 }}>
+                <Ionicons name="flash" size={13} color={C.ink} />
+                <Text style={{ flex: 1, fontSize: 12, fontWeight: "700", color: C.ink }}>{t("Hızlı katılım açık · %85+ güvenilir oyuncular onaysız kadroya giriyor")}</Text>
+              </View>
+            )}
             {openApps && eventApps.length === 0 && (
               <Text style={{ color: C.faint, fontSize: 13, marginTop: 6 }}>
                 {rakip ? "Henüz teklif yok — ilan yayında, rakip takımlar burada listelenecek." : "Henüz başvuru yok — talep yayında, gelenler burada listelenecek."}
@@ -1049,8 +1066,11 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                 <Text style={st.note}>"{a.note}"</Text>
                 {a.status === "beklemede" && (
                   <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-                    <TouchableOpacity onPress={() => onApprove(a.id)} style={[st.btn, { backgroundColor: C.pitch }]}>
-                      <Text style={st.btnText}>{t("Onayla")}</Text>
+                    <TouchableOpacity testID={`basvuru-onayla-${a.id}`} accessibilityRole="button" disabled={onaylanan === a.id}
+                      onPress={() => { if (onaylanan) return; setOnaylanan(a.id); Promise.resolve(onApprove(a.id)).finally(() => setOnaylanan(null)); }}
+                      style={[st.btn, { backgroundColor: C.pitch }, onaylanan === a.id && { flexDirection: "row", justifyContent: "center", gap: 6, opacity: 0.7 }]}>
+                      {onaylanan === a.id && <ActivityIndicator size="small" color="#fff" />}
+                      <Text style={st.btnText}>{rakip ? t("Onayla") : t("Kadroya al")}</Text>
                     </TouchableOpacity>
                     <TouchableOpacity onPress={() => onReject(a.id)} style={[st.btn, st.btnGhost]}>
                       <Text style={[st.btnText, { color: C.faint }]}>{t("Reddet")}</Text>
@@ -1059,7 +1079,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                 )}
                 {a.status === "orgBekliyor" && (
                   <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit, marginTop: 8 }}>
-                    {a.invited ? `Davet ettin · ${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…` : `Onayladın · ${a.who.name.split(" ")[0]}'ın son onayı bekleniyor…`}
+                    {a.fromWaitlist ? `Yer teklif edildi · ${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…` : a.invited ? `Davet ettin · ${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…` : `${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…`}
                   </Text>
                 )}
                 {a.status === "onaylandi" && (
