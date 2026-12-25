@@ -323,18 +323,22 @@ const EVENT_COLS = EVENT_BASE_COLS + ", organizer:users!organizer_id(id, full_na
 
 export async function listEvents(meId, cityId) {
   const since = new Date(Date.now() - 3 * 86400000).toISOString();
-  const [feed, mine, part] = await Promise.all([
+  const [feed, mine, part, iptal] = await Promise.all([
     supabase.from("events").select(EVENT_COLS).eq("city_id", cityId).in("status", ["acik", "doldu"]).gte("event_date", since).order("event_date"),
     supabase.from("events").select(EVENT_COLS).eq("organizer_id", meId).gte("event_date", since).order("event_date"),
     supabase.from("participants").select("event_id, attendance, checked_in_at, events(" + EVENT_COLS + ")").eq("user_id", meId),
+    // Başvurduğum ama kadroya girmediğim iptal maçlar: iptal bildirimine dokununca detay ve "Maç iptal edildi" kartı açılsın
+    supabase.from("applications").select("event_id, events!inner(" + EVENT_COLS + ")").eq("applicant_id", meId)
+      .eq("events.status", "iptal").gte("events.event_date", since),
   ]);
   for (const r of [feed, mine, part]) if (r.error) throw r.error;
+  const iptalBasvuru = iptal.error ? [] : (iptal.data || []).map((a) => a.events).filter(Boolean);   // ek bilgi: hata akışı bozmaz
   const joinedIds = new Set(part.data.map((p) => p.event_id));
   const attendance = {};
   const checked = {};
   part.data.forEach((p) => { attendance[p.event_id] = p.attendance === "bekleniyor" ? null : p.attendance; checked[p.event_id] = !!p.checked_in_at; });
   const byId = new Map();
-  [...feed.data, ...mine.data, ...part.data.map((p) => p.events).filter(Boolean)].forEach((e) => byId.set(e.id, e));
+  [...iptalBasvuru, ...feed.data, ...mine.data, ...part.data.map((p) => p.events).filter(Boolean)].forEach((e) => byId.set(e.id, e));
   const fill = {};
   const ids = [...byId.keys()];
   if (ids.length) {
