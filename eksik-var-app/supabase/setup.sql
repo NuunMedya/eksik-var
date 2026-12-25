@@ -929,7 +929,7 @@ end $$;
 
 create or replace function public.complete_event(p_event uuid)
 returns table (attended int, noshow int) language plpgsql security definer set search_path = public as $$
-declare e record; v_next uuid; v_next_date timestamptz;
+declare e record; v_next uuid; v_next_date timestamptz; v_hata text;
 begin
   select * into e from public.events where id = p_event;
   if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
@@ -941,17 +941,26 @@ begin
   insert into public.notifications (user_id, type, title, body, data)
   select p.user_id, 'puanlama', e.title || ' tamamlandı', 'Takım arkadaşlarını puanla', jsonb_build_object('rate', true, 'eventId', p_event)
     from public.participants p where p.event_id = p_event;
-  -- haftalık seri: gelecek hafta otomatik açılır
+  -- haftalık seri: gelecek hafta aynı eksik sayısıyla açılır; açılamazsa tamamlama yine biter
   if e.recurrence = 'haftalik' then
     v_next_date := e.event_date + interval '7 days';
     if e.recurrence_until is null or (v_next_date at time zone 'Europe/Istanbul')::date <= e.recurrence_until then
-      insert into public.events (organizer_id, category_id, city_id, district_id, title, description, venue_name,
-        event_date, total_capacity, needed_count, price_per_person, skill_level, recurrence, recurrence_until,
-        series_id, needed_positions, kind, team_name, format, offline_regulars)
-      values (e.organizer_id, e.category_id, e.city_id, e.district_id, e.title, e.description, e.venue_name,
-        v_next_date, e.total_capacity, e.needed_count + e.filled_count, e.price_per_person, e.skill_level, 'haftalik',
-        e.recurrence_until, e.series_id, e.needed_positions, e.kind, e.team_name, e.format, e.offline_regulars)
-      returning id into v_next;
+      begin
+        insert into public.events (organizer_id, category_id, city_id, district_id, title, description, venue_name,
+          event_date, total_capacity, needed_count, price_per_person, skill_level, recurrence, recurrence_until,
+          series_id, needed_positions, kind, team_name, format, offline_regulars)
+        values (e.organizer_id, e.category_id, e.city_id, e.district_id, e.title, e.description, e.venue_name,
+          v_next_date, e.total_capacity, e.needed_count, e.price_per_person, e.skill_level, 'haftalik',
+          e.recurrence_until, e.series_id, e.needed_positions, e.kind, e.team_name, e.format, e.offline_regulars)
+        returning id into v_next;
+      exception when others then
+        v_hata := sqlerrm;
+        insert into public.notifications (user_id, type, title, body, data)
+        values (e.organizer_id, 'seri_acilamadi', 'Gelecek haftanın ilanı açılamadı',
+                e.title || ' · ' || to_char(v_next_date at time zone 'Europe/Istanbul', 'DD.MM HH24:MI') || ' — tek dokunuşla aç',
+                jsonb_build_object('eventId', p_event, 'seriesId', e.series_id, 'nextDate', v_next_date,
+                                   'hata', left(v_hata, 200)));
+      end;
     end if;
   end if;
   return query

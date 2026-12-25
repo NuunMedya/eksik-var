@@ -337,6 +337,13 @@ export const nextSameWeekday = (iso) => {
   return d;
 };
 export const cloneForRepeat = (ev) => ({ ...ev, id: undefined, dateISO: nextSameWeekday(ev.dateISO), recurrence: "yok" });
+// Seri açılamadı bildirimi → "İlanı aç": aynı maç, haftalık, bildirimdeki tarihte (geçtiyse sonraki aynı gün)
+export const seriDevamTaslagi = (ev, nextDate) => {
+  const bugun = toDateISO(new Date());
+  const t = nextDate ? new Date(nextDate) : null;
+  const iso = t && !isNaN(t) ? toDateISO(t) : null;
+  return { ...ev, id: undefined, dateISO: iso && iso >= bugun ? iso : nextSameWeekday(ev.dateISO), recurrence: "haftalik" };
+};
 
 // Önümüzdeki n gün: [{ iso, label, weekday }] — bugün ve yarın özel etiketli
 export function nextDates(n = 14) {
@@ -490,6 +497,7 @@ export const NOTIF_META = {
   itiraz:     { icon: "alert-circle",        color: "kit",     bg: "kitSoft" },
   yedek:      { icon: "hourglass",           color: "kit",     bg: "kitSoft" },
   etkinlik_iptal: { icon: "close-circle",    color: "kit",     bg: "kitSoft" },
+  seri_acilamadi: { icon: "repeat",          color: "kit",     bg: "kitSoft" },
 };
 
 export const SEED_NOTIFS = [

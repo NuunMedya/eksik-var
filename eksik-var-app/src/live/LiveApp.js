@@ -25,7 +25,7 @@ import { OfferSheet } from "../screens/sheets";
 import { Alert } from "react-native";
 import * as api from "./api";
 import { DEFAULT_SPONSORS } from "../sponsors";
-import { cloneForRepeat, CATEGORIES, POSITIONS, GUNLER, LEVELS } from "../data";
+import { cloneForRepeat, seriDevamTaslagi, CATEGORIES, POSITIONS, GUNLER, LEVELS } from "../data";
 import { yanitDurumu, bildirimOlayi } from "../bildirim";
 import * as ImagePicker from "expo-image-picker";
 import { ilceleri } from "../trIlIlce";
@@ -1001,6 +1001,14 @@ export default function LiveApp() {
     if (chat.type === "grup") { setView({ name: "groupInfo", id: chat.id }); return; }
     setMemberSheet({ member: chat.other || { id: chat.otherId, name: chat.title, username: "-", rating: 0, count: 0, rel: 100 }, chatId: null });
   };
+  // Seri açılamadı: CreateScreen'i tamamlanan maçın değerleriyle (haftalık, bildirimdeki tarih) doldur
+  const seriAc = (n) => {
+    const d = n.data || {};
+    const ev = events.find((e) => e.id === (d.eventId || d.event_id));
+    setTab("home");
+    if (!ev) { setView({ name: "create" }); showToast(t("Maç bulunamadı — ilanı baştan aç")); return; }
+    setView({ name: "create", repeat: true, initial: seriDevamTaslagi(ev, d.nextDate) });
+  };
   const openNotif = (n) => {
     setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
     if (n.dbId) api.markNotifRead(n.dbId);
@@ -1011,6 +1019,7 @@ export default function LiveApp() {
     if (n.type === "alarm" && evId) { olay("alarm_acildi"); setTab("home"); setView({ name: "event", id: evId }); return; }
     if ((n.type === "gorev" || n.type === "bos_saat") && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
     if (n.type === "puanlama" && evId) { setTab("home"); setView({ name: "rate", id: evId }); return; }
+    if (n.type === "seri_acilamadi") { seriAc(n); return; }
     if (chId && chats.some((c) => c.id === chId)) { openChat(chId); return; }
     if (evId && events.some((e) => e.id === evId)) { setTab("home"); setView({ name: "event", id: evId }); return; }
     setView({ name: "root" });
@@ -1362,7 +1371,7 @@ export default function LiveApp() {
           {view.name === "notifications" && (
             <View style={StyleSheet.absoluteFill}>
               <NotificationsScreen attendance={events.filter((e) => e.mine && e.ended && e.status !== "tamamlandi")} onAttendance={(id) => setView({ name: "attendance", id })} notifications={notifs} onBack={() => setView({ name: "root" })} onOpen={openNotif} onReadAll={readAllNotifs} onSettings={() => setView({ name: "settings" })}
-                answerFor={notifAnswer} onRespond={respondNotif} onRefresh={refreshNotifs} loading={notifsLoading} error={notifsError} onRetry={() => refreshNotifs().catch(() => {})}
+                answerFor={notifAnswer} onRespond={respondNotif} onSeriAc={(n) => { setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x))); if (n.dbId) api.markNotifRead(n.dbId); seriAc(n); }} onRefresh={refreshNotifs} loading={notifsLoading} error={notifsError} onRetry={() => refreshNotifs().catch(() => {})}
                 onFindMatch={() => { setTab("search"); setView({ name: "root" }); }} />
             </View>
           )}
