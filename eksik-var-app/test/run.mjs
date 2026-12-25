@@ -582,6 +582,83 @@ t("contactRules: arama kapalıyken hiç sunulmaz, 'yalnızca arama' seçeni mesa
   assert.equal(r2.canMessage, false); assert.match(r2.messageReason, /kadrosundakilerden mesaj/); assert.equal(r2.callReason, null);
   assert.equal(d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false, true).canMessage, true); // başvuru sohbeti muaf
 });
+
+const mac = await import("../src/maclarim.js");
+t("maclarim: bölümler, çipler ve bekleyen rozeti", () => {
+  const now = new Date(2026, 11, 24, 18, 0);
+  const org = { name: "Mert Kaya" };
+  const ev = (id, x) => ({ id, title: id, dateISO: "2026-12-26", time: "21:00", status: "acik", needed: 10, filled: 6, org, ...x });
+  const events = [
+    ev("davet", {}), ev("teklif", { dateISO: "2026-12-25" }), ev("sononay", {}), ev("basvuru", {}),
+    ev("kurdum", { mine: true, filled: 8 }), ev("kadro", { joined: true, filled: 10, status: "doldu" }),
+    ev("eski", { joined: true, ended: true, status: "tamamlandi", dateISO: "2026-12-20" }),
+    ev("reddettim", {}), ev("alinmadim", {}), ev("dolduBasvuru", { filled: 10, status: "doldu" }), ev("ilgisiz", {}),
+    ev("geriCektim", {}),
+  ];
+  const me = (eventId, x) => ({ id: "a-" + eventId, eventId, who: "me", ...x });
+  const apps = [
+    me("davet", { status: "orgBekliyor", invited: true }),
+    me("teklif", { status: "orgBekliyor", invited: true, fromWaitlist: true, offerExpiresAt: "20:00" }),
+    me("sononay", { status: "orgBekliyor" }),
+    me("basvuru", { status: "beklemede" }),
+    me("kadro", { status: "onaylandi" }),
+    me("reddettim", { status: "reddedildi", invited: true }),
+    me("alinmadim", { status: "reddedildi" }),
+    me("dolduBasvuru", { status: "orgBekliyor" }),
+    me("geriCektim", { status: "iptal" }),
+    { id: "x", eventId: "ilgisiz", who: { id: "u2" }, status: "beklemede" },   // başkasının başvurusu
+  ];
+  const b = mac.maclarimBolumleri(events, apps, { now });
+  const ids = (k) => b[k].map((s) => s.ev.id);
+  assert.deepEqual(ids("bekliyor"), ["teklif", "davet", "sononay"]);   // en yakın tarih önce
+  assert.deepEqual(ids("basvuru").sort(), ["alinmadim", "basvuru", "dolduBasvuru"]);
+  assert.deepEqual(ids("yaklasan").sort(), ["kadro", "kurdum"]);
+  assert.deepEqual(ids("gecmis"), ["eski"]);
+  assert.equal(b.bekleyenSayi, 3);
+  const bul = (k, id) => b[k].find((s) => s.ev.id === id);
+  assert.deepEqual(bul("bekliyor", "davet").actions, { accept: "Varım", decline: "Yokum" });
+  assert.equal(bul("bekliyor", "davet").chip.text, "Davet");
+  assert.equal(bul("bekliyor", "davet").alt, "Mert davet etti");
+  assert.deepEqual(bul("bekliyor", "teklif").actions, { accept: "Yeri al", decline: "Geç" });
+  assert.equal(bul("bekliyor", "teklif").chip.tone, "warn");
+  assert.equal(bul("bekliyor", "sononay").actions.decline, null);
+  assert.equal(bul("basvuru", "basvuru").next.text, "Organizatör bakıyor ⏳");
+  assert.equal(bul("basvuru", "dolduBasvuru").chip.text, "Yer doldu");
+  assert.equal(bul("yaklasan", "kurdum").chip.text, "2 eksik");
+  assert.equal(bul("yaklasan", "kurdum").next.text, "2 kişi eksik · ilanı gruplarda paylaş");
+  assert.equal(bul("yaklasan", "kurdum").next.tone, "danger");
+  assert.equal(bul("yaklasan", "kadro").chip.text, "Kadroda ✓");
+  assert.equal(bul("gecmis", "eski").chip.text, "Puanla");
+  assert.equal(mac.maclarimBolumleri(events, apps, { now, ratedIds: ["eski"] }).gecmis[0].chip, null);
+});
+t("maclarim: süzgeç bölümleri daraltır, rozet süzgeçten bağımsız", () => {
+  const now = new Date(2026, 11, 24, 18, 0);
+  const events = [
+    { id: "o", mine: true, dateISO: "2026-12-26", time: "20:00", status: "acik", needed: 4, filled: 4 },
+    { id: "d", dateISO: "2026-12-26", time: "20:00", status: "acik", needed: 4, filled: 1 },
+  ];
+  const apps = [{ id: "a", eventId: "d", who: "me", status: "orgBekliyor", invited: true }];
+  const org = mac.maclarimBolumleri(events, apps, { now, filtre: "organizator" });
+  assert.equal(org.bekliyor.length, 0); assert.equal(org.yaklasan.length, 1); assert.equal(org.bekleyenSayi, 1);
+  assert.equal(org.yaklasan[0].chip.text, "Kadro tamam");
+  const oy = mac.maclarimBolumleri(events, apps, { now, filtre: "oyuncu" });
+  assert.equal(oy.bekliyor.length, 1); assert.equal(oy.yaklasan.length, 0);
+  // iptal / bitmiş maça davet gösterilmez; boş girdi güvenli
+  assert.equal(mac.maclarimBolumleri([{ ...events[1], status: "iptal" }], apps, { now }).bekleyenSayi, 0);
+  assert.deepEqual(mac.maclarimBolumleri(undefined, undefined).bekliyor, []);
+  assert.equal(mac.macFazi({ dateISO: "2026-12-24", status: "acik" }, now), "bugun");
+});
+t("tema: Maçlarım durum çipleri iki temada ≥4.5:1", () => {
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const rgba = (s, under) => { const m = s.match(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/); if (!m) return s; const a = +m[4]; return "#" + [1, 2, 3].map((i, k) => Math.round(+m[i] * a + parseInt(under.slice(1 + k * 2, 3 + k * 2), 16) * (1 - a)).toString(16).padStart(2, "0")).join(""); };
+  const oran = (fg, bg) => { const x = lum(fg), y = lum(bg); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const T of [th.LIGHT, th.DARK]) {
+    for (const [fg, bg] of [["kitInk", "kitSoft"], ["warn", "warnSoft"], ["dangerInk", "dangerSoft"], ["pitchInk", "pitchSoft"], ["faint", "chalk"]]) {
+      const r = oran(T[fg], rgba(T[bg], T.surface));
+      assert.ok(r >= 4.5, `${T.isDark ? "koyu" : "açık"} ${fg}/${bg}: ${r.toFixed(2)}`);
+    }
+  }
+});
 t("engelliSuz ve içerik şikayeti nedenleri (Apple 1.2)", () => {
   const rows = [{ id: 1, userId: "me" }, { id: 2, userId: "u2" }, { id: 3, userId: "u3" }];
   assert.deepEqual(d.engelliSuz(rows, ["u2"]).map((r) => r.id), [1, 3]);

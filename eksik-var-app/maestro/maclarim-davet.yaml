@@ -1,0 +1,31 @@
+# Maçlarım eylem kutusu — davete maçı açmadan cevap.
+# Ön koşul: demo kipte (örnek verilerde e11 maçına davet var) ya da canlı kipte bekleyen bir daveti olan hesapla oturum açık;
+# Merkez sekmesi açık olmalı.
+# Çalıştırma: maestro test maestro/maclarim-davet.yaml
+appId: com.nuunmedya.eksikvar
+---
+- assertVisible:
+    id: "hub-rozet-maclarim"
+- tapOn: "Maçlarım"
+- assertVisible:
+    id: "maclarim-rozet"
+- assertVisible:
+    id: "maclarim-bolum-bekliyor"
+# Süzgeç: organizatör görünümünde davet satırı gizlenir, rozet kalır
+- tapOn:
+    id: "maclarim-filtre-organizator"
+- assertNotVisible:
+    id: "maclarim-bolum-bekliyor"
+- assertVisible:
+    id: "maclarim-rozet"
+- tapOn:
+    id: "maclarim-filtre-hepsi"
+# Satır içinden 'Varım' → satır 'Yaklaşan'a taşınır
+- tapOn:
+    id: "maclarim-kabul"
+- extendedWaitUntil:
+    notVisible:
+      id: "maclarim-bolum-bekliyor"
+    timeout: 10000
+- assertVisible:
+    id: "maclarim-bolum-yaklasan"
