@@ -13,6 +13,7 @@ const jr = await import("../src/journey.js");
 const arm = await import("../src/aramaDurum.js");
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("✓", name); };
 
+t("NOTIF_META: seri_acilamadi bildirimi simgeli", () => { assert.ok(d.NOTIF_META.seri_acilamadi.icon); });
 t("normalizePhone: Türkiye cep biçimleri", () => {
   for (const x of ["0532 123 45 67", "532 123 45 67", "+90 532 123 45 67", "905321234567"]) assert.equal(d.normalizePhone(x), "+905321234567");
   assert.equal(d.normalizePhone("0212 555 66 77"), null); assert.equal(d.normalizePhone("abc"), null);
