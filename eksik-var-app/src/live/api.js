@@ -595,7 +595,7 @@ export async function userExtras(userId) {
   const [{ data: ls }, { data: ps }] = await Promise.all([
     supabase.from("player_listings").select("category_id, positions, bio").eq("user_id", userId).eq("active", true).maybeSingle(),
     supabase.from("posts").select("id, caption, image_url, video_url, created_at, post_likes(user_id)")
-      .eq("user_id", userId).order("created_at", { ascending: false }).limit(3),
+      .eq("user_id", userId).eq("archived", false).order("created_at", { ascending: false }).limit(3),
   ]);
   return {
     listing: ls ? { cat: ls.category_id, positions: ls.positions || [], bio: ls.bio || "" } : null,
@@ -962,6 +962,13 @@ export async function unblockUser(meId, otherId) {
 }
 export async function reportUser(meId, otherId, reason, description = null, eventId = null) {
   const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: otherId, reason, description, event_id: eventId });
+  if (error) throw error;
+}
+// Keşfet içerik şikayeti: gönderi ya da yorum. Şikayet edilen kişi sunucuda içeriğin sahibinden alınır;
+// içerik şikayet edene hemen gizlenir (RLS).
+export async function reportContent(meId, { postId = null, commentId = null, authorId }, reason) {
+  const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: authorId, reason,
+    post_id: postId, comment_id: commentId });
   if (error) throw error;
 }
 export async function rateTeammates(meId, eventId, ratings) {

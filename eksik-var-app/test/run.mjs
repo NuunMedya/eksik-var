@@ -582,4 +582,13 @@ t("contactRules: arama kapalıyken hiç sunulmaz, 'yalnızca arama' seçeni mesa
   assert.equal(r2.canMessage, false); assert.match(r2.messageReason, /kadrosundakilerden mesaj/); assert.equal(r2.callReason, null);
   assert.equal(d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false, true).canMessage, true); // başvuru sohbeti muaf
 });
+t("engelliSuz ve içerik şikayeti nedenleri (Apple 1.2)", () => {
+  const rows = [{ id: 1, userId: "me" }, { id: 2, userId: "u2" }, { id: 3, userId: "u3" }];
+  assert.deepEqual(d.engelliSuz(rows, ["u2"]).map((r) => r.id), [1, 3]);
+  assert.equal(d.engelliSuz(rows, []), rows);
+  assert.deepEqual(d.engelliSuz(null, ["u2"]), []);
+  const ids = d.CONTENT_REPORT_REASONS.map((r) => r.id);
+  for (const x of ["spam", "hakaret", "uygunsuz_gorsel", "diger"]) assert.ok(ids.includes(x), x);
+  assert.ok(d.CONTENT_REPORT_REASONS.every((r) => r.id.length <= 40), "reports.reason ≤ 40 karakter");
+});
 console.log(`\n${n} test geçti`);

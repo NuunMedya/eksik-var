@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { C, onThemeChange } from "../theme";
-import { contactRules, DEFAULT_SETTINGS, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, buildMatchSummary, REPORT_REASONS, memberFromOrg, openPositions, isPastEvent } from "../data";
+import { contactRules, DEFAULT_SETTINGS, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, buildMatchSummary, REPORT_REASONS, CONTENT_REPORT_REASONS, engelliSuz, memberFromOrg, openPositions, isPastEvent } from "../data";
 import { useDeepLink, bekleyenDavet, davetTemizle } from "../deeplink";
 import { copyText } from "../clipboard";
 import { pickPhoto } from "../avatar";
@@ -88,6 +88,7 @@ const HATA_MESAJI = {
   kapali_ilan:          "Bu etkinlik başvuruya kapalı",
   zaten_kadroda:        "Zaten kadrodasın",
   zaten_sikayet:        "Bu kişiyi bugün zaten şikayet ettin — ekip inceliyor",
+  zaten_sikayet_icerik: "Bu içeriği zaten şikayet ettin — ekip inceliyor",
   gecmis_tarih:         "Geçmiş bir tarihe ilan açılamaz",
   kendi_ilanin:         "Kendi ilanına başvuramazsın",
   bulunamadi:           "Kayıt bulunamadı — sayfayı yenileyip tekrar dene",
@@ -360,6 +361,7 @@ export default function LiveApp() {
   const finishOnboarding = () => { setOnboarded(true); AsyncStorage.setItem("ev_onboarded", "1").catch(() => {}); };
   const [profileError, setProfileError] = useState(null);
   const [reportTarget, setReportTarget] = useState(null);
+  const [icerikSikayet, setIcerikSikayet] = useState(null);   // { kind: "post" | "comment", id, userId, name }
   const [profile, setProfile] = useState(null); // { user, comments, loading }
   const [recentSearches, setRecentSearches] = useState([]);
   const [inviteTarget, setInviteTarget] = useState(null);
@@ -876,6 +878,37 @@ export default function LiveApp() {
     if (!target || !r) return;
     try { await api.reportUser(meId, target.id, r.id); showToast(t("Şikayetin iletildi · inceleniyor")); } catch (e) { fail(e); }
   };
+  /* Keşfet içerik şikayeti / engelleme (Apple 1.2): gönderi ve yorum */
+  const submitIcerikSikayet = async (reasonLabel) => {
+    const r = CONTENT_REPORT_REASONS.find((x) => x.label === reasonLabel); const hedef = icerikSikayet;
+    setIcerikSikayet(null);
+    if (!hedef || !r) return;
+    showToast(t("Şikayet gönderiliyor…"));
+    try {
+      await api.reportContent(meId, { postId: hedef.kind === "post" ? hedef.id : null, commentId: hedef.kind === "comment" ? hedef.id : null, authorId: hedef.userId }, r.id);
+      if (hedef.kind === "post") setPosts((ps) => ps.filter((x) => x.id !== hedef.id));
+      else setYorumlar((y) => y ? { ...y, rows: y.rows.filter((x) => x.id !== hedef.id) } : y);
+      showToast(t("Şikayetin iletildi, içerik senden gizlendi"));
+      olay("icerik_sikayet", { tur: hedef.kind, neden: r.id });
+      refreshPosts();
+    } catch (e) {
+      hata(e);
+      const m = ((e && e.message) || "").trim();
+      showToast(HATA_MESAJI[m] ? friendly(e) : t("Şikayet gönderilemedi, tekrar dene"));
+    }
+  };
+  const icerikEngelle = (kisi) => {
+    if (!kisi || !kisi.id || kisi.id === "me" || kisi.id === meId || isBlocked(kisi.id)) return;
+    Alert.alert(t("{p0} engellensin mi?", { p0: (kisi.name || "").split(" ")[0] || t("Kullanıcı") }),
+      t("Gönderilerini ve yorumlarını görmezsin; sana mesaj atamaz, maçlarına başvuramaz. Ayarlar'dan kaldırabilirsin."), [
+        { text: t("Vazgeç"), style: "cancel" },
+        { text: t("Engelle"), style: "destructive", onPress: async () => {
+          await toggleBlock({ id: kisi.id, name: kisi.name || t("Kullanıcı"), avatar: kisi.avatar });
+          setYorumlar((y) => y ? { ...y, rows: y.rows.filter((x) => x.userId !== kisi.id) } : y);
+          refreshPosts();
+        } },
+      ]);
+  };
   const pendingRatings = events.filter((e) => e.status === "tamamlandi" && (e.joined || e.mine) && !ratedEvents.includes(e.id));
   const peopleFor = (ev) => {
     const people = rosterFor(ev).slice();
@@ -1237,8 +1270,10 @@ export default function LiveApp() {
               onCommentsPost={acYorumlar}
               onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 2200, initial: p.caption || "" }], onSubmit: async ({ caption }) => { try { await api.updatePostCaption(p.id, caption); refreshPosts(); showToast(t("Kaydedildi ✓")); } catch (e) { fail(e); throw e; } } })}
               onArchivePost={async (p) => { try { await api.archivePost(p.id); refreshPosts(); showToast(t("Arşivlendi 🗄")); } catch (e) { fail(e); } }}
+              onReportPost={(p) => setIcerikSikayet({ kind: "post", id: p.id, userId: p.userId, name: p.name })}
+              onBlockPost={(p) => icerikEngelle({ id: p.userId, name: p.name, avatar: p.avatar })}
               recent={recentSearches} onAddRecent={addRecent} onOpenUser={openProfile} onOpenEvent={openSearchedEvent}
-              district={(me && me.district) || ""} posts={posts} onLikePost={likePost} onDeletePost={removePost} onCompose={vitrinAtolyeAc} onOfferPost={teklifGonder} onMessagePost={async (p) => { try { const id = await api.openDirectChat(meId, p.userId); await refreshChats(); openChat(id); } catch (e) { fail(e); } }} cityName={user.city} />
+              district={(me && me.district) || ""} posts={engelliSuz(posts, blocked.map((b) => b.id))} onLikePost={likePost} onDeletePost={removePost} onCompose={vitrinAtolyeAc} onOfferPost={teklifGonder} onMessagePost={async (p) => { try { const id = await api.openDirectChat(meId, p.userId); await refreshChats(); openChat(id); } catch (e) { fail(e); } }} cityName={user.city} />
           )}
           {tab === "chats" && !ustEkran && view.name !== "chat" && <ChatsScreen chats={chats} onOpen={openChat}
             onNew={() => Alert.alert(t("Yeni sohbet"), "", [
@@ -1558,6 +1593,8 @@ export default function LiveApp() {
             onClose={() => setInviteTarget(null)} placeholder={t("Etkinlik ara…")} />
           <PickerSheet visible={!!reportTarget} title={reportTarget ? `${reportTarget.name.split(" ")[0]} için şikayet nedeni` : "Şikayet"}
             items={REPORT_REASONS.map((r) => r.label)} value={null} onSelect={submitReport} onClose={() => setReportTarget(null)} placeholder={t("Neden ara…")} />
+          <PickerSheet visible={!!icerikSikayet} title={icerikSikayet ? (icerikSikayet.kind === "post" ? t("Gönderiyi neden şikayet ediyorsun?") : t("Yorumu neden şikayet ediyorsun?")) : t("Şikayet")}
+            items={CONTENT_REPORT_REASONS.map((r) => r.label)} value={null} onSelect={submitIcerikSikayet} onClose={() => setIcerikSikayet(null)} placeholder={t("Neden ara…")} />
 
           <VenueSheet key={"hub" + hubCat} cat={hubCat} onCat={setHubCat} visible={venueHub} onClose={() => { setVenueHub(false); setVenueSeed(""); }} initialQ={venueSeed} cityName={user.city}
             categoryName={(CATEGORIES.find((c) => c.id === hubCat) || {}).name || ""}
@@ -1577,8 +1614,10 @@ export default function LiveApp() {
               onCreateGroup={async (ad, users) => { try { setSohbetBusy(true); const cid = await api.createGroupChat(ad, users.map((u) => u.id)); await refreshChats(); setYeniSohbet(null); setTab("chats"); setView({ name: "chat", id: cid }); showToast(t("Grup kuruldu 👥")); } catch (e) { fail(e); } finally { setSohbetBusy(false); } }} />
           )}
           {yorumlar && (
-            <CommentsSheet post={yorumlar.post} rows={yorumlar.rows} meId={meId} busy={yorumlar.busy}
+            <CommentsSheet post={yorumlar.post} rows={engelliSuz(yorumlar.rows, blocked.map((b) => b.id))} meId={meId} busy={yorumlar.busy}
               onClose={() => setYorumlar(null)}
+              onReport={(row) => setIcerikSikayet({ kind: "comment", id: row.id, userId: row.userId, name: row.name })}
+              onBlock={(row) => icerikEngelle({ id: row.userId, name: row.name, avatar: row.avatar })}
               onSend={async (b) => { try { setYorumlar((y) => ({ ...y, busy: true })); await api.addComment(meId, yorumlar.post.id, b);
                 const rows = await api.listComments(yorumlar.post.id); setYorumlar((y) => y ? { ...y, rows, busy: false } : y); refreshPosts(); } catch (e) { setYorumlar((y) => y ? { ...y, busy: false } : y); fail(e); } }}
               onDelete={async (id) => { try { await api.deleteComment(id); const rows = await api.listComments(yorumlar.post.id); setYorumlar((y) => y ? { ...y, rows } : y); refreshPosts(); } catch (e) { fail(e); } }} />

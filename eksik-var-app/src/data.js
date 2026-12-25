@@ -512,6 +512,18 @@ export const REPORT_REASONS = [
   { label: "Dolandırıcılık / para", id: "dolandiricilik" },
   { label: "Diğer", id: "diger" },
 ];
+// Keşfet gönderisi / yorum şikayeti nedenleri (Apple 1.2)
+export const CONTENT_REPORT_REASONS = [
+  { label: "Spam veya reklam", id: "spam" },
+  { label: "Hakaret veya taciz", id: "hakaret" },
+  { label: "Uygunsuz görsel", id: "uygunsuz_gorsel" },
+  { label: "Diğer", id: "diger" },
+];
+// Engellenen kişilerin içeriğini ayıkla (sunucu kuralı da süzer; eski şema ya da önbellek için istemci güvencesi)
+export const engelliSuz = (rows, blockedIds) => {
+  const set = new Set(blockedIds || []);
+  return set.size ? (rows || []).filter((r) => !set.has(r.userId)) : (rows || []);
+};
 // yeni puanla güncellenen ortalama (ekranda gösterim için)
 export const applyRating = (m, stars) => {
   const count = (m.count || 0) + 1;
