@@ -13,6 +13,7 @@ const jr = await import("../src/journey.js");
 const arm = await import("../src/aramaDurum.js");
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("✓", name); };
 
+t("NOTIF_META: seri_acilamadi bildirimi simgeli", () => { assert.ok(d.NOTIF_META.seri_acilamadi.icon); });
 t("normalizePhone: Türkiye cep biçimleri", () => {
   for (const x of ["0532 123 45 67", "532 123 45 67", "+90 532 123 45 67", "905321234567"]) assert.equal(d.normalizePhone(x), "+905321234567");
   assert.equal(d.normalizePhone("0212 555 66 77"), null); assert.equal(d.normalizePhone("abc"), null);
@@ -430,6 +431,14 @@ t("Başvuru durumu: beklemede / orgBekliyor / reddedildi / iptal ayrı ana düğ
   assert.equal(c("iptal"), null); assert.equal(c("orgBekliyor", { invited: true }), null);
   assert.equal(jr.applicationCardFor({ ...p, joined: true }, { phase: "acik", myApp: { status: "onaylandi" } }), null);
   assert.equal(jr.applicationCardFor(p, { phase: "acik", myApp: null }), null);
+  // maç iptal: başvurusu olan (sunucu 'iptal' yaptı) kadro dışı oyuncu "Maç iptal edildi · Benzer maçlara bak" görür
+  const ip = (myApp, ctx = {}, ev = p) => jr.applicationCardFor(ev, { phase: "iptal", myApp, ...ctx });
+  assert.equal(ip({ status: "iptal" }).state, "iptal"); assert.equal(ip({ status: "iptal" }).title, "Maç iptal edildi");
+  assert.equal(ip({ status: "iptal" }).action, "similar"); assert.equal(ip({ status: "iptal" }).sub, "Benzer maçlara bak");
+  assert.equal(ip({ status: "beklemede" }, { similarCount: 2 }).sub, "Keçiören'de bu hafta 2 maç daha var");
+  assert.equal(ip({ status: "orgBekliyor", invited: true }).state, "iptal");   // davet / yedek teklifi de
+  assert.equal(ip(null), null); assert.equal(ip({ status: "iptal" }, {}, { ...p, joined: true }), null);
+  assert.equal(ip({ status: "iptal" }, {}, { ...p, mine: true }), null);
 });
 t("bulunmaEki / yonelmeEki: Türkçe ekler", () => {
   assert.equal(jr.bulunmaEki("Keçiören"), "Keçiören'de"); assert.equal(jr.bulunmaEki("Çankaya"), "Çankaya'da");

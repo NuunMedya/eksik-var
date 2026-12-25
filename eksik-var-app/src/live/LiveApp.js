@@ -79,6 +79,7 @@ const HATA_MESAJI = {
   cok_hizli:            "Biraz yavaş 🙂 Kısa bir ara verip tekrar dene",
   cok_hizli_ilan:       "Bugünlük ilan hakkın doldu (günde 5) — yarın devam",
   cok_fazla_acik_ilan:  "Aynı anda en fazla 10 açık ilanın olabilir — önce birini kapat",
+  seri_bitti:           "Bu seri bitiş tarihine ulaştı — yeni ilan açabilirsin",
   cok_hizli_basvuru:    "Bugünlük başvuru hakkın doldu — yarın tekrar dene",
   engellendi:           "Bu kişiyle aranızda engel var",
   kadro_dolu:           "Kontenjan doldu — yedek listesine girebilirsin",
@@ -970,9 +971,9 @@ export default function LiveApp() {
   };
   const cancelEvent = (id) => {
     const ev = events.find((e) => e.id === id); if (!ev) return;
-    Alert.alert(t("Etkinliği iptal et"), `${ev.title} iptal edilecek, kadrodakilere bildirim gidecek. Maça 24 saatten az kaldıysa geç iptal olarak güvenilirliğine işler.`,
+    Alert.alert(t("Etkinliği iptal et"), `${ev.title} iptal edilecek; kadroya, bekleyen başvurulara ve yedeklere bildirim gidecek. Maça 24 saatten az kaldıysa geç iptal olarak güvenilirliğine işler.`,
       [{ text: t("Vazgeç"), style: "cancel" }, { text: t("İptal et"), style: "destructive", onPress: async () => {
-        try { const late = await api.cancelEvent(id); await Promise.all([refreshEvents(), refreshChats()]); showToast(late ? "İptal edildi · geç iptal güvenilirliğine işlendi" : "Etkinlik iptal edildi, kadroya bildirildi"); setView({ name: "root" }); }
+        try { const late = await api.cancelEvent(id); await Promise.all([refreshEvents(), refreshChats()]); showToast(late ? "İptal edildi · geç iptal güvenilirliğine işlendi" : "Etkinlik iptal edildi, herkese bildirildi"); setView({ name: "root" }); }
         catch (e) { fail(e); }
       } }]);
   };
@@ -1026,6 +1027,23 @@ export default function LiveApp() {
     if (chat.type === "grup") { setView({ name: "groupInfo", id: chat.id }); return; }
     setMemberSheet({ member: chat.other || { id: chat.otherId, name: chat.title, username: "-", rating: 0, count: 0, rel: 100 }, chatId: null });
   };
+  // Seri açılamadı → "İlanı aç": aynı seri (grup sohbeti, seri misafirleri) sunucuda tek dokunuşla sürer
+  const seriAcRef = useRef(false);
+  const seriAc = async (n) => {
+    const d = n.data || {};
+    const evId = d.eventId || d.event_id;
+    if (!evId || seriAcRef.current) return;
+    seriAcRef.current = true;
+    try {
+      const yeniId = await api.seriDevamAc(evId);
+      olay("seri_devam_acildi");
+      await refreshEvents();
+      setTab("home");
+      if (yeniId) setView({ name: "event", id: yeniId });
+      showToast(t("Gelecek haftanın ilanı açıldı · grup aynı kaldı"));
+    } catch (e) { fail(e); }
+    finally { seriAcRef.current = false; }
+  };
   const openNotif = (n) => {
     setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
     if (n.dbId) api.markNotifRead(n.dbId);
@@ -1037,6 +1055,7 @@ export default function LiveApp() {
     if (n.type === "alarm" && evId) { olay("alarm_acildi"); setTab("home"); setView({ name: "event", id: evId }); return; }
     if ((n.type === "gorev" || n.type === "bos_saat") && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
     if (n.type === "puanlama" && evId) { setTab("home"); setView({ name: "rate", id: evId }); return; }
+    if (n.type === "seri_acilamadi") { seriAc(n); return; }
     if (chId && chats.some((c) => c.id === chId)) { openChat(chId); return; }
     if (evId && events.some((e) => e.id === evId)) { setTab("home"); setView({ name: "event", id: evId }); return; }
     setView({ name: "root" });
@@ -1389,7 +1408,7 @@ export default function LiveApp() {
             <View style={StyleSheet.absoluteFill}>
               <NotificationsScreen attendance={events.filter((e) => e.mine && e.ended && e.status !== "tamamlandi")} onAttendance={(id) => setView({ name: "attendance", id })} notifications={notifs} onBack={() => setView({ name: "root" })} onOpen={openNotif} onReadAll={readAllNotifs} onSettings={() => setView({ name: "settings" })}
                 bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari}
-                answerFor={notifAnswer} onRespond={respondNotif} onRefresh={refreshNotifs} loading={notifsLoading} error={notifsError} onRetry={() => refreshNotifs().catch(() => {})}
+                answerFor={notifAnswer} onRespond={respondNotif} onSeriAc={(n) => { setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x))); if (n.dbId) api.markNotifRead(n.dbId); seriAc(n); }} onRefresh={refreshNotifs} loading={notifsLoading} error={notifsError} onRetry={() => refreshNotifs().catch(() => {})}
                 onFindMatch={() => { setTab("search"); setView({ name: "root" }); }} />
             </View>
           )}

@@ -17,7 +17,7 @@ const onAccent = () => (C.isDark ? C.chalk : C.surface);
 
 export default function NotificationsScreen({
   notifications, onBack, onOpen, onReadAll, onSettings, attendance = [], onAttendance = () => {},
-  answerFor = () => null, onRespond = null, onRefresh = null, loading = false, error = null, onRetry = null, onFindMatch = null,
+  answerFor = () => null, onRespond = null, onRefresh = null, loading = false, error = null, onRetry = null, onFindMatch = null, onSeriAc = null,
   bildirimDurumu = null, bildirimCanAskAgain = true, onBildirimSor = () => {}, onBildirimAyarlari = () => {},
 }) {
   // İzin kapalıyken üstte ince şerit; kapatılırsa 7 gün sonra yeniden çıkar
@@ -113,6 +113,11 @@ export default function NotificationsScreen({
             {n.body}
           </Text>
           {renderAnswer(n)}
+          {n.type === "seri_acilamadi" && onSeriAc && (
+            <TouchableOpacity onPress={() => onSeriAc(n)} style={st.taskBtn} accessibilityRole="button" testID={"bildirim-seri-ac-" + n.id}>
+              <Text style={{ color: onAccent(), fontWeight: "900", fontSize: 13 }}>{t("İlanı aç")}</Text>
+            </TouchableOpacity>
+          )}
         </View>
         {!n.read && <View style={st.dot} />}
       </TouchableOpacity>

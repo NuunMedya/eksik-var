@@ -490,6 +490,7 @@ export const NOTIF_META = {
   itiraz:     { icon: "alert-circle",        color: "kit",     bg: "kitSoft" },
   yedek:      { icon: "hourglass",           color: "kit",     bg: "kitSoft" },
   etkinlik_iptal: { icon: "close-circle",    color: "kit",     bg: "kitSoft" },
+  seri_acilamadi: { icon: "repeat",          color: "kit",     bg: "kitSoft" },
 };
 
 export const SEED_NOTIFS = [
