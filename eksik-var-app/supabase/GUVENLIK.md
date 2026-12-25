@@ -36,6 +36,10 @@ Yerel doğrulama: `test_local.sh` göçlerden sonra setup.sql'i yeniden çalış
 katılımcı tetikleyicisi sayacı yalnız `filled_count < needed_count` iken artırır; eşzamanlı iki onay 5/4 kadro üretemez.
 `saat-dilimi.sql` sonradan yeniden çalıştırılsa da kilitli gövdeyi taşır. Yerel doğrulama: `test/kadro_kilit_testi.sh` (iki oturum).
 
+**İptal haberi:** `iptal-bildirim.sql` → Run (sırasız, yeniden çalıştırılabilir; `eksik-alarmi.sql`'den sonra). `cancel_event` ve hesap silme,
+iç yardımcı `_iptal_bildir` ile kadroya, bekleyen başvuranlara ve yedeklere `etkinlik_iptal` bildirimi yazar; bekleyen başvurular `iptal`
+olur, yedek listesi temizlenir. `etkinlik_iptal` sessiz saatlerden muaftır. Yerel doğrulama: `test/iptal_bildirim_testleri.sql`.
+
 ## Güvenlik modeli (özet)
 
 **Çift kilit:** Her kural hem satır güvenliği (RLS) hem tetikleyici/RPC katmanında doğrulanır; istemciden gelen hiçbir yazma güvenilmez.
