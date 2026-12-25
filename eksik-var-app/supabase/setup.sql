@@ -927,6 +927,23 @@ begin
   where id = p_event;
 end $$;
 
+-- İç yardımcı: e maçının serisinde p_date tarihine aynı değerlerle (aynı eksik sayısı) yeni hafta açar
+create or replace function public._seri_ilan_ac(p_event uuid, p_date timestamptz) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare e record; v_next uuid;
+begin
+  select * into e from public.events where id = p_event;
+  insert into public.events (organizer_id, category_id, city_id, district_id, title, description, venue_name,
+    event_date, total_capacity, needed_count, price_per_person, skill_level, recurrence, recurrence_until,
+    series_id, needed_positions, kind, team_name, format, offline_regulars)
+  values (e.organizer_id, e.category_id, e.city_id, e.district_id, e.title, e.description, e.venue_name,
+    p_date, e.total_capacity, e.needed_count, e.price_per_person, e.skill_level, 'haftalik',
+    e.recurrence_until, e.series_id, e.needed_positions, e.kind, e.team_name, e.format, e.offline_regulars)
+  returning id into v_next;
+  return v_next;
+end $$;
+revoke execute on function public._seri_ilan_ac(uuid, timestamptz) from public, anon, authenticated;
+
 create or replace function public.complete_event(p_event uuid)
 returns table (attended int, noshow int) language plpgsql security definer set search_path = public as $$
 declare e record; v_next uuid; v_next_date timestamptz; v_hata text;
@@ -946,13 +963,7 @@ begin
     v_next_date := e.event_date + interval '7 days';
     if e.recurrence_until is null or (v_next_date at time zone 'Europe/Istanbul')::date <= e.recurrence_until then
       begin
-        insert into public.events (organizer_id, category_id, city_id, district_id, title, description, venue_name,
-          event_date, total_capacity, needed_count, price_per_person, skill_level, recurrence, recurrence_until,
-          series_id, needed_positions, kind, team_name, format, offline_regulars)
-        values (e.organizer_id, e.category_id, e.city_id, e.district_id, e.title, e.description, e.venue_name,
-          v_next_date, e.total_capacity, e.needed_count, e.price_per_person, e.skill_level, 'haftalik',
-          e.recurrence_until, e.series_id, e.needed_positions, e.kind, e.team_name, e.format, e.offline_regulars)
-        returning id into v_next;
+        v_next := public._seri_ilan_ac(p_event, v_next_date);
       exception when others then
         v_hata := sqlerrm;
         insert into public.notifications (user_id, type, title, body, data)
@@ -968,6 +979,28 @@ begin
            count(*) filter (where p.attendance = 'gelmedi')::int
       from public.participants p where p.event_id = p_event;
 end $$;
+
+-- "İlanı aç" (seri_acilamadi bildirimi): aynı seriyi tek dokunuşla sürdürür
+create or replace function public.seri_devam_ac(p_event uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare e record; v_date timestamptz; v_var uuid;
+begin
+  select * into e from public.events where id = p_event for update;           -- aynı anda iki dokunuş sırayla işlenir
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e.recurrence <> 'haftalik' or e.series_id is null or e.status <> 'tamamlandi' then perform public.hata('gecersiz'); end if;
+  select id into v_var from public.events
+   where series_id = e.series_id and event_date > e.event_date and status in ('acik','doldu')
+   order by event_date limit 1;
+  if v_var is not null then return v_var; end if;                                -- zaten açılmış (çift dokunuş)
+  v_date := e.event_date + interval '7 days';
+  while v_date < now() loop v_date := v_date + interval '7 days'; end loop;      -- geç dokunulduysa sonraki aynı gün
+  if e.recurrence_until is not null and (v_date at time zone 'Europe/Istanbul')::date > e.recurrence_until then
+    perform public.hata('seri_bitti');
+  end if;
+  return public._seri_ilan_ac(p_event, v_date);
+end $$;
+revoke execute on function public.seri_devam_ac(uuid) from public, anon;
+grant execute on function public.seri_devam_ac(uuid) to authenticated;
 
 create or replace function public.cancel_event(p_event uuid, p_reason text default null)
 returns boolean language plpgsql security definer set search_path = public as $$

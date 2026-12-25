@@ -37,7 +37,7 @@ end $$;
 grant execute on function pg_temp.gec(text), pg_temp.ol(uuid), pg_temp.yonetici(), pg_temp.seri_kur(text, int, int, int) to public;
 
 do $testler$
-declare ev uuid; org uuid; sonraki record; v_n record; i int;
+declare ev uuid; org uuid; sonraki record; v_n record; i int; yabanci uuid; v_yeni uuid; v_ikinci uuid;
 begin
   -- ==== 1) eksik 4, 4'ü doldu (kapasite 14) → gelecek hafta yine 4 eksik ====
   ev := pg_temp.seri_kur('dort', 14, 4, 4);
@@ -96,4 +96,54 @@ begin
     raise exception 'bildirimde seri bilgisi eksik: %', v_n.data;
   end if;
   perform pg_temp.gec('seri açılamadı (cok_hizli_ilan) → maç yine tamamlandı, puanlama gitti, organizatöre seri_acilamadi (hata+seri+tarih)');
+
+  -- ==== 4) "İlanı aç" (seri_devam_ac): sınır sürerken yine reddedilir, sınır kalkınca AYNI seriyi sürdürür ====
+  perform pg_temp.ol(org);
+  begin
+    perform public.seri_devam_ac(ev);
+    raise exception 'BEKLENEN_HATA_YOK: sınır sürerken seri_devam_ac';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'cok_hizli_ilan' then raise; end if;
+  end;
+  perform pg_temp.yonetici();
+  update public.events set created_at = now() - interval '2 days' where organizer_id = org and title like 'Doldurma %';
+  perform pg_temp.ol(org);
+  v_yeni := public.seri_devam_ac(ev);
+  v_ikinci := public.seri_devam_ac(ev);                                         -- çift dokunuş
+  perform pg_temp.yonetici();
+  select * into sonraki from public.events where id = v_yeni;
+  if sonraki.series_id is distinct from ev or sonraki.recurrence <> 'haftalik' then raise exception 'seri_devam_ac yeni seri açtı'; end if;
+  if sonraki.needed_count <> 3 or sonraki.filled_count <> 0 then raise exception 'seri_devam_ac eksik sayısı yanlış: %', sonraki.needed_count; end if;
+  if sonraki.event_date <= now() or extract(dow from sonraki.event_date) <> extract(dow from (select event_date from public.events where id = ev)) then
+    raise exception 'seri_devam_ac tarihi gelecekte aynı gün değil';
+  end if;
+  if v_ikinci is distinct from v_yeni or (select count(*) from public.events where series_id = ev and id <> ev) <> 1 then
+    raise exception 'çift dokunuş ikinci ilan açtı';
+  end if;
+  if (select count(*) from public.conversations where series_id = ev) <> 1
+     or (select event_id from public.conversations where series_id = ev) is distinct from v_yeni then
+    raise exception 'seri grubu sürmedi (tek grup, yeni maçı göstermeli)';
+  end if;
+  perform pg_temp.gec('İlanı aç: sınırda reddedilir; sınır kalkınca aynı seri, aynı grup, 3 eksik; çift dokunuş tek ilan');
+
+  -- ==== 5) yetki: başkası seri açamaz; iç yardımcı istemciye kapalı; anon çağıramaz ====
+  insert into auth.users (phone, raw_user_meta_data) values
+    ('+905328899001', '{"full_name":"Seri Yabancı","username":"sd_yabanci","city_id":"6"}');
+  select id into yabanci from public.users where username = 'sd_yabanci';
+  perform pg_temp.ol(yabanci);
+  begin
+    perform public.seri_devam_ac(ev);
+    raise exception 'BEKLENEN_HATA_YOK: yabancı seri_devam_ac';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'yetki_yok' then raise; end if;
+  end;
+  begin
+    perform public._seri_ilan_ac(ev, now() + interval '3 days');
+    raise exception 'BEKLENEN_HATA_YOK: _seri_ilan_ac istemciye açık';
+  exception when insufficient_privilege then null;
+  end;
+  perform pg_temp.yonetici();
+  if has_function_privilege('anon', 'public.seri_devam_ac(uuid)', 'execute') then raise exception 'anon seri_devam_ac çağırabiliyor'; end if;
+  if not has_function_privilege('authenticated', 'public.seri_devam_ac(uuid)', 'execute') then raise exception 'authenticated seri_devam_ac çağıramıyor'; end if;
+  perform pg_temp.gec('yetki: başkasının serisi açılamaz, _seri_ilan_ac istemciye kapalı, anon çağıramaz');
 end $testler$;

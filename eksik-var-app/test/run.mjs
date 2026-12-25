@@ -13,17 +13,7 @@ const jr = await import("../src/journey.js");
 const arm = await import("../src/aramaDurum.js");
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("✓", name); };
 
-t("seriDevamTaslagi: seri açılamadı → aynı maç haftalık, bildirim tarihinde", () => {
-  const gelecek = new Date(Date.now() + 5 * 86400000);
-  const ev = { id: "e1", title: "Pazar Ligi", dateISO: "2020-01-05", time: "21:00", needed: 4, recurrence: "haftalik" };
-  const x = d.seriDevamTaslagi(ev, gelecek.toISOString());
-  assert.equal(x.id, undefined); assert.equal(x.recurrence, "haftalik"); assert.equal(x.needed, 4); assert.equal(x.time, "21:00");
-  assert.equal(x.dateISO, d.toDateISO(gelecek));
-  const gecmis = d.seriDevamTaslagi(ev, "2020-01-12T18:00:00Z");          // tarih geçtiyse sonraki aynı gün
-  assert.ok(gecmis.dateISO >= d.toDateISO(new Date())); assert.equal(new Date(gecmis.dateISO + "T12:00:00").getDay(), 0);
-  assert.ok(d.seriDevamTaslagi(ev, null).dateISO >= d.toDateISO(new Date()));
-  assert.ok(d.NOTIF_META.seri_acilamadi, "bildirim simgesi tanımlı");
-});
+t("NOTIF_META: seri_acilamadi bildirimi simgeli", () => { assert.ok(d.NOTIF_META.seri_acilamadi.icon); });
 t("normalizePhone: Türkiye cep biçimleri", () => {
   for (const x of ["0532 123 45 67", "532 123 45 67", "+90 532 123 45 67", "905321234567"]) assert.equal(d.normalizePhone(x), "+905321234567");
   assert.equal(d.normalizePhone("0212 555 66 77"), null); assert.equal(d.normalizePhone("abc"), null);

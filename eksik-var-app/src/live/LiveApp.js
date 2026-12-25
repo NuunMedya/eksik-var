@@ -25,7 +25,7 @@ import { OfferSheet } from "../screens/sheets";
 import { Alert } from "react-native";
 import * as api from "./api";
 import { DEFAULT_SPONSORS } from "../sponsors";
-import { cloneForRepeat, seriDevamTaslagi, CATEGORIES, POSITIONS, GUNLER, LEVELS } from "../data";
+import { cloneForRepeat, CATEGORIES, POSITIONS, GUNLER, LEVELS } from "../data";
 import { yanitDurumu, bildirimOlayi } from "../bildirim";
 import * as ImagePicker from "expo-image-picker";
 import { ilceleri } from "../trIlIlce";
@@ -78,6 +78,7 @@ const HATA_MESAJI = {
   cok_hizli:            "Biraz yavaş 🙂 Kısa bir ara verip tekrar dene",
   cok_hizli_ilan:       "Bugünlük ilan hakkın doldu (günde 5) — yarın devam",
   cok_fazla_acik_ilan:  "Aynı anda en fazla 10 açık ilanın olabilir — önce birini kapat",
+  seri_bitti:           "Bu seri bitiş tarihine ulaştı — yeni ilan açabilirsin",
   cok_hizli_basvuru:    "Bugünlük başvuru hakkın doldu — yarın tekrar dene",
   engellendi:           "Bu kişiyle aranızda engel var",
   kadro_dolu:           "Kontenjan doldu — yedek listesine girebilirsin",
@@ -1001,13 +1002,22 @@ export default function LiveApp() {
     if (chat.type === "grup") { setView({ name: "groupInfo", id: chat.id }); return; }
     setMemberSheet({ member: chat.other || { id: chat.otherId, name: chat.title, username: "-", rating: 0, count: 0, rel: 100 }, chatId: null });
   };
-  // Seri açılamadı: CreateScreen'i tamamlanan maçın değerleriyle (haftalık, bildirimdeki tarih) doldur
-  const seriAc = (n) => {
+  // Seri açılamadı → "İlanı aç": aynı seri (grup sohbeti, seri misafirleri) sunucuda tek dokunuşla sürer
+  const seriAcRef = useRef(false);
+  const seriAc = async (n) => {
     const d = n.data || {};
-    const ev = events.find((e) => e.id === (d.eventId || d.event_id));
-    setTab("home");
-    if (!ev) { setView({ name: "create" }); showToast(t("Maç bulunamadı — ilanı baştan aç")); return; }
-    setView({ name: "create", repeat: true, initial: seriDevamTaslagi(ev, d.nextDate) });
+    const evId = d.eventId || d.event_id;
+    if (!evId || seriAcRef.current) return;
+    seriAcRef.current = true;
+    try {
+      const yeniId = await api.seriDevamAc(evId);
+      olay("seri_devam_acildi");
+      await refreshEvents();
+      setTab("home");
+      if (yeniId) setView({ name: "event", id: yeniId });
+      showToast(t("Gelecek haftanın ilanı açıldı · grup aynı kaldı"));
+    } catch (e) { fail(e); }
+    finally { seriAcRef.current = false; }
   };
   const openNotif = (n) => {
     setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
