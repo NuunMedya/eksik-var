@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { CATEGORIES } from "../data";
 import { usePrompt } from "../components/TextPromptModal";
+import { haritaDurumu, HARITA_ZAMAN_ASIMI_MS } from "../harita";
 
 /* Sahalar 2.0 — tam ekran harita: branş çipleri, arama, 📍 konum, alt saha kartı,
    uzun-basışla saha ekleme. props sözleşmesi korunur:
@@ -30,6 +31,18 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
   const [benim, setBenim] = useState(null);
   const mapRef = useRef(null);
   const [promptEl, openPrompt] = usePrompt();
+  // Harita yedeği: derlemede Google Maps anahtarı yoksa (Android) ya da harita
+  // zamanında hazır olmazsa liste görünümüne düşülür; saha seçme akışı kesilmez.
+  const haritaYapilandi = haritaDurumu();
+  const [haritaHata, setHaritaHata] = useState(false);
+  const [haritaHazir, setHaritaHazir] = useState(false);
+  const haritaVar = haritaYapilandi && !haritaHata;
+  useEffect(() => {
+    if (!visible || !haritaVar || haritaHazir) return;
+    const z = setTimeout(() => setHaritaHata(true), HARITA_ZAMAN_ASIMI_MS);
+    return () => clearTimeout(z);
+  }, [visible, haritaVar, haritaHazir]);
+  useEffect(() => { if (!visible) { setHaritaHazir(false); setHaritaHata(false); } }, [visible]);
   const gorunen = q.trim()
     ? rows.filter((v) => (v.name || "").toLocaleLowerCase("tr").includes(q.trim().toLocaleLowerCase("tr")))
     : rows;
@@ -100,6 +113,20 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
       },
     });
   };
+  const elleYaz = () => {
+    openPrompt({
+      title: "✍️ " + t("Saha adını yaz"), confirmText: t("Kaydet ve seç"),
+      message: t("Haritada bulamadıysan adıyla kaydet — konumu daha sonra uzun-basışla iğnelenebilir."),
+      fields: [{ key: "ad", label: t("Saha adı"), placeholder: t("Örn. Yıldız Halı Saha"), required: true, minLength: 3, maxLength: 80, autoCapitalize: "words" }],
+      onSubmit: async ({ ad: isim }) => {
+        let v;
+        try { v = onAdd ? await onAdd(isim, null, null) : { name: isim }; }
+        catch (e) { throw new Error((e && e.message) || t("Saha eklenemedi — tekrar dener misin?")); }
+        onPick({ name: (v && v.name) || isim, lat: v && isFinite(Number(v.lat)) ? Number(v.lat) : null, lng: v && isFinite(Number(v.lng)) ? Number(v.lng) : null, venueId: (v && v.id) || null });
+        onClose();
+      },
+    });
+  };
   const sahaEkle = (e) => noktayaEkle(e.nativeEvent.coordinate.latitude, e.nativeEvent.coordinate.longitude);
 
 
@@ -114,7 +141,7 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>🗺 {t("Sahalar")}{cityName ? " · " + cityName : ""}</Text>
-            <Text style={{ color: C.mist, fontSize: 11 }}>{gorunen.length} {t("saha")} · {t("uzun bas, yeni saha ekle")}</Text>
+            <Text style={{ color: C.mist, fontSize: 11 }}>{gorunen.length} {t("saha")} · {haritaVar ? t("uzun bas, yeni saha ekle") : t("listeden seç")}</Text>
           </View>
           {yukleniyor && <ActivityIndicator color="#fff" />}
         </View>
@@ -159,7 +186,7 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
         )}
 
         {/* arama sonuç listesi */}
-        {(q.trim().length > 0 || listeAcik) && (
+        {haritaVar && (q.trim().length > 0 || listeAcik) && (
           <View style={st.sonucKutu}>
             {gorunen.slice(0, 8).map((v) => {
               const konumlu = v.lat > 35 && v.lat < 43;
@@ -187,7 +214,7 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
           </View>
         )}
 
-        {pinli.length === 0 && gorunen.length > 0 && !q.trim() && !listeAcik && (
+        {haritaVar && pinli.length === 0 && gorunen.length > 0 && !q.trim() && !listeAcik && (
           <TouchableOpacity onPress={() => setListeAcik(true)} style={st.bant}>
             <Text style={{ fontSize: 12.5, fontWeight: "800", color: "#7A5800", flex: 1 }}>
               {gorunen.length} {t("saha havuzda ama haritada yeri işaretsiz")}
@@ -195,15 +222,55 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
             <Text style={{ fontSize: 12.5, fontWeight: "900", color: C.turfText }}>📋 {t("Listeyi aç")}</Text>
           </TouchableOpacity>
         )}
-        {listeAcik && !q.trim() && (
+        {haritaVar && listeAcik && !q.trim() && (
           <TouchableOpacity onPress={() => setListeAcik(false)} style={[st.bant, { backgroundColor: C.pitchSoft }]}>
             <Text style={{ fontSize: 12.5, fontWeight: "800", color: C.turfText, flex: 1 }}>{t("Konumsuz sahalar — yerlerine oturtmak için uzun-bas yöntemini kullan")}</Text>
             <Ionicons name="close" size={16} color={C.turfText} />
           </TouchableOpacity>
         )}
 
-        {/* harita */}
+        {/* harita (yoksa liste yedeği) */}
+        {!haritaVar && (
+          <ScrollView testID="saha-liste-yedek" style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: secili ? 170 : 30 }} keyboardShouldPersistTaps="handled">
+            <View style={st.yedekBant} testID="harita-acilamadi">
+              <Ionicons name="map-outline" size={18} color={C.turfText} />
+              <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "800", color: C.turfText }}>{t("Harita açılamadı — listeden seç")}</Text>
+              {haritaYapilandi && (
+                <TouchableOpacity testID="harita-tekrar-dene" accessibilityRole="button" onPress={() => { setHaritaHazir(false); setHaritaHata(false); }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: "900", color: C.turfText }}>{t("Tekrar dene")}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {yukleniyor && rows.length === 0 && [0, 1, 2, 3].map((i) => <View key={"sk" + i} style={st.iskelet} />)}
+            {!yukleniyor && gorunen.length === 0 && (
+              <View style={{ alignItems: "center", padding: 24, gap: 6 }}>
+                <Text style={{ fontSize: 28 }}>{katIkon}</Text>
+                <Text style={{ fontSize: 14, fontWeight: "900", color: C.ink, textAlign: "center" }}>{q.trim() ? t("Eşleşen saha yok") : t("Yakında kayıtlı saha yok")}</Text>
+                {onPick && <Text style={{ fontSize: 12.5, color: C.faint, textAlign: "center" }}>{t("Sahanın adını elle yazıp ekleyebilirsin.")}</Text>}
+              </View>
+            )}
+            {gorunen.length > 0 && (
+              <View style={[st.sonucKutu, { marginTop: 8 }]}>
+                {gorunen.map((v) => (
+                  <TouchableOpacity key={"y" + v.id} testID={"saha-satir-" + v.id} style={[st.sonucSatir, secili && String(secili.id) === String(v.id) && { backgroundColor: C.pitchSoft }]}
+                    onPress={() => { Keyboard.dismiss(); setSecili(v); }}>
+                    <Text style={{ fontSize: 15 }}>{katIkon}</Text>
+                    <Text style={{ flex: 1, fontSize: 13.5, fontWeight: "800", color: C.ink }} numberOfLines={1}>{v.name}</Text>
+                    <Ionicons name="chevron-forward" size={14} color={C.faint} />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+            {onPick && (
+              <TouchableOpacity testID="saha-elle-yaz" onPress={elleYaz} style={[st.elleBar, st.elleSatir]}>
+                <Text style={{ fontSize: 12.5, fontWeight: "800", color: C.turfText }}>{t("Sahayı bulamadın mı?")} <Text style={{ fontWeight: "900" }}>✍️ {t("Adını elle yaz")}</Text></Text>
+              </TouchableOpacity>
+            )}
+          </ScrollView>
+        )}
+        {haritaVar && (
         <MapView ref={mapRef} style={{ flex: 1 }} initialRegion={ANKARA}
+          onMapReady={() => setHaritaHazir(true)}
           showsUserLocation={!!benim} onLongPress={(e) => { Keyboard.dismiss(); sahaEkle(e); }} onRegionChangeComplete={(r) => setMerkezV({ lat: r.latitude, lng: r.longitude })} onPress={(e) => { Keyboard.dismiss(); if (e.nativeEvent.action !== "marker-press") setSecili(null); }}>
           {pinli.map((v) => (
             <Marker key={String(v.id)} coordinate={{ latitude: v.lat, longitude: v.lng }} onPress={() => setSecili(v)}>
@@ -213,23 +280,11 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
             </Marker>
           ))}
         </MapView>
+        )}
 
         {/* elle yazma kapısı (yalnız seçici modda) */}
-        {onPick && (
-          <TouchableOpacity onPress={() => {
-            openPrompt({
-              title: "✍️ " + t("Saha adını yaz"), confirmText: t("Kaydet ve seç"),
-              message: t("Haritada bulamadıysan adıyla kaydet — konumu daha sonra uzun-basışla iğnelenebilir."),
-              fields: [{ key: "ad", label: t("Saha adı"), placeholder: t("Örn. Yıldız Halı Saha"), required: true, minLength: 3, maxLength: 80, autoCapitalize: "words" }],
-              onSubmit: async ({ ad: isim }) => {
-                let v;
-                try { v = onAdd ? await onAdd(isim, null, null) : { name: isim }; }
-                catch (e) { throw new Error((e && e.message) || t("Saha eklenemedi — tekrar dener misin?")); }
-                onPick({ name: (v && v.name) || isim, lat: v && isFinite(Number(v.lat)) ? Number(v.lat) : null, lng: v && isFinite(Number(v.lng)) ? Number(v.lng) : null, venueId: (v && v.id) || null });
-                onClose();
-              },
-            });
-          }} style={st.elleBar}>
+        {onPick && haritaVar && (
+          <TouchableOpacity onPress={elleYaz} style={st.elleBar}>
             <Text style={{ fontSize: 12.5, fontWeight: "800", color: C.turfText }}>{t("Sahayı bulamadın mı?")} <Text style={{ fontWeight: "900" }}>✍️ {t("Adını elle yaz")}</Text></Text>
           </TouchableOpacity>
         )}
@@ -253,16 +308,18 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
             </View>
           </>
         )}
-        {onAdd && !ekleModu && (
+        {haritaVar && onAdd && !ekleModu && (
           <TouchableOpacity onPress={() => { setSecili(null); setEkleModu(true); }} style={st.ekleBtn} accessibilityRole="button" accessibilityLabel={t("Saha ekle")}>
             <Ionicons name="add" size={26} color="#fff" />
           </TouchableOpacity>
         )}
 
         {/* konum düğmesi */}
-        <TouchableOpacity onPress={konumaGit} style={st.konumBtn} accessibilityRole="button" accessibilityLabel={t("Konumuma git")}>
-          <Ionicons name="locate" size={22} color={C.pitchDark} />
-        </TouchableOpacity>
+        {haritaVar && (
+          <TouchableOpacity onPress={konumaGit} style={st.konumBtn} accessibilityRole="button" accessibilityLabel={t("Konumuma git")}>
+            <Ionicons name="locate" size={22} color={C.pitchDark} />
+          </TouchableOpacity>
+        )}
 
         {/* alt saha kartı */}
         {secili && (
@@ -285,10 +342,12 @@ export default function VenueSheet({ cat = null, onCat = null, visible, onClose,
               </TouchableOpacity>
             </View>
             <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-              <TouchableOpacity onPress={() => yolTarifi(secili)} style={[st.kartBtn, { backgroundColor: C.chalk }]}>
-                <Ionicons name="navigate-outline" size={16} color={C.turfText} />
-                <Text style={{ fontSize: 13, fontWeight: "900", color: C.turfText }}>{t("Yol tarifi")}</Text>
-              </TouchableOpacity>
+              {Number(secili.lat) > 35 && Number(secili.lat) < 43 && (
+                <TouchableOpacity onPress={() => yolTarifi(secili)} style={[st.kartBtn, { backgroundColor: C.chalk }]}>
+                  <Ionicons name="navigate-outline" size={16} color={C.turfText} />
+                  <Text style={{ fontSize: 13, fontWeight: "900", color: C.turfText }}>{t("Yol tarifi")}</Text>
+                </TouchableOpacity>
+              )}
               {onPick && (
                 <TouchableOpacity onPress={() => { onPick({ name: secili.name, lat: secili.lat, lng: secili.lng, venueId: secili.id }); onClose(); }}
                   style={[st.kartBtn, { backgroundColor: C.turf, flex: 1.2 }]}>
@@ -322,6 +381,9 @@ const mkSt = () => StyleSheet.create({
   ekleBtn: { position: "absolute", right: 14, bottom: 186, width: 46, height: 46, borderRadius: 23, backgroundColor: C.kit, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 5 },
   konumBtn: { position: "absolute", right: 14, bottom: 130, width: 46, height: 46, borderRadius: 23, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 4 },
   altKart: { position: "absolute", left: 12, right: 12, bottom: 24, backgroundColor: C.surface, borderRadius: 20, padding: 14, shadowColor: "#000", shadowOpacity: 0.16, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
+  yedekBant: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.pitchSoft, marginHorizontal: 12, marginTop: 8, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  iskelet: { height: 40, marginHorizontal: 12, marginTop: 8, borderRadius: 10, backgroundColor: C.line },
+  elleSatir: { position: "relative", left: 0, right: 0, bottom: 0, marginHorizontal: 12, marginTop: 10 },
   kartIkon: { width: 44, height: 44, borderRadius: 14, backgroundColor: C.pitchSoft, alignItems: "center", justifyContent: "center" },
   kartBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 12, paddingVertical: 11 },
 });

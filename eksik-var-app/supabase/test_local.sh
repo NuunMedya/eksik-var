@@ -32,6 +32,33 @@ run test/push_belirteci_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run gorev-arayan.sql > /dev/null 2>&1 || run gorev-arayan.sql
 run gorev-kosul.sql > /dev/null 2>&1 && run gorev-kosul.sql > /dev/null 2>&1 && echo "✓ gorev-kosul.sql iki kez sorunsuz" || run gorev-kosul.sql
 run test/gorev_kosul_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Kurulum sapması: güven/davet/alarm göçleri → onarım göçü (iki kez) → setup.sql YENİDEN → yamalar geri dönmemeli
+for f in eksik-alarmi.sql herkese-acik.sql guven-vitrini.sql davet.sql odeme-bolustur.sql koruma-duzelt.sql guven-duzelt.sql; do
+  run $f > /dev/null 2>&1 || run $f
+done
+run kurulum-sapma-onar.sql > /dev/null 2>&1 && run kurulum-sapma-onar.sql > /dev/null 2>&1 && echo "✓ kurulum-sapma-onar.sql iki kez sorunsuz" || run kurulum-sapma-onar.sql
+run setup.sql > /dev/null 2>&1 && echo "✓ setup.sql göçlerden SONRA yeniden çalıştı" || run setup.sql
+run test/kurulum_sapma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Kadro kilidi: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (kilit ezilmemeli) → iki oturumlu yarış testi
+run kadro-kilit.sql > /dev/null 2>&1 && run kadro-kilit.sql > /dev/null 2>&1 && echo "✓ kadro-kilit.sql iki kez sorunsuz" || run kadro-kilit.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+DB=$DB bash test/kadro_kilit_testi.sh
+# İptal haberi: göç iki kez (yeniden çalıştırılabilir) → setup.sql ve eksik-alarmi.sql yeniden (yama ezilmemeli) → testler
+run iptal-bildirim.sql > /dev/null 2>&1 && run iptal-bildirim.sql > /dev/null 2>&1 && echo "✓ iptal-bildirim.sql iki kez sorunsuz" || run iptal-bildirim.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
+run test/iptal_bildirim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Haftalık seri devamı: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (düzeltme ezilmemeli) → seri testleri
+run seri-devam.sql > /dev/null 2>&1 && run seri-devam.sql > /dev/null 2>&1 && echo "✓ seri-devam.sql iki kez sorunsuz" || run seri-devam.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/seri_devam_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Hızlı katılım: tek onaylı açık başvuru + güvenilir oyunculara oto-onay (iki kez: yeniden çalıştırılabilir olmalı)
+run hizli-katilim.sql > /dev/null 2>&1 && run hizli-katilim.sql > /dev/null 2>&1 && echo "✓ hizli-katilim.sql iki kez sorunsuz" || run hizli-katilim.sql
+run test/hizli_katilim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+DB=$DB bash test/hizli_kilit.sh
+# Başvuru koruması: istemci status/onay/sunucu alanlarını taklit edemez (iki kez: yeniden çalıştırılabilir olmalı)
+run basvuru-koruma.sql > /dev/null 2>&1 && run basvuru-koruma.sql > /dev/null 2>&1 && echo "✓ basvuru-koruma.sql iki kez sorunsuz" || run basvuru-koruma.sql
+run test/basvuru_koruma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Keşfet içerik şikayeti + iki yönlü engel süzgeci (iki kez: yeniden çalıştırılabilir olmalı)
 run test/admin_stub.sql > /dev/null
 run icerik-sikayet.sql > /dev/null 2>&1 && run icerik-sikayet.sql > /dev/null 2>&1 && echo "✓ icerik-sikayet.sql iki kez sorunsuz" || run icerik-sikayet.sql

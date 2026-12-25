@@ -53,7 +53,7 @@ export function yanitDurumu(n, { ev = null, myAnswer = null, pollClosed = false,
   if (ev.status === "iptal") return { durum: "kapali", neden: "Maç iptal edildi" };
   if (n.type === "davet") {
     if (app.status === "onaylandi") return { durum: "varim" };
-    if (app.status === "reddedildi") return { durum: "yokum" };
+    if (app.status === "reddedildi" || app.status === "iptal") return { durum: "yokum" };
   } else if (myAnswer === "varim" || myAnswer === "yokum") {
     return { durum: myAnswer };
   }

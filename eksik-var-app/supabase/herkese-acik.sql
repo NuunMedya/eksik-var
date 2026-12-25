@@ -3,13 +3,24 @@
 -- eksikvarapp.com/ankara/cankaya → o ilçedeki açık ilanlar (önümüzdeki 14 gün)
 set search_path = public;
 
--- Organizatör adı: "Ahmet Y." biçiminde
+-- Bağımlılık: public_event events.gorev_hakem / gorev_medya / hakem_id / medya_id sütunlarını okur →
+-- ÖNCE gorev-arayan.sql çalışmış olmalı (yoksa "column e.gorev_hakem does not exist" ile public_event hiç oluşmaz).
+do $$ begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'events' and column_name = 'gorev_hakem') then
+    raise exception 'Önce gorev-arayan.sql çalıştırın (events.gorev_hakem yok)';
+  end if;
+end $$;
+
+-- Organizatör adı: "Ahmet Y." biçiminde. Desen ters bölüsüz ([[:space:]]) — '\s+' SQL bir JS/JSON dizesinden
+-- geçerken ya da standard_conforming_strings=off iken 's+' olur, ad bölünmez ve tam ad sızardı (kurulum-sapma-onar.sql).
 create or replace function public.kisa_ad(p text) returns text
 language sql immutable as $$
-  select case when p is null or btrim(p) = '' then 'Organizatör'
-    when array_length(regexp_split_to_array(btrim(p), '\s+'), 1) >= 2
-      then (regexp_split_to_array(btrim(p), '\s+'))[1] || ' ' || left((regexp_split_to_array(btrim(p), '\s+'))[array_length(regexp_split_to_array(btrim(p), '\s+'), 1)], 1) || '.'
-    else btrim(p) end
+  select case when t = '' then 'Organizatör'
+              when array_length(w, 1) >= 2 then w[1] || ' ' || left(w[array_length(w, 1)], 1) || '.'
+              else t end
+  from (select t, regexp_split_to_array(t, '[[:space:]]+') w
+          from (select regexp_replace(translate(coalesce(p, ''), chr(160) || chr(8199) || chr(8239), '   '), '^[[:space:]]+|[[:space:]]+$', '', 'g') t) a) b
 $$;
 
 create or replace function public.public_event(p_id uuid) returns jsonb

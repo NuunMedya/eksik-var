@@ -1,12 +1,12 @@
 import React, { useState } from "react";
 import {
   View, Text, TouchableOpacity, TextInput, Modal,
-  KeyboardAvoidingView, Platform, StyleSheet,
+  KeyboardAvoidingView, Platform, StyleSheet, ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "./../theme";
-import { openPositions, positionSlots, POLL_TEMPLATES } from "../data";
+import { openPositions, positionSlots, POLL_TEMPLATES, hizliKatilim } from "../data";
 
 function SheetShell({ visible, onClose, children }) {
   return (
@@ -23,21 +23,36 @@ function SheetShell({ visible, onClose, children }) {
 }
 
 /* ---------- Başvuru ---------- */
-export function ApplySheet({ visible, ev, onClose, onSend, myPositions = [], mode = "basvuru" }) {
+export function ApplySheet({ visible, ev, onClose, onSend, myPositions = [], mode = "basvuru", me = null }) {
   const [note, setNote] = useState("");
   const [position, setPosition] = useState(null);
+  const [sending, setSending] = useState(false);   // çift dokunuş engeli + dönen gösterge
   if (!ev) return null;
   const yedek = mode === "yedek";
   const rakip = ev.kind === "rakip";
   const slots = yedek ? positionSlots(ev) : openPositions(ev);
   const hasChoice = !rakip && slots.length > 0 && !(slots.length === 1 && slots[0].id === "farketmez");
   const chosen = position || (slots.find((s) => myPositions.includes(s.id)) || slots[0] || {}).id || null;
+  // Hızlı katılım: ilan açık + oyuncu %85+ + seçilen mevkide yer → onay beklemeden kadroya girer (sunucu aynı kuralı uygular)
+  const hizliAcik = !yedek && !rakip && !!ev.hizli;
+  const hizli = hizliAcik && hizliKatilim(ev, me, hasChoice ? chosen : null);
+  const altMetin = hizli ? t("⚡ Hızlı katılım açık: onay beklemeden kadroya girersin, yerin hemen kesinleşir.")
+    : hizliAcik ? t("Hızlı katılım %85+ güvenilirlik ve 5 maç ister; başvurunu organizatör onaylayınca yerin kesinleşir.")
+    : t("Organizatör onaylayınca yerin kesinleşir.");
+  const gonder = async () => {
+    if (sending) return;
+    setSending(true);
+    try {
+      await onSend(note.trim() || (rakip ? "Rakip olmak isteriz, detayları konuşalım." : "Merhaba, ben varım! Detayları konuşabilir miyiz?"), hasChoice ? chosen : null);
+      setNote(""); setPosition(null);
+    } finally { setSending(false); }
+  };
   return (
     <SheetShell visible={visible} onClose={onClose}>
       <View style={st.headRow}>
         <View style={{ flex: 1 }}>
           <Text style={st.title}>{yedek ? "Yedek listesine gir" : rakip ? "Rakip teklifi gönder" : "Başvuru gönder"}</Text>
-          {!yedek && !rakip && <Text style={{ fontSize: 11, color: C.faint, marginTop: 2 }}>Organizatör onaylar, son sözü sen söylersin; iki onayla yerin kesinleşir.</Text>}
+          {!yedek && !rakip && <Text testID="basvuru-alt-metin" style={[{ fontSize: 11, color: C.faint, marginTop: 2 }, hizli && st.hizliNot]}>{altMetin}</Text>}
         </View>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={onClose}>
           <Ionicons name="close" size={20} color={C.faint} />
@@ -70,6 +85,7 @@ export function ApplySheet({ visible, ev, onClose, onSend, myPositions = [], mod
       )}
       <Text style={st.sub}>
         {yedek ? "Yer açılınca sıradaki yedeğe 2 saatlik onay teklifi gider; onaylarsan yerin kesinleşir."
+               : hizli ? `${ev.org?.name} kadroya girdiğini görecek; grup sohbetine eklenirsin.`
                : `${ev.org?.name} başvurunu görecek ve seninle birebir sohbet açılacak.`}
       </Text>
       <TextInput
@@ -82,14 +98,16 @@ export function ApplySheet({ visible, ev, onClose, onSend, myPositions = [], mod
         style={st.textarea}
       />
       <TouchableOpacity
-        style={st.cta}
-        onPress={() => {
-          onSend(note.trim() || (rakip ? "Rakip olmak isteriz, detayları konuşalım." : "Merhaba, ben varım! Detayları konuşabilir miyiz?"), hasChoice ? chosen : null);
-          setNote(""); setPosition(null);
-        }}
+        testID="basvuru-gonder"
+        accessibilityRole="button"
+        accessibilityState={{ busy: sending, disabled: sending }}
+        disabled={sending}
+        style={[st.cta, sending && { opacity: 0.7 }]}
+        onPress={gonder}
       >
-        <Ionicons name={yedek ? "hourglass-outline" : "send"} size={14} color="#fff" />
-        <Text style={st.ctaText}>{yedek ? "Yedek ol" : rakip ? "Teklif gönder" : "Başvuruyu gönder"}</Text>
+        {sending ? <ActivityIndicator size="small" color="#fff" />
+          : <Ionicons name={yedek ? "hourglass-outline" : hizli ? "flash" : "send"} size={14} color="#fff" />}
+        <Text style={st.ctaText}>{yedek ? "Yedek ol" : rakip ? "Teklif gönder" : hizli ? "Katıl · yerim kesin" : "Başvuruyu gönder"}</Text>
       </TouchableOpacity>
     </SheetShell>
   );
@@ -164,6 +182,7 @@ const mkSt = () => StyleSheet.create({
     gap: 6, paddingVertical: 13,
   },
   ctaText: { color: "#fff", fontWeight: "900", fontSize: 14 },
+  hizliNot: { color: C.ink, fontWeight: "700", backgroundColor: C.pitchSoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, marginTop: 6, overflow: "hidden" },
   input: { borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: C.ink, marginTop: 4 },
 });
 let st = mkSt();
