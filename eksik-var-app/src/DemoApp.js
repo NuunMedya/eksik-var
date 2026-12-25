@@ -46,6 +46,7 @@ import PenaltyScreen from "./screens/PenaltyScreen";
 import KadroDeneScreen from "./screens/KadroDeneScreen";
 import OyunSalonuScreen from "./screens/OyunSalonuScreen";
 import MaclarimScreen from "./screens/MaclarimScreen";
+import { maclarimBolumleri } from "./maclarim";
 import BasketScreen from "./screens/BasketScreen";
 import OffersScreen from "./screens/OffersScreen";
 import ClubBoardScreen from "./screens/ClubBoardScreen";
@@ -1012,7 +1013,7 @@ export default function DemoApp() {
           )}
 
           {/* ayarlar kaplama */}
-          {view.name === "hub" && <HubScreen user={user} onGo={hubGo} />}
+          {view.name === "hub" && <HubScreen user={user} onGo={hubGo} rozetler={{ maclarim: maclarimBolumleri(events, apps).bekleyenSayi }} />}
           {view.name === "penalti" && <PenaltyScreen onBack={() => setView({ name: "hub" })} />}
           {view.name === "basket" && <BasketScreen onBack={() => setView({ name: "hub" })} />}
           {view.name === "arena" && <ArenaScreen onBack={() => setView({ name: "hub" })} />}
@@ -1043,7 +1044,8 @@ export default function DemoApp() {
             onCreateTeam={() => showToast(t("Takım kurma canlı modda 🛡"))} />}
           {view.name === "voleybol" && <VolleyScreen onBack={() => setView({ name: "hub" })} />}
           {view.name === "tenis" && <TennisScreen onBack={() => setView({ name: "hub" })} />}
-          {view.name === "maclarim" && <MaclarimScreen events={events} onBack={() => setView({ name: "hub" })} onOpen={(id) => { setTab("home"); setView({ name: "event", id }); }} />}
+          {view.name === "maclarim" && <MaclarimScreen events={events} apps={apps} ratedIds={ratedEvents} onBack={() => setView({ name: "hub" })} onOpen={(id) => { setTab("home"); setView({ name: "event", id }); }}
+            onAcceptInvite={confirmJoin} onDeclineInvite={declineInvite} onBrowse={() => { setHomeKind("oyuncu"); setTab("home"); setView({ name: "root" }); }} onCreate={() => setView({ name: "create" })} />}
           {view.name === "oyunlar" && <OyunSalonuScreen onBack={() => setView({ name: "hub" })} onGo={hubGo} />}
           {view.name === "kadroDene" && <KadroDeneScreen onSearch={async (q) => searchUsers(q)} meName={user.name} onBack={() => setView({ name: "hub" })} />}
           {view.name === "settings" && (
