@@ -56,3 +56,6 @@ run test/seri_devam_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run hizli-katilim.sql > /dev/null 2>&1 && run hizli-katilim.sql > /dev/null 2>&1 && echo "✓ hizli-katilim.sql iki kez sorunsuz" || run hizli-katilim.sql
 run test/hizli_katilim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 DB=$DB bash test/hizli_kilit.sh
+# Başvuru koruması: istemci status/onay/sunucu alanlarını taklit edemez (iki kez: yeniden çalıştırılabilir olmalı)
+run basvuru-koruma.sql > /dev/null 2>&1 && run basvuru-koruma.sql > /dev/null 2>&1 && echo "✓ basvuru-koruma.sql iki kez sorunsuz" || run basvuru-koruma.sql
+run test/basvuru_koruma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'

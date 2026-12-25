@@ -83,6 +83,7 @@ const HATA_MESAJI = {
   engellendi:           "Bu kişiyle aranızda engel var",
   kadro_dolu:           "Kontenjan doldu — yedek listesine girebilirsin",
   yetki_yok:            "Bu işlem için yetkin yok",
+  YETKI_YOK:            "Bu işlem için yetkin yok",   // 1-veritabani şeması (27. göç) büyük harf döner
   kapali_hesap:         "Hesabın şu an işlem yapamıyor. Bilgi için destek@eksikvarapp.com",
   kapali_ilan:          "Bu etkinlik başvuruya kapalı",
   zaten_kadroda:        "Zaten kadrodasın",
