@@ -23,8 +23,10 @@ check(f"application insert ({s})", s==201)
 appId=d[0]["id"] if s==201 else None
 s,_=req("PATCH",f"/rest/v1/applications?id=eq.{appId}",{"organizer_approved":True},orgT,"return=minimal"); check(f"organizatör onayı ({s})", s==204)
 s,_=req("PATCH",f"/rest/v1/applications?id=eq.{appId}",{"applicant_approved":True},oyT,"return=minimal"); check(f"oyuncu son onayı ({s})", s==204)
-s,d=req("GET",f"/rest/v1/participants?event_id=eq.{evId}&user_id=eq.{oyId}&select=payment_status",None,oyT)
-check("oyuncu katılımcı oldu, ödeme 'bekliyor'", s==200 and d and d[0]["payment_status"]=="bekliyor")
+s,d=req("GET",f"/rest/v1/participants?event_id=eq.{evId}&user_id=eq.{oyId}&select=user_id",None,oyT)
+check("oyuncu katılımcı oldu", s==200 and d and d[0]["user_id"]==oyId)
+s,d=req("GET",f"/rest/v1/v_event_payments?event_id=eq.{evId}&user_id=eq.{oyId}&select=status",None,oyT)   # ödeme sütunları yalnız görünümden (katilim-gizlilik.sql)
+check("ödeme 'bekliyor'", s==200 and d and d[0]["status"]=="bekliyor")
 
 print("5) 'Payını öde' sayfası: organizatör IBAN'ını katılımcı görebiliyor")
 s,d=req("POST","/rest/v1/rpc/organizer_iban",{"p_event":evId},oyT)

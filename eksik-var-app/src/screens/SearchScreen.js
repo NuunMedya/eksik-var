@@ -9,7 +9,7 @@ import { Avatar, Stars, EksikBadge, trLower, Chip } from "../components";
 import PostCard from "./PostCard";
 import { aktifSuzgecler, suzgecUygula, aramaDurumu, suzgecAnalizi, belirtmeEki, ilceOnerileri, ilceyleAra } from "../aramaDurum";
 
-export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestions = [], recent = [], onAddRecent, onOpenUser, onOpenEvent, posts = [], onLikePost = () => {}, onDeletePost = null, onCompose = () => {}, onOfferPost = null, onMessagePost = null, onCommentsPost = null, onEditPost = null, onArchivePost = null, cityName = "", district = "", seed = null }) {
+export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestions = [], recent = [], onAddRecent, onOpenUser, onOpenEvent, posts = [], onLikePost = () => {}, onDeletePost = null, onCompose = () => {}, onOfferPost = null, onMessagePost = null, onCommentsPost = null, onEditPost = null, onArchivePost = null, onReportPost = null, onBlockPost = null, cityName = "", district = "", seed = null }) {
   // seed: { q, cat } — "Benzer maçlara bak" maçlar sekmesini ilçe + branşla açar
   const [q, setQ] = useState(seed ? seed.q || "" : "");
   const [segment, setSegment] = useState(seed ? "etkinlikler" : "kisiler");
@@ -245,7 +245,7 @@ export default function SearchScreen({ onSearchUsers, onSearchEvents, suggestion
                     </View>
                   ) : gp.map((p) => (
                     <PostCard key={p.id} p={p} onLike={onLikePost} onDelete={onDeletePost} onOffer={onOfferPost} onMessage={onMessagePost}
-                      onComments={onCommentsPost} onEdit={onEditPost} onArchive={onArchivePost}
+                      onComments={onCommentsPost} onEdit={onEditPost} onArchive={onArchivePost} onReport={onReportPost} onBlock={onBlockPost}
                       onOpenUser={(x) => onOpenUser({ id: x.userId, name: x.name })} />
                   )); })()}
                 </View>

@@ -30,7 +30,8 @@ grant execute on function public.claim_payment_proof(uuid, text) to authenticate
 
 -- 4) Ödeme görünümüne dekont ve onay zamanı eklendi
 drop view if exists public.v_event_payments;
-create view public.v_event_payments with (security_invoker = true) as
+-- (katilim-gizlilik.sql ile aynı tanım: organizatör bütün kadroyu, oyuncu yalnız kendini görür)
+create view public.v_event_payments as
   select p.event_id, p.user_id, u.full_name, u.avatar_url,
          e.price_per_person as amount, p.payment_status as status,
          p.payment_proof_url as proof_url, p.payment_claimed_at as claimed_at
@@ -38,5 +39,7 @@ create view public.v_event_payments with (security_invoker = true) as
     join public.events e on e.id = p.event_id
     join public.users u on u.id = p.user_id
    where e.price_per_person > 0
-     and (public.katilimci_mi(p.event_id, auth.uid()) or public.organizatoru_mu(p.event_id, auth.uid()));
+     and auth.uid() is not null
+     and (p.user_id = auth.uid() or e.organizer_id = auth.uid());
+revoke all on public.v_event_payments from public, anon;
 grant select on public.v_event_payments to authenticated;

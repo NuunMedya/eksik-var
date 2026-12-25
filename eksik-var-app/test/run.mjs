@@ -13,6 +13,7 @@ const jr = await import("../src/journey.js");
 const arm = await import("../src/aramaDurum.js");
 let n = 0; const t = (name, fn) => { fn(); n++; console.log("✓", name); };
 
+t("NOTIF_META: seri_acilamadi bildirimi simgeli", () => { assert.ok(d.NOTIF_META.seri_acilamadi.icon); });
 t("normalizePhone: Türkiye cep biçimleri", () => {
   for (const x of ["0532 123 45 67", "532 123 45 67", "+90 532 123 45 67", "905321234567"]) assert.equal(d.normalizePhone(x), "+905321234567");
   assert.equal(d.normalizePhone("0212 555 66 77"), null); assert.equal(d.normalizePhone("abc"), null);
@@ -430,6 +431,14 @@ t("Başvuru durumu: beklemede / orgBekliyor / reddedildi / iptal ayrı ana düğ
   assert.equal(c("iptal"), null); assert.equal(c("orgBekliyor", { invited: true }), null);
   assert.equal(jr.applicationCardFor({ ...p, joined: true }, { phase: "acik", myApp: { status: "onaylandi" } }), null);
   assert.equal(jr.applicationCardFor(p, { phase: "acik", myApp: null }), null);
+  // maç iptal: başvurusu olan (sunucu 'iptal' yaptı) kadro dışı oyuncu "Maç iptal edildi · Benzer maçlara bak" görür
+  const ip = (myApp, ctx = {}, ev = p) => jr.applicationCardFor(ev, { phase: "iptal", myApp, ...ctx });
+  assert.equal(ip({ status: "iptal" }).state, "iptal"); assert.equal(ip({ status: "iptal" }).title, "Maç iptal edildi");
+  assert.equal(ip({ status: "iptal" }).action, "similar"); assert.equal(ip({ status: "iptal" }).sub, "Benzer maçlara bak");
+  assert.equal(ip({ status: "beklemede" }, { similarCount: 2 }).sub, "Keçiören'de bu hafta 2 maç daha var");
+  assert.equal(ip({ status: "orgBekliyor", invited: true }).state, "iptal");   // davet / yedek teklifi de
+  assert.equal(ip(null), null); assert.equal(ip({ status: "iptal" }, {}, { ...p, joined: true }), null);
+  assert.equal(ip({ status: "iptal" }, {}, { ...p, mine: true }), null);
 });
 t("bulunmaEki / yonelmeEki: Türkçe ekler", () => {
   assert.equal(jr.bulunmaEki("Keçiören"), "Keçiören'de"); assert.equal(jr.bulunmaEki("Çankaya"), "Çankaya'da");
@@ -524,6 +533,44 @@ t("arama: belirtme eki ve ilçe önerileri", () => {
   assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
   assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
 });
+t("hizliUygun: sunucuyla aynı eşik (en az 5 maç, yumuşatılmış %85)", () => {
+  assert.equal(d.hizliUygun({ joined: 9, noShow: 1 }), true);    // 13/14 = %93
+  assert.equal(d.hizliUygun({ joined: 5, noShow: 3 }), false);    // 9/12 = %75
+  assert.equal(d.hizliUygun({ joined: 4, noShow: 0 }), false);    // yeni (<5 maç)
+  assert.equal(d.hizliUygun({ joined: 16, noShow: 3 }), true);    // 20/23 = %87
+  assert.equal(d.hizliUygun({ joined: 13, noShow: 3 }), true);    // 17/20 = %85 tam sınır
+  assert.equal(d.hizliUygun({ joined: 12, noShow: 3 }), false);   // 16/19 = %84,2 (yuvarlanınca 84; sunucu da reddeder)
+  assert.equal(d.hizliUygun(null), false);
+
+});
+t("hizliKatilim: rakip, dolu maç, mevki kotası, kapalı anahtar", () => {
+  const u = { joined: 9, noShow: 1 };
+  const ev = { hizli: true, kind: "oyuncu", status: "acik", needed: 2, filled: 0, needs: { kaleci: 1 }, filledPos: {} };
+  assert.equal(d.hizliKatilim(ev, u, "kaleci"), true);
+  assert.equal(d.hizliKatilim(ev, u, null), true);                                     // serbest 1 yer
+  assert.equal(d.hizliKatilim({ ...ev, filled: 1, filledPos: { kaleci: 1 } }, u, "kaleci"), false);   // kota dolu
+  assert.equal(d.hizliKatilim({ ...ev, filled: 1, filledPos: { kaleci: 1 } }, u, null), true);
+  assert.equal(d.hizliKatilim({ ...ev, needs: { kaleci: 2 } }, u, null), false);      // serbest yer yok
+  assert.equal(d.hizliKatilim({ ...ev, needs: { kaleci: 2 } }, u), true);              // maç detayı: herhangi açık yer
+  assert.equal(d.hizliKatilim({ ...ev, hizli: false }, u, null), false);
+  assert.equal(d.hizliKatilim({ ...ev, kind: "rakip" }, u, null), false);
+  assert.equal(d.hizliKatilim({ ...ev, status: "doldu", filled: 2 }, u, null), false);
+  assert.equal(d.hizliKatilim(ev, { joined: 2, noShow: 0 }, null), false);
+  // mevkisiz katılımcı serbest yeri doldurmuş (filledPos onu saymaz, filled sayar): sunucu gibi hayır
+  const mevkisiz = { ...ev, filled: 1, filledPos: {} };
+  assert.equal(d.hizliKatilim(mevkisiz, u, null), false);
+  assert.equal(d.hizliKatilim(mevkisiz, u, "kaleci"), true);
+  assert.equal(d.hizliKatilim(mevkisiz, u), true);                                     // kaleci yeri hâlâ açık
+});
+t("journey: açık ilan tek onaylı, hızlı katılımda 'Katıl · yerim kesin'", () => {
+  const ev = { kind: "oyuncu", status: "acik", needed: 3, filled: 1, price: 150 };
+  assert.equal(jr.primaryActionFor(ev, { phase: "acik" }).label, "Başvur · 150₺/kişi");
+  const h = jr.primaryActionFor(ev, { phase: "acik", hizli: true });
+  assert.equal(h.kind, "apply"); assert.equal(h.label, "Katıl · yerim kesin");
+  assert.equal(jr.nextStepFor(ev, { phase: "acik", hizli: true }).next, "katıl, yerin hemen kesinleşir ⚡");
+  assert.equal(jr.nextStepFor(ev, { phase: "acik" }).next, "başvur, organizatör onaylasın");
+  assert.equal(jr.primaryActionFor({ ...ev, kind: "rakip" }, { phase: "acik", hizli: true }).label, "Rakip ol · teklif gönder");
+});
 const cfg = await import("../src/config.js");
 t("contactRules: arama kapalıyken hiç sunulmaz, 'yalnızca arama' seçeni mesajla ulaşılabilir", () => {
   if (cfg.ARAMA_AKTIF) return;
@@ -534,6 +581,49 @@ t("contactRules: arama kapalıyken hiç sunulmaz, 'yalnızca arama' seçeni mesa
   const r2 = d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false);
   assert.equal(r2.canMessage, false); assert.match(r2.messageReason, /kadrosundakilerden mesaj/); assert.equal(r2.callReason, null);
   assert.equal(d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false, true).canMessage, true); // başvuru sohbeti muaf
+});
+t("engelliSuz ve içerik şikayeti nedenleri (Apple 1.2)", () => {
+  const rows = [{ id: 1, userId: "me" }, { id: 2, userId: "u2" }, { id: 3, userId: "u3" }];
+  assert.deepEqual(d.engelliSuz(rows, ["u2"]).map((r) => r.id), [1, 3]);
+  assert.equal(d.engelliSuz(rows, []), rows);
+  assert.deepEqual(d.engelliSuz(null, ["u2"]), []);
+  const ids = d.CONTENT_REPORT_REASONS.map((r) => r.id);
+  for (const x of ["spam", "hakaret", "uygunsuz_gorsel", "diger"]) assert.ok(ids.includes(x), x);
+  assert.ok(d.CONTENT_REPORT_REASONS.every((r) => r.id.length <= 40), "reports.reason ≤ 40 karakter");
+});
+const bi = await import("../src/bildirimIzni.js");
+t("bildirim izni: izinli / kapalı / sorulmadı ayrımı (iOS geçici izin dahil)", () => {
+  assert.equal(bi.izinDurumu({ status: "granted", granted: true, canAskAgain: true }), "izinli");
+  assert.equal(bi.izinDurumu({ status: "denied", granted: false, canAskAgain: false }), "kapali");
+  assert.equal(bi.izinDurumu({ status: "undetermined", granted: false, canAskAgain: true }), "sorulmadi");
+  assert.equal(bi.izinDurumu({ status: "undetermined", granted: false, ios: { status: 3 } }), "izinli"); // provisional
+  assert.equal(bi.izinDurumu(null), "sorulmadi");
+});
+t("bildirim kartı: reddedildi ile kayıt hatası ayrı, web'de desteklenmiyor", () => {
+  assert.equal(bi.kartDurumu({ yukleniyor: true }), "yukleniyor");
+  assert.equal(bi.kartDurumu({ destek: false, izin: "izinli" }), "desteklenmiyor");
+  assert.equal(bi.kartDurumu({ izin: "kapali", kayitHatasi: true }), "kapali");   // izin yoksa kayıt hatası gösterilmez
+  assert.equal(bi.kartDurumu({ izin: "izinli", kayitHatasi: true }), "hata");
+  assert.equal(bi.kartDurumu({ izin: "izinli" }), "izinli");
+  assert.equal(bi.kartDurumu({ izin: "sorulmadi" }), "sorulmadi");
+});
+t("bildirim kartı birincil eylemi: sistem bir daha soramıyorsa yalnız Ayarlar", () => {
+  assert.equal(bi.birincilEylem("sorulmadi", true), "sor");
+  assert.equal(bi.birincilEylem("sorulmadi", false), "ayarlar");
+  assert.equal(bi.birincilEylem("kapali", false), "ayarlar");
+  assert.equal(bi.birincilEylem("kapali", true), "sor");          // Android: ilk retten sonra bir kez daha sorulabilir
+  assert.equal(bi.birincilEylem("hata"), "tekrar");
+  assert.equal(bi.birincilEylem("izinli"), "deneme");
+  assert.equal(bi.anahtarlarSoluk("kapali"), true); assert.equal(bi.anahtarlarSoluk("izinli"), false); assert.equal(bi.anahtarlarSoluk(null), false);
+});
+t("bildirim şeridi: kapatılınca 7 gün gizli, izinliyken hiç yok", () => {
+  const now = 1_800_000_000_000, gun = 24 * 3600 * 1000;
+  assert.equal(bi.seritGoster("kapali", null, now), true);
+  assert.equal(bi.seritGoster("kapali", String(now - 2 * gun), now), false);
+  assert.equal(bi.seritGoster("kapali", String(now - 7 * gun), now), true);
+  assert.equal(bi.seritGoster("sorulmadi", "bozuk", now), true);
+  assert.equal(bi.seritGoster("izinli", null, now), false);
+  assert.equal(bi.seritGoster("hata", null, now), false);
 });
 const mk = await import("../src/maskele.js");
 t("maskele: Sentry olaylarında telefon, e-posta ve IBAN gizlenir", () => {
