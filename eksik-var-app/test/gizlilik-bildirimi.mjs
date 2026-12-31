@@ -75,12 +75,13 @@ t("gerekçe kodları biçimsel olarak geçerli, aynı API türü bir kez", () =>
 });
 
 // Toplanan veriler: KVKK aydınlatma metni + kod (AuthScreen telefon/e-posta, avatar foto,
-// sohbette ses kaydı ve konum paylaşımı, izleme.js → Sentry/PostHog kullanıcı uuid'iyle)
+// sohbette mesaj, ses kaydı ve konum paylaşımı, hesaba bağlı Expo push belirteci,
+// izleme.js → Sentry/PostHog kullanıcı uuid'iyle)
 const BEKLENEN = {
   Name: ["AppFunctionality"], EmailAddress: ["AppFunctionality"], PhoneNumber: ["AppFunctionality"],
   UserID: ["AppFunctionality", "Analytics"], PhotosorVideos: ["AppFunctionality"], AudioData: ["AppFunctionality"],
-  PreciseLocation: ["AppFunctionality"], OtherUserContent: ["AppFunctionality"], ProductInteraction: ["Analytics"],
-  CrashData: ["AppFunctionality"], PerformanceData: ["AppFunctionality"],
+  PreciseLocation: ["AppFunctionality"], EmailsOrTextMessages: ["AppFunctionality"], OtherUserContent: ["AppFunctionality"], ProductInteraction: ["Analytics"],
+  CrashData: ["AppFunctionality"], PerformanceData: ["AppFunctionality"], DeviceID: ["AppFunctionality"],
 };
 t("toplanan veri türleri uygulamanın gerçek kullanımıyla birebir (izleme/reklam amacı yok)", () => {
   const P = "NSPrivacyCollectedDataType";
