@@ -162,7 +162,7 @@ grant select (son_cagri_sayisi, son_cagri_at) on public.events to authenticated;
 -- İç gönderici: kilit + hak sayımı + bildirim. Çağıran yetkiyi denetler (cron ya da alarm_son_cagri).
 create or replace function public.son_cagri_gonder(p_event uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare e record; il text; v_eksik int; v_mevki text; v_saat text; n int := 0;
+declare e record; il text; v_eksik int; v_mevki text; v_kalan jsonb; v_saat text; n int := 0;
 begin
   select * into e from public.events where id = p_event for update;
   if not found then perform public.hata('bulunamadi'); end if;
@@ -172,8 +172,10 @@ begin
 
   v_eksik := e.needed_count - e.filled_count;
   select c.name into il from public.cities c where c.id = e.city_id;
-  -- kalan mevkiler: aranan − kadroda o mevkide olan
-  select string_agg((v::int - coalesce(f.filled, 0)) || ' ' || k, ', ') into v_mevki
+  -- kalan mevkiler: aranan − kadroda o mevkide olan (metin ve alıcı eşleşmesi aynı hesabı kullanır)
+  select string_agg((v::int - coalesce(f.filled, 0)) || ' ' || k, ', '),
+         coalesce(jsonb_object_agg(k, v::int - coalesce(f.filled, 0)), '{}'::jsonb)
+    into v_mevki, v_kalan
     from jsonb_each_text(coalesce(e.needed_positions, '{}'::jsonb)) as t(k, v)
     left join public.v_event_position_fill f on f.event_id = e.id and f.position = t.k
    where v ~ '^[0-9]+$' and v::int - coalesce(f.filled, 0) > 0;
@@ -193,10 +195,10 @@ begin
      and u.city_id = e.city_id                                   -- ilçe şartı ve saat penceresi YOK
      and public.push_izinli(u.id, 'alarm')                       -- belirteç + Eksik Alarmı anahtarı + sessiz saat
      and (u.fav_cats = '[]'::jsonb or u.fav_cats @> to_jsonb(e.category_id))
-     and (
-       coalesce(e.needed_positions, '{}'::jsonb) = '{}'::jsonb
+     and (   -- yalnız HÂLÂ boş mevkiler: dolan mevkiye uyan oyuncu çağrılmaz (aranan mevkiler dolduysa serbest yer → herkes)
+       v_kalan = '{}'::jsonb
        or u.positions = '[]'::jsonb
-       or exists (select 1 from jsonb_object_keys(e.needed_positions) k where u.positions ? k)
+       or exists (select 1 from jsonb_object_keys(v_kalan) k where u.positions ? k)
      )
      and not exists (select 1 from public.participants p where p.event_id = e.id and p.user_id = u.id)
      and not exists (select 1 from public.applications a where a.event_id = e.id and a.applicant_id = u.id and a.status <> 'iptal')
@@ -217,7 +219,8 @@ language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := auth.uid(); e record;
 begin
   if v_uid is null or not coalesce(public.organizatoru_mu(p_event, v_uid), false) then perform public.hata('yetki_yok'); end if;
-  select event_date, son_cagri_at into e from public.events where id = p_event;
+  -- satır kilidi bekleme kontrolünden ÖNCE: eşzamanlı iki dokunuşta ikincisi birincinin yazdığı son_cagri_at'i görür
+  select event_date, son_cagri_at into e from public.events where id = p_event for update;
   if e.event_date > now() + interval '12 hours' then perform public.hata('son_cagri_erken'); end if;
   if e.son_cagri_at is not null and e.son_cagri_at > now() - interval '30 minutes' then perform public.hata('son_cagri_bekle'); end if;
   return public.son_cagri_gonder(p_event);

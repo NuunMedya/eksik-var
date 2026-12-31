@@ -36,7 +36,7 @@ for t in test/*_testleri.sql; do
   yeni $KOPYA $KUR
   f $KOPYA "$t" > /tmp/kur_test.log 2>&1 || { sed 's/^psql:.*NOTICE:  //' /tmp/kur_test.log; dus "$t tek listeli kurulumda başarısız"; }
 done
-for t in test/kadro_kilit_testi.sh test/hizli_kilit.sh test/yedek_kilit.sh; do
+for t in test/kadro_kilit_testi.sh test/hizli_kilit.sh test/yedek_kilit.sh test/son_cagri_kilit.sh; do
   yeni $KOPYA $KUR
   DB=$KOPYA bash "$t" > /tmp/kur_test.log 2>&1 || { cat /tmp/kur_test.log; dus "$t tek listeli kurulumda başarısız"; }
 done

@@ -119,6 +119,7 @@ run setup.sql > /dev/null 2>&1 || run setup.sql
 run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
 run mac-gunu.sql > /dev/null 2>&1 || run mac-gunu.sql
 run test/alarm_hafta_sonu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+DB=$DB bash test/son_cagri_kilit.sh
 # Göç anı: hafta içi penceresini kendisi değiştirmiş kişinin tercihi hafta sonuna geçer, varsayılandaki 08–24 alır
 GDB=eksikvar_hs_goc
 su postgres -c "dropdb --if-exists $GDB && createdb $GDB"

@@ -217,6 +217,27 @@ begin
     raise exception 'bir kişiye 24 saatte 2''den fazla alarm gitti';
   end if;
   perform pg_temp.gec('son çağrı da günlük 2 alarm sınırına sayılır');
+
+  -- 9) alıcı eşleşmesi yalnız hâlâ boş mevkilere: kaleci dolunca yalnız-kaleci oyuncu çağrılmaz, defans çağrılır
+  delete from public.notifications where user_id in (select id from public.users where username like 'hs\_%');
+  update public.users set positions = '["kaleci"]' where id = v;
+  update public.users set positions = '["defans"]' where id = uz;
+  perform pg_temp.ol(org);
+  insert into public.events (organizer_id, category_id, city_id, district_id, title, venue_name, event_date, total_capacity, needed_count, price_per_person, needed_positions)
+  values (org, 1, 6, d2, 'Mevki Maçı', 'Test Saha', now() + interval '3 hours', 14, 3, 0, '{"kaleci":1,"defans":1}') returning id into ev;
+  perform pg_temp.yonetici();
+  delete from public.notifications where data->>'eventId' = ev::text;
+  insert into public.participants (event_id, user_id, position) values (ev, kad, 'kaleci');
+  perform pg_temp.ol(org);
+  v_j := public.alarm_son_cagri(ev);
+  perform pg_temp.yonetici();
+  if exists (select 1 from public.notifications where user_id = v and data->>'eventId' = ev::text) then
+    raise exception 'dolan mevkiye (kaleci) uyan oyuncuya son çağrı gitti';
+  end if;
+  if not exists (select 1 from public.notifications where user_id = uz and data->>'eventId' = ev::text and body like '%(1 defans)%') then
+    raise exception 'boş mevkiye (defans) uyan oyuncuya son çağrı gitmedi';
+  end if;
+  perform pg_temp.gec('son çağrı alıcısı yalnız hâlâ boş mevkiye uyan (ya da mevkisiz) oyuncu');
 end $testler$;
 
 do $$ begin raise notice '━━━ % hafta sonu / son çağrı testi geçti ━━━', currval('pg_temp.testno'); end $$;
