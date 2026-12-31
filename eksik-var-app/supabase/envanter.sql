@@ -87,7 +87,10 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                                                                                  'iletisim_izinli() + my_waitlist_rank() + waitlist okuma kuralı'),
   (34, 'mac-gunu.sql',           exists (select 1 from fn where proname = 'set_match_day_status')
                                  and exists (select 1 from fn where proname = 'send_event_reminders' and def like '%mac_gunu%'),
-                                                                                                 'set_match_day_status() + send_event_reminders()')
+                                                                                                 'set_match_day_status() + send_event_reminders()'),
+  (35, 'eksik-duzenle.sql',      exists (select 1 from fn where proname = 'trg_event_eksik_durum')
+                                 and exists (select 1 from pg_trigger where tgname = 'event_eksik_alarm' and tgrelid = 'public.events'::regclass),
+                                                                                                 'event_eksik_durum + event_eksik_alarm tetikleyicileri')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;
