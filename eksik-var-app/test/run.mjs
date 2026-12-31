@@ -625,4 +625,35 @@ t("bildirim şeridi: kapatılınca 7 gün gizli, izinliyken hiç yok", () => {
   assert.equal(bi.seritGoster("izinli", null, now), false);
   assert.equal(bi.seritGoster("hata", null, now), false);
 });
+t("Ücret: yeni ilan boş başlar, seçim yapılmadan Devam pasif (priceMissing)", () => {
+  const src = fs.readFileSync(path.join(here, "../src/screens/CreateScreen.js"), "utf8");
+  assert.doesNotMatch(src, /price: "150"/, "varsayılan 150₺ kaldırılmalı");
+  assert.match(src, /price: "", totalCost: "", priceMode: null/);
+  assert.equal(d.priceMissing({ price: "", totalCost: "", priceMode: null }), true);   // varsayılan form → Devam pasif
+  assert.equal(d.priceMissing({ price: "150", priceMode: null }), true);               // tutar olsa da biçim seçilmeli
+  assert.equal(d.priceMissing({ priceMode: "ucretsiz", price: "" }), false);
+  assert.equal(d.priceMissing({ priceMode: "kisi", price: "" }), true);
+  assert.equal(d.priceMissing({ priceMode: "kisi", price: "120" }), false);
+  assert.equal(d.priceMissing({ priceMode: "bol", totalCost: "", price: "" }), true);
+  assert.equal(d.priceMissing({ priceMode: "bol", totalCost: "2000", price: "143" }), false);
+  assert.deepEqual(d.PRICE_MODES.map(([id]) => id), ["ucretsiz", "kisi", "bol"]);
+});
+t("Ücret: düzenlemede biçim mevcut ilandan çıkarılır (priceModeOf)", () => {
+  assert.equal(d.priceModeOf(null), null);
+  assert.equal(d.priceModeOf({ price: 0, totalCost: null }), "ucretsiz");
+  assert.equal(d.priceModeOf({ price: 150, totalCost: null }), "kisi");
+  assert.equal(d.priceModeOf({ price: 143, totalCost: 2000 }), "bol");
+  assert.equal(d.priceModeOf({ price: null, totalCost: null }), null);   // boş saat şablonu: ücret bilinmiyor → seçim zorunlu
+});
+t("Ücret: 'Geçen sefer' önerisi organizatörün son oyuncu ilanından (lastOwnPrice)", () => {
+  assert.equal(d.lastOwnPrice([]), null);
+  const evs = [
+    { mine: true, kind: "oyuncu", dateISO: "2026-12-01", time: "21:00", price: 120 },
+    { mine: true, kind: "oyuncu", dateISO: "2026-12-10", time: "20:00", price: 150 },
+    { mine: true, kind: "rakip", dateISO: "2026-12-20", time: "20:00", price: 0 },
+    { mine: false, kind: "oyuncu", dateISO: "2026-12-25", time: "20:00", price: 300 },
+  ];
+  assert.equal(d.lastOwnPrice(evs), 150);
+  assert.equal(d.lastOwnPrice([...evs, { mine: true, dateISO: "2026-12-15", time: "19:00", price: 0 }]), null);  // son ilan ücretsizse öneri yok
+});
 console.log(`\n${n} test geçti`);
