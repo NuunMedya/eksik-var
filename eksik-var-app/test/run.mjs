@@ -1147,4 +1147,23 @@ t("bildirimKapali: iptal ya da bulunamayan maçın bildirim satırı 'Kapandı'"
   assert.equal(md.bildirimEvId({ data: { eventId: "x" } }), "x");
   assert.equal(md.bildirimEvId({ data: { event_id: "y" } }), "y");
 });
+
+t("buildShareText: eksik varken 'Varım' çağrısı ve link; kadro tamamsa çağrı yok", () => {
+  const ev = { id: "e1", cat: 1, title: "Perşembe", venue: "Yıldız", city: "Ankara", date: "Yarın · 21:00", price: 150, needed: 3, filled: 1, capacity: 14, kind: "oyuncu" };
+  const x = d.buildShareText(ev, { username: "gaye" });
+  assert.match(x, /Varım/); assert.match(x, /uygulama gerekmez/); assert.match(x, /https:\/\/eksikvarapp\.com\/e\/e1\?d=gaye/);
+  const y = d.buildShareText({ ...ev, filled: 3 }, { username: "gaye" });
+  assert.doesNotMatch(y, /Varım/); assert.match(y, /Kadro tamam/);
+});
+t("macSonuKarti: skor etiketleri, MVP, gol/asist sırası, kısaltılmış adlar, kadro", () => {
+  const ev = { cat: 1, title: "Perşembe Maçı", date: "Per 31 Ara · 21:00", venue: "Yıldız", district: "Çankaya", score: { home: 7, away: 5, label: "Yelekliler – Yeleksizler" }, mvp: { name: "Emre Kaya", votes: 6, final: true } };
+  const k = d.macSonuKarti(ev, { stats: [{ name: "Ali Yıldız", goals: 2, assists: 1 }, { name: "Emre Kaya", goals: 3, assists: 0 }, { name: "Can", goals: 0, assists: 2 }], roster: [{ name: "Emre Kaya" }, { name: "Ali Yıldız" }, { name: "Can" }] });
+  assert.deepEqual(k.skor, { sol: 7, sag: 5, solEtiket: "Yelekliler", sagEtiket: "Yeleksizler" });
+  assert.deepEqual(k.mvp, { ad: "Emre K.", oy: 6, kesin: true });
+  assert.deepEqual(k.goller.map((g) => g.ad), ["Emre K.", "Ali Y."]); assert.deepEqual(k.asistler.map((g) => g.ad), ["Can", "Ali Y."]);
+  assert.equal(k.kadroSayi, 3); assert.equal(k.kadro[0], "Emre\u00a0K."); assert.equal(k.yer, "Yıldız · Çankaya"); assert.match(k.alt, /eksikvarapp\.com/);
+  const r = d.macSonuKarti({ ...ev, kind: "rakip", teamName: "Kartallar", score: { home: 2, away: 1, label: "Kartallar – Rakip" }, mvp: null }, {});
+  assert.equal(r.skor.solEtiket, "Kartallar"); assert.equal(r.mvp, null); assert.equal(r.kadroSayi, null);
+  assert.equal(d.macSonuKarti({ ...ev, score: null }, {}).skor, null);
+});
 console.log(`\n${n} test geçti`);

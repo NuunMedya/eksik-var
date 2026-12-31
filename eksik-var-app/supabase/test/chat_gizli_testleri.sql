@@ -23,6 +23,7 @@ declare
   org uuid; uye uuid; yabanci uuid; ev uuid; v_conv bigint;
   f_foto text; f_ses text; f_dekont text; f_yabanci text;
   v_int int; v_text text;
+  m_uye bigint; m_org bigint; m_yabanci bigint; v_conv2 bigint;
 begin
   insert into auth.users (phone, raw_user_meta_data) values
     ('+905321120001', '{"full_name":"Oya Organizatör","username":"gz_org","city_id":"6"}'),
@@ -139,6 +140,93 @@ begin
   perform pg_temp.ol(uye);
   perform public.payment_stats(org);   -- oturumlu kullanıcı çağırabilmeli
   perform pg_temp.gec('fonksiyonlar: anon çağıramaz, oturumlu kullanıcı payment_stats çağırır');
+
+  -- ==== sohbet rol kilidi (sohbet-rol-kilit.sql): üye kendini yönetici yapıp sahte mesaj sabitleyemez ====
+  perform pg_temp.yonetici();
+  insert into public.messages (conversation_id, sender_id, content) values (v_conv, uye, 'SAHTE: ödemeyi bu IBAN''a yatırın')
+    returning id into m_uye;
+  insert into public.messages (conversation_id, sender_id, content) values (v_conv, org, 'Saat 21:00, sahada buluşalım')
+    returning id into m_org;
+  insert into public.conversations (type, name, created_by) values ('grup', 'Başka grup', yabanci) returning id into v_conv2;
+  insert into public.conversation_members (conversation_id, user_id, role) values (v_conv2, yabanci, 'yonetici');
+  insert into public.messages (conversation_id, sender_id, content) values (v_conv2, yabanci, 'Başka grubun mesajı')
+    returning id into m_yabanci;
+
+  perform pg_temp.ol(uye);
+  begin
+    update public.conversation_members set role = 'yonetici' where conversation_id = v_conv and user_id = uye;
+    raise exception 'BEKLENEN_HATA_YOK: üye kendi rolünü yönetici yaptı';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.conversation_members set conversation_id = v_conv2 where conversation_id = v_conv and user_id = uye;
+    raise exception 'BEKLENEN_HATA_YOK: üye conversation_id değiştirdi';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.conversation_members set joined_at = now() - interval '1 year' where conversation_id = v_conv and user_id = uye;
+    raise exception 'BEKLENEN_HATA_YOK: üye joined_at değiştirdi';
+  exception when insufficient_privilege then null;
+  end;
+  perform pg_temp.yonetici();
+  if (select role from public.conversation_members where conversation_id = v_conv and user_id = uye) <> 'uye' then
+    raise exception 'üyenin rolü değişti';
+  end if;
+  perform pg_temp.gec('sohbet: üye role / conversation_id / joined_at güncelleyemez (permission denied)');
+
+  -- istemcinin yazdığı dört sütun çalışmaya devam eder (okundu, sessiz, arşiv, gizle)
+  perform pg_temp.ol(uye);
+  update public.conversation_members set last_read_message_id = m_org, is_muted = true, archived = true, hidden_at = now()
+   where conversation_id = v_conv and user_id = uye;
+  update public.conversation_members set archived = false, hidden_at = null where conversation_id = v_conv and user_id = uye;
+  perform pg_temp.yonetici();
+  if (select last_read_message_id from public.conversation_members where conversation_id = v_conv and user_id = uye) <> m_org
+     or not (select is_muted from public.conversation_members where conversation_id = v_conv and user_id = uye) then
+    raise exception 'okundu / sessiz güncellemesi yazılmadı';
+  end if;
+  perform pg_temp.gec('sohbet: üye okundu, sessiz, arşiv ve gizle sütunlarını güncelleyebilir');
+
+  -- birebir sohbet açarken kendine rol yazılamaz
+  perform pg_temp.ol(yabanci);
+  begin
+    insert into public.conversation_members (conversation_id, user_id, role) values (v_conv2, yabanci, 'yonetici');
+    raise exception 'BEKLENEN_HATA_YOK: istemci role sütunuyla üyelik ekledi';
+  exception when insufficient_privilege then null;
+  end;
+  perform pg_temp.gec('sohbet: istemci üyelik eklerken role yazamaz');
+
+  -- pin_message: üye → yetki_yok; yönetici başka sohbetin mesajı → gecersiz; kendi sohbeti → sabitler
+  perform pg_temp.ol(uye);
+  begin
+    perform public.pin_message(v_conv, m_uye);
+    raise exception 'BEKLENEN_HATA_YOK: üye mesaj sabitledi';
+  exception when raise_exception then
+    if sqlerrm <> 'yetki_yok' then raise; end if;
+  end;
+  perform pg_temp.ol(org);
+  begin
+    perform public.pin_message(v_conv, m_yabanci);
+    raise exception 'BEKLENEN_HATA_YOK: başka sohbetin mesajı sabitlendi';
+  exception when raise_exception then
+    if sqlerrm <> 'gecersiz' then raise; end if;
+  end;
+  perform pg_temp.yonetici();
+  if (select pinned_message_id from public.conversations where id = v_conv) is not null then
+    raise exception 'reddedilen sabitleme yine de yazıldı';
+  end if;
+  perform pg_temp.ol(org);
+  perform public.pin_message(v_conv, m_org);
+  perform pg_temp.yonetici();
+  if (select pinned_message_id from public.conversations where id = v_conv) is distinct from m_org then
+    raise exception 'organizatör kendi sohbetinde sabitleyemedi';
+  end if;
+  perform pg_temp.ol(org);
+  perform public.pin_message(v_conv, null);
+  perform pg_temp.yonetici();
+  if (select pinned_message_id from public.conversations where id = v_conv) is not null then
+    raise exception 'sabitleme kaldırılamadı';
+  end if;
+  perform pg_temp.gec('pin_message: üye yetki_yok, başka sohbetin mesajı gecersiz, yönetici sabitler/kaldırır');
 
   perform pg_temp.yonetici();
   raise notice '';
