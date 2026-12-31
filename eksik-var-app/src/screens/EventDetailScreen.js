@@ -3,12 +3,13 @@ import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, StyleSheet,
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, guestPositionOptions, hizliKatilim } from "../data";
+import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, bilgiSeridi, guestPositionOptions, hizliKatilim } from "../data";
 import { parseRoster } from "../roster";
 import { journeySteps, primaryActionFor, nextStepFor, applicationCardFor, yonelmeEki } from "../journey";
 import { Avatar, Stars, SquadDots, EksikBadge, BACK_ICON } from "../components";
 import { usePrompt } from "../components/TextPromptModal";
 import PositionChips from "../components/PositionChips";
+import SahaKart from "../components/SahaKart";
 
 export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = null, onUpdateNeeds = null, onStopSeries = null, paymentDetails = null, onSaveIban = null,
   ev, apps, myApp, roster, onBack, onApply, onApprove, onReject, onGoChat, onAttendance, onDispute, onShare,
@@ -240,23 +241,17 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
 
       <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: (action && !kbOpen ? barH : 0) + 32 }}>
         <View style={{ flexDirection: "row", backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.line, paddingVertical: 12, alignItems: "stretch" }}>
-          {(rakip ? [
-            ["calendar-outline", ev.date],
-            ["people-outline", `${formatLabel(ev.cat, ev.format)} · ${ev.level}`],
-            ["cash-outline", costModeLabel(ev.costMode)],
-          ] : [
-            ["calendar-outline", ev.date],
-            ["cash-outline", ev.price === 0 ? "Ücretsiz" : `${ev.price}₺/kişi`],
-            ["trophy-outline", `${ev.level}${ev.format ? ` · ${formatLabel(ev.cat, ev.format)}` : ""}`],
-          ]).map(([icon, text], i) => (
-            <View key={i} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, borderLeftWidth: i === 0 ? 0 : 1, borderLeftColor: C.line }}>
-              <Text style={{ fontSize: 9.5, fontWeight: "900", letterSpacing: 1, color: C.faint }}>{[t("TARİH"), t("ÜCRET"), t("SEVİYE")][i]}</Text>
-              <Text style={{ fontSize: 12.5, fontWeight: "900", color: i === 1 ? C.kit : C.ink, marginTop: 3, textAlign: "center" }} numberOfLines={2}>
+          {bilgiSeridi(ev).map(([icon, label, text], i) => (
+            <View key={label} testID={"serit-" + label} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, borderLeftWidth: i === 0 ? 0 : 1, borderLeftColor: C.line }}>
+              <Text style={{ fontSize: 9.5, fontWeight: "900", letterSpacing: 1, color: C.faint }}>{t(label)}</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: "900", color: C.ink, marginTop: 3, textAlign: "center" }} numberOfLines={2}>
                 {text}
               </Text>
             </View>
           ))}
         </View>
+
+        <SahaKart ev={ev} onDirections={onDirections} onPinVenue={onPinVenue} onAddVenue={onEdit} odemeOzet={payList.length || ev.myPayment ? payOzet : ""} />
 
         {appCard && (
           <View testID="basvuru-durumu" style={[st.card, appCard.state === "onaylandi" && { borderColor: C.pitch }]}>
@@ -584,32 +579,11 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
             )}
           </TouchableOpacity>
         )}
-      {ev.venue && !(ev.venueLat > 35 && ev.venueLat < 43) && (
-        ev.mine && onPinVenue ? (
-          <TouchableOpacity onPress={() => onPinVenue(ev)} style={st.pinBant}>
-            <Text style={{ fontSize: 16 }}>📍</Text>
-            <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "800", color: "#7A5800" }}>{t("Sahanın haritada yeri işaretsiz — iğnele ki gelenler yolu bulsun")}</Text>
-            <Ionicons name="chevron-forward" size={15} color="#7A5800" />
-          </TouchableOpacity>
-        ) : (
-          <View style={[st.pinBant, { backgroundColor: C.chalk }]}>
-            <Text style={{ fontSize: 14 }}>📍</Text>
-            <Text style={{ flex: 1, fontSize: 12, fontWeight: "700", color: C.faint }}>{t("Bu sahanın kesin konumu haritada işaretsiz — yol tarifi isimle arar")}</Text>
-          </View>
-        )
-      )}
-        {upcoming && (
+        {upcoming && (ev.joined || ev.mine) && (
           <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-            {ev.venue ? (
-              <TouchableOpacity onPress={() => onDirections(ev)} style={[st.btn, st.btnGhost, { flex: 1, flexDirection: "row", gap: 6, paddingVertical: 10 }]}>
-                <Ionicons name="navigate-outline" size={16} color={C.turfText} /><Text style={[st.btnText, { color: C.turfText }]}>{t("event.directions")}</Text>
-              </TouchableOpacity>
-            ) : null}
-            {(ev.joined || ev.mine) && (
-              <TouchableOpacity onPress={() => onCalendar(ev)} style={[st.btn, st.btnGhost, { flex: 1, flexDirection: "row", gap: 6, paddingVertical: 10 }]}>
-                <Ionicons name="calendar-outline" size={16} color={C.turfText} /><Text style={[st.btnText, { color: C.turfText }]}>{t("event.calendar")}</Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity onPress={() => onCalendar(ev)} style={[st.btn, st.btnGhost, { flex: 1, flexDirection: "row", gap: 6, paddingVertical: 10 }]}>
+              <Ionicons name="calendar-outline" size={16} color={C.turfText} /><Text style={[st.btnText, { color: C.turfText }]}>{t("event.calendar")}</Text>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -1261,7 +1235,6 @@ const mkSt = () => StyleSheet.create({
     alignSelf: "flex-start", backgroundColor: C.chalk, borderRadius: 999,
     paddingHorizontal: 12, paddingVertical: 7, marginTop: 8,
   },
-  pinBant: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.star, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11, marginBottom: 12 },
   // Sabit alt çubuk: tab bar bu ekranda gizli; alt güvenli alanı dıştaki SafeAreaView (edges: bottom) karşılar
   bottomBar: {
     position: "absolute", bottom: 0, left: 0, right: 0,

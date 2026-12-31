@@ -18,6 +18,7 @@ export const LIGHT = {
   role: "#5B3FD6", roleSoft: "#EEE9FD",            // hakem/kameraman (görev): roleSoft üstünde metin AA
   saatZemin: "#1B2838", saatEtiket: "#7FD4A5",     // akış kartındaki saat bloğu
   chipOn: "#1B2838", chipOnText: "#FFFFFF",         // seçili süzgeç çipi
+  pitchBtn: "#237F55", pitchBtnText: "#FFFFFF",      // dolu yeşil düğme (Saha kartı 'Yol tarifi'): beyaz metin 4.9:1 (pitch üstünde 3.4:1 kalıyordu)
   isDark: false,
 };
 export const DARK = {
@@ -34,6 +35,7 @@ export const DARK = {
   role: "#A18BFF", roleSoft: "#2A2350",
   saatZemin: "#1C2838", saatEtiket: "#7FD4A5",
   chipOn: "#3DBF7A", chipOnText: "#0F1620",         // koyuda turf zeminle karışıyordu; pitch zemin + koyu metin
+  pitchBtn: "#3DBF7A", pitchBtnText: "#0F1620",      // 7.7:1
   isDark: true,
 };
 
