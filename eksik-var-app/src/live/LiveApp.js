@@ -378,6 +378,8 @@ export default function LiveApp() {
   const [searchSeed, setSearchSeed] = useState(null);     // "Benzer maçlara bak": Arama maçlar sekmesi, ilçe + branş süzgeci
 
   const viewRef = useRef(view);
+  const afterDeleteRef = useRef(() => {});
+  const silmeRef = useRef(null);   // hesap silme: 'siliniyor' | 'silindi' | null (Android geri tuşu için)
   const timers = useRef([]);
   useEffect(() => { viewRef.current = view; }, [view]);
   const activeEventRef = useRef(null);
@@ -406,6 +408,8 @@ export default function LiveApp() {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       const v = viewRef.current;
       if (call) { return true; }                                   // arama ekranı: geri tuşu yok
+      if (silmeRef.current === "siliniyor") return true;           // hesap siliniyor: ekran kilitli
+      if (silmeRef.current === "silindi") { afterDeleteRef.current(); return true; }   // silindi: geri = Tamam (oturum temizlenir)
       if (memberSheet) { setMemberSheet(null); return true; }
       if (v.name === "root") { if (tab !== "home") { setTab("home"); return true; } return false; }
       if (v.name === "chat") { setView({ name: "root" }); return true; }
@@ -922,7 +926,14 @@ export default function LiveApp() {
     try { await api.changeCity(meId, city); const p = await loadProfile(meId); await refreshEvents(p); showToast(t("{p0} etkinlikleri gösteriliyor", { p0: city })); }
     catch (e) { fail(e); }
   };
-  const deleteAccount = async () => { try { await api.deleteAccount(); showToast(t("Hesabın silindi")); } catch (e) { fail(e); throw e; } };
+  // Silme ekranda biter ("Hesabın silindi"); çıkış ancak kullanıcı "Tamam" deyince (afterDelete)
+  const deleteAccount = async () => {
+    silmeRef.current = "siliniyor";
+    try { await api.deleteAccount(); silmeRef.current = "silindi"; olay("hesap_silindi"); }
+    catch (e) { silmeRef.current = null; throw e; }
+  };
+  const afterDelete = async () => { silmeRef.current = null; await api.signOutAfterDelete(); sonToken.current = null; kimlik(null); setView({ name: "root" }); setTab("home"); };
+  afterDeleteRef.current = afterDelete;
   const shareEvent = async (ev) => { try { const r = await Share.share({ message: buildShareText(ev, me) }); if (r.action === Share.sharedAction) showToast(t("Paylaşıldı 🚀")); } catch { /* sessiz */ } };
   const inviteFriends = async () => { try { await Share.share({ message: buildInviteText(me) }); } catch { /* sessiz */ } };
 
@@ -957,6 +968,14 @@ export default function LiveApp() {
     if (!hedef || !r) return;
     showToast(t("Şikayet gönderiliyor…"));
     try {
+      if (hedef.kind === "rating") {
+        // puan yorumu (profil): şikayet edene hemen gizlenir
+        await api.reportRating(meId, { ratingId: hedef.id, authorId: hedef.userId }, r.id);
+        puanYorumuGizle((c) => c.id === hedef.id);
+        showToast(t("Teşekkürler, inceleyeceğiz · yorum senden gizlendi"));
+        olay("icerik_sikayet", { tur: "puan", neden: r.id });
+        return;
+      }
       await api.reportContent(meId, { postId: hedef.kind === "post" ? hedef.id : null, commentId: hedef.kind === "comment" ? hedef.id : null, authorId: hedef.userId }, r.id);
       if (hedef.kind === "post") setPosts((ps) => ps.filter((x) => x.id !== hedef.id));
       else setYorumlar((y) => y ? { ...y, rows: y.rows.filter((x) => x.id !== hedef.id) } : y);
@@ -969,6 +988,11 @@ export default function LiveApp() {
       showToast(HATA_MESAJI[m] ? friendly(e) : t("Şikayet gönderilemedi, tekrar dene"));
     }
   };
+  // Profil puan yorumlarından süz (başkasının profili + kendi profilim)
+  const puanYorumuGizle = (kosul) => {
+    setProfile((pr) => pr && pr.comments ? { ...pr, comments: pr.comments.filter((c) => !kosul(c)) } : pr);
+    setMyComments((cs) => (cs || []).filter((c) => !kosul(c)));
+  };
   const icerikEngelle = (kisi) => {
     if (!kisi || !kisi.id || kisi.id === "me" || kisi.id === meId || isBlocked(kisi.id)) return;
     Alert.alert(t("{p0} engellensin mi?", { p0: (kisi.name || "").split(" ")[0] || t("Kullanıcı") }),
@@ -977,6 +1001,7 @@ export default function LiveApp() {
         { text: t("Engelle"), style: "destructive", onPress: async () => {
           await toggleBlock({ id: kisi.id, name: kisi.name || t("Kullanıcı"), avatar: kisi.avatar });
           setYorumlar((y) => y ? { ...y, rows: y.rows.filter((x) => x.userId !== kisi.id) } : y);
+          puanYorumuGizle((c) => c.fromId === kisi.id);
           refreshPosts();
         } },
       ]);
@@ -1415,7 +1440,9 @@ export default function LiveApp() {
               marketMine={myListing} onMarket={() => setView({ name: "editProfile" })}
               onEdit={() => setView({ name: "editProfile", bolum: "kimlik" })} onBringTeam={() => setView({ name: "create", preset: "ekip" })}
               onSettings={() => setView({ name: "settings" })} onInvite={inviteFriends} onAvatar={changeAvatar} onLogout={logout} onBosSaat={() => setView({ name: "bosSaat" })}
-              comments={myComments} />
+              comments={myComments}
+              onReportReview={(c) => setIcerikSikayet({ kind: "rating", id: c.id, userId: c.fromId, name: c.from })}
+              onBlockReviewer={(c) => icerikEngelle({ id: c.fromId, name: c.from, avatar: c.avatar })} />
           )}
 
           {activeEvent && (
@@ -1507,7 +1534,7 @@ export default function LiveApp() {
           {view.name === "kadroDene" && <KadroDeneScreen onSearch={(q) => api.searchUsers(q)} meName={me && me.name} onBack={() => setView({ name: "hub" })} />}
           {view.name === "settings" && (
             <View style={StyleSheet.absoluteFill}>
-              <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeletePreview={api.accountDeletionSummary}
+              <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeleted={afterDelete} onDeletePreview={api.accountDeletionSummary}
                 blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang} bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari} onBildirimTekrar={pushYenile} onBildirimDeneme={bildirimDeneme}
                 authEmail={emailState.email} pendingEmail={emailState.pending} onChangePassword={changePassword} onChangeEmail={changeEmail} onVerifyEmail={verifyEmail} />
             </View>
@@ -1525,7 +1552,9 @@ export default function LiveApp() {
                 onTeamInvite={profile.user ? () => (myTeamRow ? takimDaveti(profile.user, myTeamRow) : setTeamKur({ sonra: (tk) => takimDaveti(profile.user, tk) })) : null}
                 rules={rulesForMember(profile.user)} blocked={isBlocked(profile.user.id)}
                 onBack={() => setView({ name: "root" })} onMessage={messageMember} onCall={callMember}
-                onBlock={toggleBlock} onReport={(m) => setReportTarget(m)}
+                onBlock={toggleBlock} onReport={(m) => setReportTarget(m)} meId={meId}
+                onReportReview={(c) => setIcerikSikayet({ kind: "rating", id: c.id, userId: c.fromId, name: c.from })}
+                onBlockReviewer={(c) => icerikEngelle({ id: c.fromId, name: c.from, avatar: c.avatar })}
                 onInvite={myOpenEvents.length ? (m) => setInviteTarget(m) : undefined} />
             </View>
           )}

@@ -544,6 +544,7 @@ export default function DemoApp() {
     const m = chats.flatMap((c) => c.members || []).find((x) => x.id === id) || blocked.find((b) => b.id === id);
     return m || null;
   };
+  const [demoGizliYorum, setDemoGizliYorum] = useState([]); // demo: şikayet edilen / engellenen yazarın puan yorumları
   const openProfile = (member) => { setMemberSheet(null); setKnownUsers((k) => ({ ...k, [member.id]: member })); setView({ name: "profile", id: member.id }); };
 
   /* --- arama --- */
@@ -743,7 +744,7 @@ export default function DemoApp() {
     setRatedEvents((r) => [...r, eventId]);
     setGivenRatings((g) => {
       const next = { ...g };
-      given.forEach(([id, r]) => { next[id] = [{ from: user.name, stars: r.stars, text: r.comment, event: ev ? ev.title : "", time: "Şimdi" }, ...(next[id] || [])]; });
+      given.forEach(([id, r]) => { next[id] = [{ fromId: "me", from: user.name, stars: r.stars, text: r.comment, event: ev ? ev.title : "", time: "Şimdi" }, ...(next[id] || [])]; });
       return next;
     });
     setNotifs((ns) => ns.map((n) => n.type === "puanlama" && n.data && n.data.eventId === eventId ? { ...n, read: true } : n));
@@ -1191,7 +1192,12 @@ export default function DemoApp() {
                 onOffer={() => showToast(t("💌 Teklif DM olarak iletildi (demo)"))}
                 onTeamInvite={() => showToast(t("🏆 Takım daveti DM olarak gitti (demo)"))}
                 user={{ ...profileUser, verified: true, joined: profileUser.count != null ? Math.max(profileUser.count, 5) : undefined, organized: ORGS[profileUser.id] ? 5 : 1 }}
-                comments={[...(givenRatings[profileUser.id] || []), ...commentsFor(profileUser)]}
+                comments={[...(givenRatings[profileUser.id] || []), ...commentsFor(profileUser)]
+                  .map((c, i) => ({ ...c, id: c.id || `demo-${profileUser.id}-${i}`, fromId: c.fromId || `demo-yazan-${c.from}` }))
+                  .filter((c) => !demoGizliYorum.includes(c.id) && !demoGizliYorum.includes(c.fromId))}
+                meId="me"
+                onReportReview={(c) => { setDemoGizliYorum((g) => [...g, c.id]); showToast(t("Teşekkürler, inceleyeceğiz · yorum senden gizlendi")); }}
+                onBlockReviewer={(c) => { setDemoGizliYorum((g) => [...g, c.fromId]); showToast(t("{p0} engellendi", { p0: (c.from || "").split(" ")[0] })); }}
                 rules={rulesForMember(profileUser)} blocked={isBlocked(profileUser.id)}
                 onBack={() => setView({ name: "root" })} onMessage={messageMember} onCall={callMember}
                 onBlock={(m) => { toggleBlock(m); }} onReport={(m) => setReportTarget(m)}
