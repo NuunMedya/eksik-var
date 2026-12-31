@@ -378,6 +378,8 @@ export default function LiveApp() {
   const [searchSeed, setSearchSeed] = useState(null);     // "Benzer maçlara bak": Arama maçlar sekmesi, ilçe + branş süzgeci
 
   const viewRef = useRef(view);
+  const afterDeleteRef = useRef(() => {});
+  const silmeRef = useRef(null);   // hesap silme: 'siliniyor' | 'silindi' | null (Android geri tuşu için)
   const timers = useRef([]);
   useEffect(() => { viewRef.current = view; }, [view]);
   const activeEventRef = useRef(null);
@@ -406,6 +408,8 @@ export default function LiveApp() {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       const v = viewRef.current;
       if (call) { return true; }                                   // arama ekranı: geri tuşu yok
+      if (silmeRef.current === "siliniyor") return true;           // hesap siliniyor: ekran kilitli
+      if (silmeRef.current === "silindi") { afterDeleteRef.current(); return true; }   // silindi: geri = Tamam (oturum temizlenir)
       if (memberSheet) { setMemberSheet(null); return true; }
       if (v.name === "root") { if (tab !== "home") { setTab("home"); return true; } return false; }
       if (v.name === "chat") { setView({ name: "root" }); return true; }
@@ -901,7 +905,14 @@ export default function LiveApp() {
     try { await api.changeCity(meId, city); const p = await loadProfile(meId); await refreshEvents(p); showToast(t("{p0} etkinlikleri gösteriliyor", { p0: city })); }
     catch (e) { fail(e); }
   };
-  const deleteAccount = async () => { try { await api.deleteAccount(); showToast(t("Hesabın silindi")); } catch (e) { fail(e); throw e; } };
+  // Silme ekranda biter ("Hesabın silindi"); çıkış ancak kullanıcı "Tamam" deyince (afterDelete)
+  const deleteAccount = async () => {
+    silmeRef.current = "siliniyor";
+    try { await api.deleteAccount(); silmeRef.current = "silindi"; olay("hesap_silindi"); }
+    catch (e) { silmeRef.current = null; throw e; }
+  };
+  const afterDelete = async () => { silmeRef.current = null; await api.signOutAfterDelete(); sonToken.current = null; kimlik(null); setView({ name: "root" }); setTab("home"); };
+  afterDeleteRef.current = afterDelete;
   const shareEvent = async (ev) => { try { const r = await Share.share({ message: buildShareText(ev, me) }); if (r.action === Share.sharedAction) showToast(t("Paylaşıldı 🚀")); } catch { /* sessiz */ } };
   const inviteFriends = async () => { try { await Share.share({ message: buildInviteText(me) }); } catch { /* sessiz */ } };
 
@@ -1362,7 +1373,7 @@ export default function LiveApp() {
               sponsors={sponsors} leagues={leagues} onLeagueApply={ligBasvur} onLeagueOpen={ligAc} onLeagueSeen={ligGoruldu} slots={slots} onTakeSlot={bosSaatAl}
               onSponsor={(sp) => { api.sponsorClick(sp.id).catch(() => {}); Linking.openURL(sp.url).catch(() => showToast(t("Bağlantı açılamadı"))); }}
               market={market} onOpenPlayer={(p) => p.userId === "me" ? setTab("profile") : openProfile({ id: p.userId, name: p.name })}
-              onEditListing={() => setView({ name: "editProfile" })}
+              onEditListing={() => setView({ name: "editProfile" })} onEditProfile={() => setView({ name: "editProfile", bolum: "kimlik" })}
               key={homeKind} initialKind={homeKind} onMatches={() => setView({ name: "maclarim" })} onOpenShowcase={() => { setTab("search"); vitrinAtolyeAc(); }}
               onOfferPlayer={teklifGonder} />
           )}
@@ -1502,7 +1513,7 @@ export default function LiveApp() {
           {view.name === "kadroDene" && <KadroDeneScreen onSearch={(q) => api.searchUsers(q)} meName={me && me.name} onBack={() => setView({ name: "hub" })} />}
           {view.name === "settings" && (
             <View style={StyleSheet.absoluteFill}>
-              <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeletePreview={api.accountDeletionSummary}
+              <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeleted={afterDelete} onDeletePreview={api.accountDeletionSummary}
                 blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang} bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari} onBildirimTekrar={pushYenile} onBildirimDeneme={bildirimDeneme} onAyarTekrar={ayarlariYenile}
                 authEmail={emailState.email} pendingEmail={emailState.pending} onChangePassword={changePassword} onChangeEmail={changeEmail} onVerifyEmail={verifyEmail} />
             </View>

@@ -62,6 +62,7 @@ mac-gunu.sql               # eksik-alarmi.sql'den SONRA (eksik_alarm_yay alarm t
 eksik-duzenle.sql          # mac-gunu.sql'den SONRA (eksik artınca eksik_alarm_yay)
 puan-yorum-koruma.sql      # icerik-sikayet.sql'den SONRA (reports.rating_id, public_reviews). 2. aşama puan-yorum-anonim.sql
                            # yeni istemci yayıldıktan sonra elle çalıştırılır; o zamana dek bu listede YOK.
+hesap-silme-gercek.sql     # iptal-bildirim.sql'den SONRA (_iptal_bildir); auth kaydı + kova dosyaları: functions/delete-account
 
 # 5) Ocak 2027
 kullanici-gizli-alanlar.sql  # me_hesap(). 2. aşama kullanici-gizli-alanlar-kapat.sql yeni istemci (USER_COLS gizli

@@ -97,7 +97,12 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ratings'
                                                   and policyname = 'p_ratings_read' and qual = 'true'),
                                                                                                  'public_reviews() + reports.rating_id + ratings okuma kuralı'),
-  (37, 'kullanici-gizli-alanlar.sql', exists (select 1 from fn where proname = 'me_hesap'),  'me_hesap()')
+  (37, 'hesap-silme-gercek.sql', exists (select 1 from fn where proname = '_hesap_icerik_sil')
+                                 and exists (select 1 from pg_trigger where tgname = 'on_auth_user_deleted')
+                                 and not exists (select 1 from pg_constraint where conrelid = 'public.users'::regclass
+                                                  and confrelid = 'auth.users'::regclass),
+                                                                                                 '_hesap_icerik_sil() + auth silme tetikleyicisi (FK yok)'),
+  (38, 'kullanici-gizli-alanlar.sql', exists (select 1 from fn where proname = 'me_hesap'),  'me_hesap()')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;

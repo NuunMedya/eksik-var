@@ -671,6 +671,48 @@ export function needsSummary(ev) {
   return open.length ? open.map((s) => `${s.icon} ${s.quota - s.filled} ${s.label.toLowerCase()}`).join(" · ") : null;
 }
 export const matchesMyPositions = (ev, mine) => openPositions(ev).some((s) => s.id === "farketmez" || (mine || []).includes(s.id));
+
+/* Akış kartı uygunluk satırı (Ana sayfa): oyuncu kartı açmadan "bana yer var mı?" sorusunun cevabını görür.
+   eslesen: oyuncunun mevkilerinden açık kotası olanlar (etiket) · hizli: onay beklemeden girer (hizliKatilim)
+   mevkiDolu: oyuncunun mevkisi var ama ne mevki kotası ne serbest yer açık · uygun: "Bana uygun" süzgecine girer */
+export function akisUygunluk(ev, u) {
+  const bos = { eslesen: [], hizli: false, mevkiDolu: false, uygun: false };
+  if (!ev || ev.kind === "rakip" || ev.mine || ev.joined || ev.status === "doldu" || ev.status === "iptal") return bos;
+  const mine = (u && u.positions) || [];
+  const acik = openPositions(ev);
+  const eslesen = acik.filter((s) => s.id !== "farketmez" && mine.includes(s.id)).map((s) => s.label);
+  const hizli = hizliKatilim(ev, u);
+  // Serbest yer: filledPos mevkisiz katılımcıyı saymaz; toplam kadrodan kotalı mevkileri düşerek say (hizliKatilim / sunucu mevki_yer_var ile aynı)
+  const needs = ev.needs || {}, fp = ev.filledPos || {};
+  const serbestDolu = Math.max(0, (ev.filled || 0) - Object.keys(needs).reduce((a, k) => a + Number(fp[k] || 0), 0));
+  const serbest = acik.some((s) => s.id === "farketmez" && serbestDolu < s.quota);
+  const mevkiDolu = mine.length > 0 && eslesen.length === 0 && !serbest && acik.some((s) => s.id !== "farketmez");
+  return { eslesen, hizli, mevkiDolu, uygun: mine.length > 0 && (eslesen.length > 0 || serbest || hizli) };
+}
+/* Akış sırası: başlıklı gruplar içinde oyuncunun mevkisi aranan maçlar öne; grup içindeki saat sırası korunur (kararlı). */
+export function uygunlariOneAl(gruplu, u) {
+  const out = []; let tampon = [];
+  const bosalt = () => {
+    const on = tampon.filter((e) => akisUygunluk(e, u).eslesen.length > 0);
+    out.push(...on, ...tampon.filter((e) => !on.includes(e))); tampon = [];
+  };
+  (gruplu || []).forEach((x) => { if (x && x.kind === "baslik") { bosalt(); out.push(x); } else tampon.push(x); });
+  bosalt();
+  return out;
+}
+/* Öne çıkan lig kartı ve boş saat satırı akışta 3. maç kartından sonra; daha az kart varsa sona.
+   Hiç maç kartı yoksa liste boş kalır (boş durum görünür), ekler ayrıca alt bilgide gösterilir. */
+export function akisaEkle(gruplu, ekler, sonra = 3) {
+  const eklenecek = (ekler || []).filter(Boolean);
+  if (!eklenecek.length) return gruplu;
+  const out = []; let kart = 0, kondu = false;
+  (gruplu || []).forEach((x) => {
+    out.push(x);
+    if (x && x.kind !== "baslik" && x.kind !== "lig") { kart++; if (kart === sonra && !kondu) { out.push(...eklenecek); kondu = true; } }
+  });
+  if (!kondu && kart > 0) out.push(...eklenecek);
+  return out;
+}
 // Misafir eklerken mevki çipleri: branşın mevkileri + kaç kişi eksik (ev.needs − ev.filledPos).
 // missing > 0 → sarı rozet; ihtiyaçta olup dolmuş → full (soluk ama seçilebilir).
 export function guestPositionOptions(ev) {
