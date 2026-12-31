@@ -1588,10 +1588,12 @@ grant usage, select on all sequences in schema public to authenticated;
 revoke all on public.users from anon, authenticated;
 grant select (id, full_name, username, bio, skill_level, avatar_url, positions, fav_cat, fav_cats, cat_levels, team_name,
   city_id, district_id, rating_avg, rating_count, reliability_pct, events_joined, events_organized,
-  no_show_count, mvp_count, is_verified, status,
-  contact_mode, contact_scope, created_at) on public.users to authenticated;
--- status_reason, suspended_until, quiet_*, notif_* başkalarına kapalı; kişi kendi değerlerini me_hesap() ile okur
--- (kullanici-gizli-alanlar.sql)
+  no_show_count, mvp_count, is_verified, status, status_reason, suspended_until,
+  contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end,
+  notif_basvuru, notif_mesaj, notif_hatirlatma, notif_yakin, created_at) on public.users to authenticated;
+-- Kendi gizli alanlarım (kullanici-gizli-alanlar.sql). status_reason/suspended_until/quiet_*/notif_* sütunlarını
+-- başkalarına kapatan 2. aşama kullanici-gizli-alanlar-kapat.sql: yeni istemci yayıldıktan sonra elle çalıştırılır;
+-- setup.sql yeniden çalışırsa o dosya da yeniden çalıştırılmalı.
 create or replace function public.me_hesap() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(

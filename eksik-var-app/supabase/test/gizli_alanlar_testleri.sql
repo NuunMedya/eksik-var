@@ -1,5 +1,7 @@
 -- ============================================================================
--- EKSİK VAR · Kullanıcının gizli alanları testleri (yerel) — setup → kullanici-gizli-alanlar.sql sonrası
+-- EKSİK VAR · Kullanıcının gizli alanları testleri (yerel) — setup → kullanici-gizli-alanlar.sql sonrası.
+-- Önce 1. aşamada (sütunlar henüz açık) me_hesap'ı sınar, sonra 2. aşamayı (kullanici-gizli-alanlar-kapat.sql,
+-- iki kez) bu veritabanında uygular.
 -- status_reason / suspended_until / quiet_* / notif_* başkasına kapalı, me_hesap() yalnız kendi satırını verir,
 -- uygulamanın USER_COLS'u ve organizatör seçimi okunur, tercih yazma ve sunucu tarafı push süzgeci çalışır.
 -- Çalıştırma: supabase/test_local.sh
@@ -21,6 +23,22 @@ begin
 exception when insufficient_privilege then null;
 end $$;
 grant execute on function pg_temp.gec(text), pg_temp.ol(uuid), pg_temp.yonetici(), pg_temp.kapali(text) to public;
+
+-- 1. aşama: me_hesap var, sütunlar henüz açık (eski istemci çalışmaya devam eder)
+do $asama1$
+declare v_text text; u uuid;
+begin
+  insert into auth.users (phone, raw_user_meta_data) values ('+905329970009', '{"full_name":"Eski İstemci","username":"ga_eski","city_id":"6"}');
+  select id into u from public.users where username = 'ga_eski';
+  perform pg_temp.ol(u);
+  select status_reason::text into v_text from public.users where id = u;   -- 1. aşamada hâlâ okunur
+  if public.me_hesap() is null then raise exception '1. aşamada me_hesap yok'; end if;
+  perform pg_temp.yonetici();
+  perform pg_temp.gec('1. aşama: me_hesap var, eski istemcinin sütunları henüz açık (geriye uyum)');
+end $asama1$;
+
+\ir ../kullanici-gizli-alanlar-kapat.sql
+\ir ../kullanici-gizli-alanlar-kapat.sql
 
 do $testler$
 declare

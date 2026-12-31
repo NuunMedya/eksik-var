@@ -14,7 +14,7 @@ import { copyText } from "../clipboard";
 import { pickPhoto } from "../avatar";
 import OdemeSheet from "../screens/OdemeSheet";
 import { olay, kimlik, hata } from "../izleme";
-import { addToCalendar } from "../calendar";
+import { addToCalendar, takvimIzniUyarisi } from "../calendar";
 import { Linking, Modal, ScrollView, TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { t, onLangChange } from "../i18n";
 import { ARAMA_AKTIF } from "../config";
@@ -100,6 +100,7 @@ const HATA_MESAJI = {
   mac_oynanmadi:        "Maç saati gelmeden tamamlanamaz",
   oylama_kapandi:       "MVP oylaması kapandı",
   yedek_kapali:         "Yedek listesi yalnızca kadro dolunca açılır",
+  eksik_kadrodan_az:    "Eksik sayısı kadrodaki kişi sayısından az olamaz",
   kod_hatali:           "Kod yanlış",
   kod_kapali:           "Organizatör henüz kodu açmadı",
   kod_gerekli:          "Organizatör yoklama kodu açtı · sahadaki 4 haneli kodu gir",
@@ -815,7 +816,7 @@ export default function LiveApp() {
   /* --- takvim & yol tarifi --- */
   const calendarFor = async (ev) => {
     try { await addToCalendar(ev); showToast(t("Takvime eklendi · maçtan 2 saat önce hatırlatır 📅")); }
-    catch (e) { const m = String(e && e.message); showToast(m.includes("IZIN_YOK") ? "Takvim izni verilmedi" : "Takvime eklenemedi"); }
+    catch (e) { const m = String(e && e.message); if (m.includes("IZIN_YOK")) takvimIzniUyarisi(t); else showToast(t("Takvime eklenemedi")); }
   };
   const directionsFor = (ev) => yolSec(ev.venue || t("Saha"), ev.venueLat, ev.venueLng, `${ev.venue || ""} ${ev.city || user.city}`);
 
@@ -935,6 +936,14 @@ export default function LiveApp() {
     if (!hedef || !r) return;
     showToast(t("Şikayet gönderiliyor…"));
     try {
+      if (hedef.kind === "rating") {
+        // puan yorumu (profil): şikayet edene hemen gizlenir
+        await api.reportRating(meId, { ratingId: hedef.id, authorId: hedef.userId }, r.id);
+        puanYorumuGizle((c) => c.id === hedef.id);
+        showToast(t("Teşekkürler, inceleyeceğiz · yorum senden gizlendi"));
+        olay("icerik_sikayet", { tur: "puan", neden: r.id });
+        return;
+      }
       await api.reportContent(meId, { postId: hedef.kind === "post" ? hedef.id : null, commentId: hedef.kind === "comment" ? hedef.id : null, authorId: hedef.userId }, r.id);
       if (hedef.kind === "post") setPosts((ps) => ps.filter((x) => x.id !== hedef.id));
       else setYorumlar((y) => y ? { ...y, rows: y.rows.filter((x) => x.id !== hedef.id) } : y);
@@ -947,6 +956,11 @@ export default function LiveApp() {
       showToast(HATA_MESAJI[m] ? friendly(e) : t("Şikayet gönderilemedi, tekrar dene"));
     }
   };
+  // Profil puan yorumlarından süz (başkasının profili + kendi profilim)
+  const puanYorumuGizle = (kosul) => {
+    setProfile((pr) => pr && pr.comments ? { ...pr, comments: pr.comments.filter((c) => !kosul(c)) } : pr);
+    setMyComments((cs) => (cs || []).filter((c) => !kosul(c)));
+  };
   const icerikEngelle = (kisi) => {
     if (!kisi || !kisi.id || kisi.id === "me" || kisi.id === meId || isBlocked(kisi.id)) return;
     Alert.alert(t("{p0} engellensin mi?", { p0: (kisi.name || "").split(" ")[0] || t("Kullanıcı") }),
@@ -955,6 +969,7 @@ export default function LiveApp() {
         { text: t("Engelle"), style: "destructive", onPress: async () => {
           await toggleBlock({ id: kisi.id, name: kisi.name || t("Kullanıcı"), avatar: kisi.avatar });
           setYorumlar((y) => y ? { ...y, rows: y.rows.filter((x) => x.userId !== kisi.id) } : y);
+          puanYorumuGizle((c) => c.fromId === kisi.id);
           refreshPosts();
         } },
       ]);
@@ -1050,7 +1065,10 @@ export default function LiveApp() {
   const updateEvent = async (id, f) => {
     if (creatingRef.current) return;
     creatingRef.current = true;
-    try { await api.updateEvent(id, f); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Değişiklikler kaydedildi · kadroya duyuruldu")); setView({ name: "event", id }); }
+    // eksik arttıysa sunucu ilanı yeniden açar ve eksik alarmını yayar (supabase/eksik-duzenle.sql)
+    const once = events.find((e) => e.id === id);
+    const artti = !!once && once.kind !== "rakip" && Number(f.needed) > Number(once.needed);
+    try { await api.updateEvent(id, f); await Promise.all([refreshEvents(), refreshChats()]); showToast(artti ? t("Kaydedildi · ilan yeniden duyuruldu") : t("Değişiklikler kaydedildi · kadroya duyuruldu")); setView({ name: "event", id }); }
     catch (e) { fail(e); }
     finally { creatingRef.current = false; }
   };
@@ -1390,7 +1408,9 @@ export default function LiveApp() {
               marketMine={myListing} onMarket={() => setView({ name: "editProfile" })}
               onEdit={() => setView({ name: "editProfile", bolum: "kimlik" })} onBringTeam={() => setView({ name: "create", preset: "ekip" })}
               onSettings={() => setView({ name: "settings" })} onInvite={inviteFriends} onAvatar={changeAvatar} onLogout={logout} onBosSaat={() => setView({ name: "bosSaat" })}
-              comments={myComments} />
+              comments={myComments}
+              onReportReview={(c) => setIcerikSikayet({ kind: "rating", id: c.id, userId: c.fromId, name: c.from })}
+              onBlockReviewer={(c) => icerikEngelle({ id: c.fromId, name: c.from, avatar: c.avatar })} />
           )}
 
           {activeEvent && (
@@ -1500,7 +1520,9 @@ export default function LiveApp() {
                 onTeamInvite={profile.user ? () => (myTeamRow ? takimDaveti(profile.user, myTeamRow) : setTeamKur({ sonra: (tk) => takimDaveti(profile.user, tk) })) : null}
                 rules={rulesForMember(profile.user)} blocked={isBlocked(profile.user.id)}
                 onBack={() => setView({ name: "root" })} onMessage={messageMember} onCall={callMember}
-                onBlock={toggleBlock} onReport={(m) => setReportTarget(m)}
+                onBlock={toggleBlock} onReport={(m) => setReportTarget(m)} meId={meId}
+                onReportReview={(c) => setIcerikSikayet({ kind: "rating", id: c.id, userId: c.fromId, name: c.from })}
+                onBlockReviewer={(c) => icerikEngelle({ id: c.fromId, name: c.from, avatar: c.avatar })}
                 onInvite={myOpenEvents.length ? (m) => setInviteTarget(m) : undefined} />
             </View>
           )}

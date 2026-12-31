@@ -7,10 +7,10 @@ import { C, onThemeChange } from "../theme";
 import { MODE_LABEL, DEFAULT_SETTINGS } from "../data";
 import { badgesFor } from "../badges";
 import { guvenInfo } from "../data";
-import { AvatarPicker, RolRozeti, GuvenRozeti, Stars } from "../components";
+import { AvatarPicker, RolRozeti, GuvenRozeti, Stars, YorumMenu } from "../components";
 import { chooseAvatar } from "../avatar";
 
-export default function ProfileScreen({ user, pendingRate, onRate, onLogout, onSettings, onInvite, onAvatar, settings = DEFAULT_SETTINGS, events = [], team = null, onTeam = () => {}, marketMine = null, onMarket = () => {}, onOpenEvent = () => {}, onPositionsChange = () => {}, onEdit = () => {}, onBringTeam = () => {}, onBosSaat = () => {}, comments = [] }) {
+export default function ProfileScreen({ user, pendingRate, onRate, onLogout, onSettings, onInvite, onAvatar, settings = DEFAULT_SETTINGS, events = [], team = null, onTeam = () => {}, marketMine = null, onMarket = () => {}, onOpenEvent = () => {}, onPositionsChange = () => {}, onEdit = () => {}, onBringTeam = () => {}, onBosSaat = () => {}, comments = [], onReportReview = null, onBlockReviewer = null }) {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: C.chalk }} contentContainerStyle={{ paddingBottom: 120 }}>
       <View style={st.header}>
@@ -80,10 +80,11 @@ export default function ProfileScreen({ user, pendingRate, onRate, onLogout, onS
         <View style={st.card} testID="profil-yorumlar">
           <Text style={st.cardTitle}>💬 {t("HAKKINDA SÖYLENENLER")}</Text>
           {comments.slice(0, 3).map((c, i, arr) => (
-            <View key={i} style={{ paddingVertical: 6, borderBottomWidth: i === arr.length - 1 ? 0 : 1, borderBottomColor: C.line }}>
+            <View key={c.id || i} style={{ paddingVertical: 6, borderBottomWidth: i === arr.length - 1 ? 0 : 1, borderBottomColor: C.line }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Text style={{ fontWeight: "800", fontSize: 12.5, color: C.ink }}>{c.from}</Text>
+                <Text style={{ fontWeight: "800", fontSize: 12.5, color: C.ink, flex: 1 }} numberOfLines={1}>{c.from}</Text>
                 <Stars value={c.stars} size={11} />
+                <YorumMenu yorum={c} meId={user && user.id} onReport={onReportReview} onBlock={onBlockReviewer} />
               </View>
               {!!c.text && <Text style={{ fontSize: 12.5, color: C.faint, marginTop: 2 }}>"{c.text}"</Text>}
             </View>
