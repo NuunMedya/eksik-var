@@ -331,12 +331,15 @@ export function PickerSheet({ visible, title, items, value, onSelect, onClose, p
 }
 
 /* ---------- Bildirim (toast) ---------- */
-export function Toast({ text }) {
+// ton="hata": başarısız işlem (kırmızı zemin; açıkta dangerInk + beyaz, koyuda danger + koyu metin → ≥4.5:1)
+export function Toast({ text, ton }) {
   if (!text) return null;
+  const hataTon = ton === "hata";
   return (
     <View style={st.toastWrap} pointerEvents="none">
-      <View style={st.toast}>
-        <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13 }}>{text}</Text>
+      <View style={[st.toast, hataTon && { backgroundColor: C.isDark ? C.danger : C.dangerInk }]}
+        accessibilityLiveRegion="polite" accessibilityRole={hataTon ? "alert" : undefined}>
+        <Text style={{ color: hataTon && C.isDark ? C.chalk : "#fff", fontWeight: "700", fontSize: 13 }}>{text}</Text>
       </View>
     </View>
   );

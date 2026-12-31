@@ -21,7 +21,7 @@ export function chipNames(people) {
   }));
 }
 
-export default function RateScreen({ event, people, onBack, onSubmit, mvpEnabled = true, myMvpVote = null }) {
+export default function RateScreen({ event, people, onBack, onSubmit, mvpEnabled = true, myMvpVote = null, mvpHaric = [] }) {
   // Varsayılan 0 yıldız: dokunulmayan kişiye puan gönderilmez.
   const [ratings, setRatings] = useState(() => Object.fromEntries(people.map((p) => [p.id, { stars: 0, comment: "" }])));
   const [mvp, setMvp] = useState(myMvpVote);
@@ -36,7 +36,7 @@ export default function RateScreen({ event, people, onBack, onSubmit, mvpEnabled
   const total = people.length;
   const rated = Object.values(ratings).filter((r) => r.stars > 0).length;
   const unrated = total - rated;
-  const yeniMvp = mvpEnabled && mvp && mvp !== myMvpVote;
+  const yeniMvp = mvpEnabled && mvp && mvp !== myMvpVote && !mvpHaric.includes(mvp);
   const canSubmit = !busy && (rated > 0 || !!yeniMvp);
   const names = chipNames(people);
 
@@ -107,12 +107,14 @@ export default function RateScreen({ event, people, onBack, onSubmit, mvpEnabled
   }
 
   // MVP çipleri: seçili kişi her zaman görünür; kalabalıkta "+N" ile açılır.
-  const mvpListe = mvpAcik || people.length <= MVP_GORUNEN + 1 ? people : (() => {
-    const ilk = people.slice(0, MVP_GORUNEN);
-    const secili = people.find((p) => p.id === mvp);
+  // 'gelmedi' işaretlenenler aday değil (sunucu da reddeder); verilmiş oy görünür kalır
+  const adaylar = people.filter((p) => p.id === myMvpVote || !mvpHaric.includes(p.id));
+  const mvpListe = mvpAcik || adaylar.length <= MVP_GORUNEN + 1 ? adaylar : (() => {
+    const ilk = adaylar.slice(0, MVP_GORUNEN);
+    const secili = adaylar.find((p) => p.id === mvp);
     return secili && !ilk.includes(secili) ? [secili, ...ilk.slice(0, MVP_GORUNEN - 1)] : ilk;
   })();
-  const gizli = people.length - mvpListe.length;
+  const gizli = adaylar.length - mvpListe.length;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.chalk }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -149,6 +151,9 @@ export default function RateScreen({ event, people, onBack, onSubmit, mvpEnabled
                 </TouchableOpacity>
               )}
             </View>
+            {!myMvpVote && adaylar.length < people.length ? (
+              <Text testID="mvp-gelmedi-not" style={{ fontSize: 11.5, color: C.faint, marginTop: 8 }}>{t("Gelmedi işaretlenenler MVP seçilemez")}</Text>
+            ) : null}
           </View>
         )}
         {people.map((p) => {

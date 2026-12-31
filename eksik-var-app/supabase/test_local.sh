@@ -99,6 +99,10 @@ run test/hesap_silme_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Uygulamasız "Varım": web başvurusu, organizatör listesi/kararı, kayıtta bağlama (iki kez) → testler
 run web-varim.sql > /dev/null 2>&1 && run web-varim.sql > /dev/null 2>&1 && echo "✓ web-varim.sql iki kez sorunsuz" || run web-varim.sql
 run test/web_varim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Keşfet düzenle/arşivle (posts UPDATE kuralı) + MVP oyu kadro içi: göç iki kez → setup.sql yeniden (ezilmemeli) → testler
+run posts-guncelle-mvp.sql > /dev/null 2>&1 && run posts-guncelle-mvp.sql > /dev/null 2>&1 && echo "✓ posts-guncelle-mvp.sql iki kez sorunsuz" || run posts-guncelle-mvp.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/posts_mvp_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Yedek listesi terfisi + eksik RPC'ler: göç iki kez → setup.sql ve hizli-katilim.sql yeniden (yedek dalı ezilmemeli) → testler
 run yedek-terfi.sql > /dev/null 2>&1 && run yedek-terfi.sql > /dev/null 2>&1 && echo "✓ yedek-terfi.sql iki kez sorunsuz" || run yedek-terfi.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
