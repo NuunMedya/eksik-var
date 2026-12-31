@@ -472,6 +472,9 @@ export function sortDistricts(districts, counts) {
 /* ---------- bildirimler ---------- */
 export const NOTIF_META = {
   basvuru:    { icon: "person-add",          color: "kit",     bg: "kitSoft" },
+  web_varim:  { icon: "hand-left",           color: "pitch",   bg: "pitchSoft" },
+  web_varim_alindi: { icon: "checkmark-circle", color: "pitch", bg: "pitchSoft" },
+  web_varim_bagli:  { icon: "football",      color: "pitch",   bg: "pitchSoft" },
   onay:       { icon: "checkmark-circle",    color: "pitch",   bg: "pitchSoft" },
   kadro:      { icon: "people",              color: "pitch",   bg: "pitchSoft" },
   doldu:      { icon: "trophy",              color: "turf",    bg: "pitchSoft" },
@@ -671,6 +674,48 @@ export function needsSummary(ev) {
   return open.length ? open.map((s) => `${s.icon} ${s.quota - s.filled} ${s.label.toLowerCase()}`).join(" · ") : null;
 }
 export const matchesMyPositions = (ev, mine) => openPositions(ev).some((s) => s.id === "farketmez" || (mine || []).includes(s.id));
+
+/* Akış kartı uygunluk satırı (Ana sayfa): oyuncu kartı açmadan "bana yer var mı?" sorusunun cevabını görür.
+   eslesen: oyuncunun mevkilerinden açık kotası olanlar (etiket) · hizli: onay beklemeden girer (hizliKatilim)
+   mevkiDolu: oyuncunun mevkisi var ama ne mevki kotası ne serbest yer açık · uygun: "Bana uygun" süzgecine girer */
+export function akisUygunluk(ev, u) {
+  const bos = { eslesen: [], hizli: false, mevkiDolu: false, uygun: false };
+  if (!ev || ev.kind === "rakip" || ev.mine || ev.joined || ev.status === "doldu" || ev.status === "iptal") return bos;
+  const mine = (u && u.positions) || [];
+  const acik = openPositions(ev);
+  const eslesen = acik.filter((s) => s.id !== "farketmez" && mine.includes(s.id)).map((s) => s.label);
+  const hizli = hizliKatilim(ev, u);
+  // Serbest yer: filledPos mevkisiz katılımcıyı saymaz; toplam kadrodan kotalı mevkileri düşerek say (hizliKatilim / sunucu mevki_yer_var ile aynı)
+  const needs = ev.needs || {}, fp = ev.filledPos || {};
+  const serbestDolu = Math.max(0, (ev.filled || 0) - Object.keys(needs).reduce((a, k) => a + Number(fp[k] || 0), 0));
+  const serbest = acik.some((s) => s.id === "farketmez" && serbestDolu < s.quota);
+  const mevkiDolu = mine.length > 0 && eslesen.length === 0 && !serbest && acik.some((s) => s.id !== "farketmez");
+  return { eslesen, hizli, mevkiDolu, uygun: mine.length > 0 && (eslesen.length > 0 || serbest || hizli) };
+}
+/* Akış sırası: başlıklı gruplar içinde oyuncunun mevkisi aranan maçlar öne; grup içindeki saat sırası korunur (kararlı). */
+export function uygunlariOneAl(gruplu, u) {
+  const out = []; let tampon = [];
+  const bosalt = () => {
+    const on = tampon.filter((e) => akisUygunluk(e, u).eslesen.length > 0);
+    out.push(...on, ...tampon.filter((e) => !on.includes(e))); tampon = [];
+  };
+  (gruplu || []).forEach((x) => { if (x && x.kind === "baslik") { bosalt(); out.push(x); } else tampon.push(x); });
+  bosalt();
+  return out;
+}
+/* Öne çıkan lig kartı ve boş saat satırı akışta 3. maç kartından sonra; daha az kart varsa sona.
+   Hiç maç kartı yoksa liste boş kalır (boş durum görünür), ekler ayrıca alt bilgide gösterilir. */
+export function akisaEkle(gruplu, ekler, sonra = 3) {
+  const eklenecek = (ekler || []).filter(Boolean);
+  if (!eklenecek.length) return gruplu;
+  const out = []; let kart = 0, kondu = false;
+  (gruplu || []).forEach((x) => {
+    out.push(x);
+    if (x && x.kind !== "baslik" && x.kind !== "lig") { kart++; if (kart === sonra && !kondu) { out.push(...eklenecek); kondu = true; } }
+  });
+  if (!kondu && kart > 0) out.push(...eklenecek);
+  return out;
+}
 // Misafir eklerken mevki çipleri: branşın mevkileri + kaç kişi eksik (ev.needs − ev.filledPos).
 // missing > 0 → sarı rozet; ihtiyaçta olup dolmuş → full (soluk ama seçilebilir).
 export function guestPositionOptions(ev) {
@@ -876,6 +921,47 @@ export function guvenInfo(u) {
   return { puan: p, etiket: "Dikkat", renk: C.danger, zemin: "rgba(208,74,74,0.12)", isNew: false, text: `${p}` };
 }
 export const relColor = (u) => { const r = relInfo(u); return r.isNew ? C.faint : r.pct < 85 ? C.kit : C.pitch; };
+
+/* ---------- başvuru kartı (organizatör) ----------
+   Tek güven şeridi: profildeki 'Güven puanı' ile aynı sayı (guvenInfo). Puansız oyuncuya yıldız/0 gösterilmez. */
+export function basvuruGuven(u) {
+  const w = u || {};
+  const g = guvenInfo(w), r = relInfo(w);
+  const mac = r.matches != null ? `${r.matches} ${t("maç")}` : null;
+  const gelmedi = Number(w.noShow || 0);
+  const gelmediText = gelmedi > 0 ? `${gelmedi} ${t("kez gelmedi")}` : null;
+  const yildiz = Number(w.count || 0) > 0 && Number(w.rating || 0) > 0 ? `★${Number(w.rating).toFixed(1)}` : null;
+  const parca = (a) => a.filter(Boolean).join(" · ");
+  if (g.isNew) return { tur: "yeni", dikkat: false, renk: C.kit, zemin: C.kitSoft, simge: "leaf-outline", text: parca([t("Yeni oyuncu"), mac, gelmediText]) };
+  if (g.etiket === "Dikkat") return { tur: "dikkat", dikkat: true, renk: C.danger, zemin: g.zemin, simge: "warning", text: parca([`${g.puan} ${t("Dikkat")}`, gelmediText, mac]) };
+  return { tur: "guvenilir", dikkat: false, renk: g.renk, zemin: g.zemin, simge: "shield-checkmark", text: parca([`${g.puan} ${t(g.etiket)}`, mac, yildiz]) };
+}
+const SEVIYE_SIRA = { "Başlangıç": 1, "Orta": 2, "İleri": 3 };
+// Oyuncunun (branşa özel, yoksa genel) seviyesi ile maçın seviyesi. Seviyesi yoksa null.
+export function seviyeUyumu(u, ev) {
+  const oyuncu = (u && u.catLevels && ev && u.catLevels[ev.cat]) || (u && u.level);
+  if (!SEVIYE_SIRA[oyuncu]) return null;
+  const mac = ev && ev.level;
+  if (!SEVIYE_SIRA[mac]) return { uyumlu: null, text: `${t("Seviye")}: ${t(oyuncu)}` };
+  if (oyuncu === mac) return { uyumlu: true, text: `${t("Seviye uyumlu")} · ${t(mac)}` };
+  return { uyumlu: false, text: `${t("Seviye")}: ${t(oyuncu)} (${t("maç")}: ${t(mac)})` };
+}
+export const kalanYer = (ev) => Math.max(0, Number((ev && ev.needed) || 0) - Number((ev && ev.filled) || 0));
+// Bekleyen (en eski önce) · Kadroda · Diğer (karşı taraf bekleniyor, reddedildi, geri çekti)
+export function basvuruGruplari(apps) {
+  const zaman = (a) => (a.createdAt ? new Date(a.createdAt).getTime() : 0);
+  const liste = apps || [];
+  return {
+    bekleyen: liste.filter((a) => a.status === "beklemede").sort((x, y) => zaman(x) - zaman(y)),
+    kadroda: liste.filter((a) => a.status === "onaylandi"),
+    diger: liste.filter((a) => a.status !== "beklemede" && a.status !== "onaylandi"),
+  };
+}
+// Toplu onay önerisi: en eski bekleyenlerden kalan yer kadar; ⚠ (Dikkat) işaretliler önerilmez
+export function onerilenBasvurular(bekleyen, kalan) {
+  const n = Math.max(0, Number(kalan) || 0);
+  return (bekleyen || []).filter((a) => a.who && typeof a.who === "object" && !basvuruGuven(a.who).dikkat).slice(0, n);
+}
 
 export function buildTeamInvite(ev, user) {
   return [

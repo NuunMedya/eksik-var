@@ -25,15 +25,39 @@ const SCOPES = [
 const STARTS = ["21:00", "22:00", "23:00", "00:00"];
 const ENDS = ["07:00", "08:00", "09:00", "10:00"];
 
-// Onay penceresi metni: veritabanındaki delete_own_account() davranışıyla birebir (1-veritabani/26-hesap-silme-iptal.sql)
+// Onay penceresi metni: sunucudaki silmeyle birebir (supabase/functions/delete-account + supabase/hesap-silme-gercek.sql)
 export function deleteMessage(ozet) {
-  const satirlar = [t("Hesabın ve profil bilgilerin (ad, telefon, fotoğraf) silinecek.")];
+  const satirlar = [t("Telefon numaran ve giriş kaydın, profil bilgilerin ve fotoğrafın silinecek.")];
   if (ozet && ozet.organized > 0) satirlar.push(t("Düzenlediğin {p0} yaklaşan maç iptal edilecek ve oyunculara haber verilecek.", { p0: ozet.organized }));
   else if (!ozet) satirlar.push(t("Düzenlediğin yaklaşan maçlar iptal edilecek ve oyunculara haber verilecek."));
   if (ozet && ozet.joined > 0) satirlar.push(t("Kadrosunda olduğun {p0} yaklaşan maçtaki yerin boşaltılacak.", { p0: ozet.joined }));
-  satirlar.push(t("Düzenlediğin maçların kayıtları silinir. Başka maçlardaki geçmiş kadro ve verdiğin puanlar \"Silinmiş oyuncu\" olarak anonim kalır."));
-  satirlar.push(t("Bu işlem geri alınamaz."));
+  satirlar.push(t("Keşfet gönderilerin, yorumların, mesajların ve sohbette paylaştığın dosyalar silinir. Geçmiş maç kadroları ve verdiğin puanlar \"Ayrılan üye\" adıyla, yorumsuz kalır."));
+  satirlar.push(t("Bu işlem geri alınamaz. Aynı numarayla istediğin zaman yeniden kayıt olabilirsin."));
   return satirlar.join("\n\n");
+}
+
+// Silme hatası → ekranda gösterilen metin (ağ yoksa ayrı)
+export function deleteErrorText(e) {
+  const m = String((e && e.message) || "");
+  if ((e && e.ag) || m.includes("Network request failed")) return t("İnternet bağlantısı gerekli");
+  return t("Silinemedi · Tekrar dene");
+}
+
+function DeletedScreen({ onDone }) {
+  return (
+    <View testID="hesap-silindi" style={{ flex: 1, backgroundColor: C.chalk, alignItems: "center", justifyContent: "center", padding: 28 }}>
+      <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center", marginBottom: 18 }}>
+        <Ionicons name="checkmark-circle" size={40} color={C.pitch} />
+      </View>
+      <Text accessibilityRole="header" style={{ fontWeight: "900", fontSize: 20, color: C.ink, textAlign: "center" }}>{t("Hesabın silindi")}</Text>
+      <Text style={{ fontSize: 14, color: C.faint, textAlign: "center", lineHeight: 20, marginTop: 10 }}>
+        {t("Telefon numaran, giriş kaydın, gönderilerin, mesajların ve fotoğrafların silindi. Aynı numarayla istediğin zaman yeniden kayıt olabilirsin.")}
+      </Text>
+      <TouchableOpacity testID="hesap-silindi-tamam" onPress={onDone} accessibilityRole="button" style={{ marginTop: 26, backgroundColor: C.pitchBtn, borderRadius: 999, paddingHorizontal: 28, paddingVertical: 12 }}>
+        <Text style={{ color: C.pitchBtnText, fontWeight: "800", fontSize: 15 }}>{t("Tamam")}</Text>
+      </TouchableOpacity>
+    </View>
+  );
 }
 
 function Option({ selected, title, desc, icons, onPress }) {
@@ -175,7 +199,7 @@ function GuvenlikBolumu({ authEmail, pendingEmail, onChangePassword, onChangeEma
   );
 }
 
-export default function SettingsScreen({ settings, onChange, onBack, onDeleteAccount, blockedCount = 0, onBlocked, paymentDetails = null, onSaveIban = () => {}, onTheme = () => {}, onLang = () => {}, authEmail = null, pendingEmail = null, onChangePassword = null, onChangeEmail = null, onVerifyEmail = null, onDeletePreview = null,
+export default function SettingsScreen({ settings, onChange, onBack, onDeleteAccount, onDeleted = () => {}, blockedCount = 0, onBlocked, paymentDetails = null, onSaveIban = () => {}, onTheme = () => {}, onLang = () => {}, authEmail = null, pendingEmail = null, onChangePassword = null, onChangeEmail = null, onVerifyEmail = null, onDeletePreview = null,
   bildirimDurumu = null, bildirimCanAskAgain = true, onBildirimSor = () => {}, onBildirimAyarlari = () => {}, onBildirimTekrar = () => {}, onBildirimDeneme = null }) {
   const soluk = anahtarlarSoluk(bildirimDurumu);
   const themeMode = getThemeMode(); const [iban, setIban] = React.useState(paymentDetails ? paymentDetails.iban : "");
@@ -184,11 +208,12 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
   const { contact, notif } = settings;
   const open = (url) => Linking.openURL(url).catch(() => {});
   const [deleting, setDeleting] = React.useState(false);
-  const [deleteError, setDeleteError] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState(null);
+  const [deleted, setDeleted] = React.useState(false);
   const runDelete = async () => {
-    setDeleting(true); setDeleteError(false);
-    try { await onDeleteAccount(); }
-    catch { setDeleteError(true); }
+    setDeleting(true); setDeleteError(null);
+    try { await onDeleteAccount(); setDeleted(true); }
+    catch (e) { setDeleteError(deleteErrorText(e)); }
     finally { setDeleting(false); }
   };
   const confirmDelete = async () => {
@@ -202,10 +227,11 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
   const setQuiet = (patch) => setContact({ quiet: { ...contact.quiet, ...patch } });
   const setNotif = (patch) => onChange({ ...settings, notif: { ...notif, ...patch } });
 
+  if (deleted) return <DeletedScreen onDone={onDeleted} />;
   return (
-    <View style={{ flex: 1, backgroundColor: C.chalk }}>
+    <View style={{ flex: 1, backgroundColor: C.chalk }} pointerEvents={deleting ? "none" : "auto"}>
       <View style={st.header}>
-        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={deleting ? () => {} : onBack} size={24} bleed style={{ marginRight: 8 }} />
         <View>
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{t("Ayarlar")}</Text>
           <Text style={{ color: C.mist, fontSize: 11 }}>{t("Değişiklikler anında uygulanır")}</Text>
@@ -375,14 +401,14 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
           <TouchableOpacity testID="hesap-sil" onPress={confirmDelete} disabled={deleting} accessibilityRole="button" accessibilityState={{ busy: deleting, disabled: deleting }} style={[st.row, { borderTopWidth: 1, borderTopColor: C.line }, deleting && { opacity: 0.6 }]}>
             {deleting ? <ActivityIndicator size="small" color={C.danger} style={{ width: 26 }} /> : <Ionicons name="trash-outline" size={18} color={C.danger} style={{ width: 26 }} />}
             <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: "800", fontSize: 14, color: C.danger }}>{deleting ? t("Hesap siliniyor…") : t("Hesabımı sil")}</Text>
-              <Text style={{ fontSize: 12, color: C.faint, marginTop: 1 }}>{t("Profilin silinir, yaklaşan maçların iptal edilip oyunculara haber verilir. Geri alınamaz.")}</Text>
+              <Text style={{ fontWeight: "800", fontSize: 14, color: C.danger }}>{deleting ? t("Siliniyor…") : t("Hesabımı sil")}</Text>
+              <Text style={{ fontSize: 12, color: C.faint, marginTop: 1 }}>{t("Telefon numaran, giriş kaydın, gönderilerin ve mesajların silinir; yaklaşan maçların iptal edilip oyunculara haber verilir. Geri alınamaz.")}</Text>
             </View>
           </TouchableOpacity>
           {deleteError ? (
             <TouchableOpacity testID="hesap-sil-hata" onPress={confirmDelete} accessibilityRole="button" style={st.deleteError}>
               <Ionicons name="alert-circle" size={16} color={C.danger} />
-              <Text style={{ flex: 1, fontSize: 12, fontWeight: "700", color: C.danger }}>{t("Hesap silinemedi, tekrar dene")}</Text>
+              <Text style={{ flex: 1, fontSize: 12, fontWeight: "700", color: C.danger }}>{deleteError}</Text>
             </TouchableOpacity>
           ) : null}
         </View>

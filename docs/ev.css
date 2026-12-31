@@ -61,3 +61,13 @@ a{color:inherit}
 .ev-cta-t{text-align:center;font-weight:900;font-size:1.05rem;margin-top:18px}
 .meta{font-size:.8rem;color:var(--faint);margin-top:14px;text-align:center;line-height:1.5}
 .kart h1{font-size:1.3rem;font-weight:900}.kart p{color:var(--faint);margin-top:8px;font-size:.95rem}
+.varim{margin-top:14px;background:var(--kirec);border-radius:18px;padding:14px;text-align:left}
+.varim-b{font-weight:900;font-size:1rem;margin-bottom:10px}
+.varim input{display:block;width:100%;padding:13px 12px;border:1px solid var(--line);border-radius:12px;font-size:1rem;margin-top:8px;background:#fff;color:var(--murekkep);font-family:inherit}
+.varim input:focus{outline:2px solid var(--cim);border-color:transparent}
+.varim-m{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.mev{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 12px;font-weight:700;font-size:.85rem;cursor:pointer;font-family:inherit;color:var(--murekkep)}
+.mev.on{background:var(--cim);border-color:var(--cim);color:#fff}
+.varim-n{font-size:.75rem;color:var(--faint);margin-top:10px;line-height:1.45}
+.varim-s{font-size:.85rem;margin-top:8px;font-weight:700}.varim-s.hata{color:#B4480E}
+.varim-ok{font-weight:900;font-size:1.05rem;text-align:center;padding:8px 4px}.varim-ok small{display:block;font-weight:600;color:var(--faint);font-size:.85rem;margin-top:6px;line-height:1.45}

@@ -1,0 +1,27 @@
+# Ana sayfa (oyuncu sekmesi): hızlı eylem satırı, '🎯 Bana uygun' çipi ve kartta uygunluk hapı.
+# Ön koşul: mevkisi seçili oyuncu girişli, Ana sayfada; şehrinde mevkisinin arandığı en az bir açık maç var.
+# Çalıştırma: maestro test maestro/akis-bana-uygun.yaml
+appId: com.nuunmedya.eksikvar
+---
+# Hızlı eylem satırı: 'İlan ver' alt sayfası üç seçenekle açılır
+- assertVisible:
+    id: "akis-ilan-ver"
+- assertVisible:
+    id: "akis-takim-ariyorum"
+- tapOn:
+    id: "akis-ilan-ver"
+- assertVisible:
+    id: "ilan-oyuncu"
+- assertVisible:
+    id: "ilan-rakip"
+- back
+# İlk maç kartı kaydırmadan görünür
+- assertVisible:
+    id: "akis-kart"
+# 'Bana uygun' süzgeci: açılınca yalnız uygun maçlar, kartta 'Senin mevkin aranıyor' hapı
+- tapOn:
+    id: "akis-bana-uygun"
+- assertVisible:
+    id: "kart-uygun-hap"
+- tapOn:
+    id: "akis-bana-uygun"

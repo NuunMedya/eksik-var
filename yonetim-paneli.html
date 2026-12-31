@@ -30,7 +30,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const toast = (m) => { const t = $("#toast"); t.textContent = m; t.style.display = "block"; setTimeout(() => (t.style.display = "none"), 2800); };
 const fmt = (d) => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "–";
-const REASON = { taciz: "Taciz / hakaret", sahte_etkinlik: "Sahte etkinlik", gelmedi: "Sürekli gelmiyor", dolandiricilik: "Dolandırıcılık", diger: "Diğer", yoklama_itiraz: "Yoklama itirazı" };
+const REASON = { taciz: "Taciz / hakaret", sahte_etkinlik: "Sahte etkinlik", gelmedi: "Sürekli gelmiyor", dolandiricilik: "Dolandırıcılık", diger: "Diğer", yoklama_itiraz: "Yoklama itirazı", spam: "Spam veya reklam", hakaret: "Hakaret veya taciz", uygunsuz_gorsel: "Uygunsuz görsel" };
 
 function render(html) { $("#app").innerHTML = html; }
 
@@ -67,15 +67,29 @@ async function boot() {
   $("#who").innerHTML = `${esc(me.name)} · <a href="#" style="color:#fff" onclick="logout()">çıkış</a>`;
   show(tab);
 }
-function show(t) { tab = t; ({ ozet: renderStats, sikayet: () => renderReports(false), itiraz: () => renderReports(true), kullanici: renderUsers })[t](); }
+function show(t) { tab = t; ({ ozet: renderStats, sikayet: () => renderReports(false), puan: renderPuanYorumlari, itiraz: () => renderReports(true), kullanici: renderUsers })[t](); }
 function tabsHtml() {
-  return `<div class="tabs">${[["ozet", "Özet"], ["sikayet", "Şikayetler"], ["itiraz", "Yoklama itirazları"], ["kullanici", "Kullanıcılar"]].map(([id, l]) => `<div class="tab ${tab === id ? "on" : ""}" onclick="show('${id}')">${l}</div>`).join("")}</div>`;
+  return `<div class="tabs">${[["ozet", "Özet"], ["sikayet", "Şikayetler"], ["puan", "Puan yorumları"], ["itiraz", "Yoklama itirazları"], ["kullanici", "Kullanıcılar"]].map(([id, l]) => `<div class="tab ${tab === id ? "on" : ""}" onclick="show('${id}')">${l}</div>`).join("")}</div>`;
 }
 async function renderStats() {
   const { data: s, error } = await sb.rpc("admin_stats"); if (error) return toast(error.message);
   render(tabsHtml() + `<div class="stats">${[["users", "Kullanıcı"], ["users_today", "Bugün kayıt"], ["events_open", "Açık etkinlik"], ["events_week", "Bu hafta açılan"], ["reports_pending", "Bekleyen şikayet"], ["disputes_pending", "Bekleyen itiraz"], ["suspended", "Askıda"], ["banned", "Banlı"]].map(([k, l]) => `<div class="stat"><b>${s[k] ?? 0}</b><span>${l}</span></div>`).join("")}</div>
     <div class="card muted">Saatlik sunucu görevleri: yoklama otomatik tamamlama, hatırlatmalar, var mısın anketleri, yedek teklif süreleri, MVP ilanı. pg_cron açık olmalı.</div>`);
 }
+// Puan yorumu şikayetleri (puan-yorum-koruma.sql): yorumu herkesten kaldır → comment boşalır, yıldız ve ortalama kalır
+async function renderPuanYorumlari() {
+  const { data, error } = await sb.rpc("admin_puan_sikayetleri"); if (error) return toast(error.message);
+  const rows = (data || []).map((r) => `<tr>
+    <td>${fmt(r.created_at)}<br><span class="pill p-${r.status}">${r.status}</span></td>
+    <td><b>${esc(REASON[r.reason] || r.reason)}</b><br><span class="muted">${esc(r.reporter_name || "")}</span></td>
+    <td>${"★".repeat(r.score || 0)} ${r.comment ? `“${esc(r.comment)}”` : '<span class="muted">(yorum kaldırıldı)</span>'}</td>
+    <td>${r.rater_id ? `<a href="#" onclick="openUser('${r.rater_id}')">${esc(r.rater_name)}</a>` : "–"} → ${r.rated_id ? `<a href="#" onclick="openUser('${r.rated_id}')">${esc(r.rated_name)}</a>` : "–"}</td>
+    <td>${r.comment ? `<button class="btn b3" onclick="puanKaldir(${r.report_id})">Yorumu kaldır</button>` : "–"}
+      ${r.status !== "incelendi" && r.status !== "kapatildi" ? `<button class="btn b1" onclick="resolve(${r.report_id},'kapatildi')">Kapat</button>` : ""}</td></tr>`).join("");
+  render(tabsHtml() + `<div class="card"><h3 style="margin-top:0">Puan yorumu şikayetleri <span class="muted">(${(data || []).length})</span></h3>
+    <table><tr><th>Tarih</th><th>Neden · şikayet eden</th><th>Yorum</th><th>Yazan → profil</th><th>İşlem</th></tr>${rows || "<tr><td colspan=5 class=muted>Kayıt yok</td></tr>"}</table></div>`);
+}
+async function puanKaldir(id) { if (!confirm("Yorum herkesten kaldırılacak (yıldız kalır). Emin misin?")) return; const { error } = await sb.rpc("admin_icerik_kaldir", { p_report: id }); if (error) return toast(error.message); toast("Yorum kaldırıldı"); show(tab); }
 async function renderReports(disputes) {
   let q = sb.from("v_report_queue").select("*").order("created_at", { ascending: false }).limit(200);
   q = disputes ? q.eq("reason", "yoklama_itiraz") : q.neq("reason", "yoklama_itiraz");

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, Pressable, TextInput, Modal, FlatList, Image, StyleSheet, Platform } from "react-native";
+import { View, Text, TouchableOpacity, Pressable, TextInput, Modal, FlatList, Image, StyleSheet, Platform, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "./i18n";
 import { C, onThemeChange } from "./theme";
@@ -127,6 +127,25 @@ export function Stars({ value, size = 13 }) {
         />
       ))}
     </View>
+  );
+}
+
+/* Puan yorumu satırındaki "…" (Apple 1.2): yorumu şikayet et / yazanı engelle.
+   Kendi yazdığın yorumda, kimliği dönmeyen (yalnız yıldız) satırda ya da işlev verilmemişse çizilmez. */
+export function YorumMenu({ yorum, meId, onReport, onBlock }) {
+  if (!yorum || !yorum.id || !yorum.fromId || yorum.fromId === meId || (!onReport && !onBlock)) return null;
+  const ac = () => {
+    const sec = [];
+    if (onReport) sec.push({ text: "🚩 " + t("Yorumu şikayet et"), style: "destructive", onPress: () => onReport(yorum) });
+    if (onBlock) sec.push({ text: "🚫 " + t("Yazanı engelle"), style: "destructive", onPress: () => onBlock(yorum) });
+    sec.push({ text: t("Vazgeç"), style: "cancel" });
+    Alert.alert(t("Yorum"), "", sec);
+  };
+  return (
+    <TouchableOpacity testID="yorum-menu" accessibilityRole="button" accessibilityLabel={t("Diğer seçenekler")} onPress={ac}
+      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ paddingHorizontal: 6, paddingVertical: 4, marginLeft: 2 }}>
+      <Ionicons name="ellipsis-horizontal" size={16} color={C.faint} />
+    </TouchableOpacity>
   );
 }
 
@@ -312,12 +331,15 @@ export function PickerSheet({ visible, title, items, value, onSelect, onClose, p
 }
 
 /* ---------- Bildirim (toast) ---------- */
-export function Toast({ text }) {
+// ton="hata": başarısız işlem (kırmızı zemin; açıkta dangerInk + beyaz, koyuda danger + koyu metin → ≥4.5:1)
+export function Toast({ text, ton }) {
   if (!text) return null;
+  const hataTon = ton === "hata";
   return (
     <View style={st.toastWrap} pointerEvents="none">
-      <View style={st.toast}>
-        <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13 }}>{text}</Text>
+      <View style={[st.toast, hataTon && { backgroundColor: C.isDark ? C.danger : C.dangerInk }]}
+        accessibilityLiveRegion="polite" accessibilityRole={hataTon ? "alert" : undefined}>
+        <Text style={{ color: hataTon && C.isDark ? C.chalk : "#fff", fontWeight: "700", fontSize: 13 }}>{text}</Text>
       </View>
     </View>
   );

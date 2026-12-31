@@ -82,6 +82,37 @@ run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
 run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Eksik düzenleme: durum yeniden hesabı + artışta tek alarm (iki kez) → setup.sql, eksik-alarmi.sql, mac-gunu.sql yeniden (ezilmemeli) → testler
+run eksik-duzenle.sql > /dev/null 2>&1 && run eksik-duzenle.sql > /dev/null 2>&1 && echo "✓ eksik-duzenle.sql iki kez sorunsuz" || run eksik-duzenle.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
+run mac-gunu.sql > /dev/null 2>&1 || run mac-gunu.sql
+run test/eksik_duzenle_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Puan yorumu koruması: şikayet + engel süzgeci + public_reviews (iki kez) → testler (2. aşama testin içinde uygulanır)
+run puan-yorum-koruma.sql > /dev/null 2>&1 && run puan-yorum-koruma.sql > /dev/null 2>&1 && echo "✓ puan-yorum-koruma.sql iki kez sorunsuz" || run puan-yorum-koruma.sql
+run test/puan_yorum_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+run setup.sql > /dev/null 2>&1 || run setup.sql
+# Gerçek hesap silme: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (ezilmemeli) → testler
+run hesap-silme-gercek.sql > /dev/null 2>&1 && run hesap-silme-gercek.sql > /dev/null 2>&1 && echo "✓ hesap-silme-gercek.sql iki kez sorunsuz" || run hesap-silme-gercek.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/hesap_silme_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Uygulamasız "Varım": web başvurusu, organizatör listesi/kararı, kayıtta bağlama (iki kez) → testler
+run web-varim.sql > /dev/null 2>&1 && run web-varim.sql > /dev/null 2>&1 && echo "✓ web-varim.sql iki kez sorunsuz" || run web-varim.sql
+run test/web_varim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Keşfet düzenle/arşivle (posts UPDATE kuralı) + MVP oyu kadro içi: göç iki kez → setup.sql yeniden (ezilmemeli) → testler
+run posts-guncelle-mvp.sql > /dev/null 2>&1 && run posts-guncelle-mvp.sql > /dev/null 2>&1 && echo "✓ posts-guncelle-mvp.sql iki kez sorunsuz" || run posts-guncelle-mvp.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/posts_mvp_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Düzenleme bildirimi: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (ezilmemeli) → testler
+run duzenleme-bildirim.sql > /dev/null 2>&1 && run duzenleme-bildirim.sql > /dev/null 2>&1 && echo "✓ duzenleme-bildirim.sql iki kez sorunsuz" || run duzenleme-bildirim.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/duzenleme_bildirim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Yedek listesi terfisi + eksik RPC'ler: göç iki kez → setup.sql ve hizli-katilim.sql yeniden (yedek dalı ezilmemeli) → testler
+run yedek-terfi.sql > /dev/null 2>&1 && run yedek-terfi.sql > /dev/null 2>&1 && echo "✓ yedek-terfi.sql iki kez sorunsuz" || run yedek-terfi.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run hizli-katilim.sql > /dev/null 2>&1 || run hizli-katilim.sql
+run test/yedek_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+DB=$DB bash test/yedek_kilit.sh
 # Hafta sonu alarm penceresi + Son çağrı: göç iki kez → setup.sql, eksik-alarmi.sql, mac-gunu.sql yeniden (ezilmemeli) → testler
 run alarm-hafta-sonu.sql > /dev/null 2>&1 && run alarm-hafta-sonu.sql > /dev/null 2>&1 && echo "✓ alarm-hafta-sonu.sql iki kez sorunsuz" || run alarm-hafta-sonu.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
@@ -105,3 +136,10 @@ pencere() { awk '/^create or replace function public.alarm_pencerede/,/^\$\$;/' 
   && echo "✓ alarm_pencerede() setup / eksik-alarmi / mac-gunu / alarm-hafta-sonu'da aynı" || { echo "✗ alarm_pencerede() tanımları farklı"; exit 1; }
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh
+# İstemcinin çağırdığı her rpc("…") adı tek listeli kurulumda tanımlı olmalı (PGRST202 önlemi)
+eksik_rpc=""; rpc_adlari=$(grep -rhoE 'rpc\(\s*"[a-z_0-9]+"' ../src | sed -E 's/.*"([a-z_0-9]+)"/\1/' | sort -u)
+for ad in $rpc_adlari; do
+  [[ "$(su postgres -c "psql -X -tA -d eksikvar_kur -c \"select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = '$ad'\"")" != 0 ]] || eksik_rpc="$eksik_rpc $ad"
+done
+[[ -z "$eksik_rpc" ]] || { echo "✗ istemcinin çağırdığı RPC'ler kurulumda yok:$eksik_rpc"; exit 1; }
+echo "✓ istemcinin çağırdığı $(echo "$rpc_adlari" | wc -l) RPC adının hepsi tek listeli kurulumda tanımlı"
