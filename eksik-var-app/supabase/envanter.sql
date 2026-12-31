@@ -54,8 +54,20 @@ iz(sira, dosya, var_mi, aciklama) as (values
   (22, 'gorev-kosul.sql',        exists (select 1 from fn where proname = 'trg_event_gorev_kapat'), 'trg_event_gorev_kapat()'),
   (23, 'e2e-izole.sql',          exists (select 1 from fn where proname = 'e2e_hesap_sil'),      'e2e_hesap_sil() + test şehri 999'),
   (24, 'kurulum-sapma-onar.sql', exists (select 1 from fn where proname = 'kisa_ad' and def like '%[[:space:]]%')
-                                 and exists (select 1 from fn where proname = 'trg_participant_attendance' and def like '%guven_hesapla%'),
-                                                                                                 'kisa_ad ters bölüsüz + yoklama→guven_hesapla'),
+                                 and exists (select 1 from fn where proname = 'trg_participant_attendance' and def like '%guven_hesapla%')
+                                 -- 3. bölümün sütun izinleri: var olan her sonradan gelen sütun istemciye açık mı
+                                 -- (göçler bu izinleri vermiyor; setup.sql sütun yoksa atlıyor → yalnız bu dosya onarır)
+                                 and not exists (select 1 from information_schema.columns k
+                                   where k.table_schema = 'public' and (
+                                     (k.table_name = 'users' and k.column_name in ('guven_puani','kurucu','katilim_seri','odeme_pct','odeme_sayisi',
+                                        'hesap_turu','hesap_onay','alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','davet_sayisi')
+                                      and not has_column_privilege('authenticated', 'public.users', k.column_name, 'SELECT'))
+                                  or (k.table_name = 'users' and k.column_name in ('alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il')
+                                      and not has_column_privilege('authenticated', 'public.users', k.column_name, 'UPDATE'))
+                                  or (k.table_name = 'events' and k.column_name in ('gorev_hakem','gorev_medya','total_cost')
+                                      and not (has_column_privilege('authenticated', 'public.events', k.column_name, 'INSERT')
+                                           and has_column_privilege('authenticated', 'public.events', k.column_name, 'UPDATE'))))),
+                                                                                                 'kisa_ad ters bölüsüz + yoklama→guven_hesapla + sütun izinleri'),
   (25, 'basvuru-koruma.sql',     exists (select 1 from fn where proname = 'trg_application_party_guard' and def like '%new.status is distinct from old.status%'),
                                                                                                  'party_guard status denetimi'),
   (26, 'icerik-sikayet.sql',     exists (select 1 from fn where proname = 'icerik_gizli_mi'),    'icerik_gizli_mi()'),

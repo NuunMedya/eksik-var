@@ -73,5 +73,20 @@ echo "$uyari" | grep -q 'WARNING:  guven_hesapla kurulu değil' || { echo "$uyar
 [[ "$(q $YARIM "select events_joined from public.users where username = 'sira_oyn'")" == 1 ]] || dus "uyarı dalında sayaçlar güncellenmedi"
 gec "guven_hesapla yokken yoklama 'guven_hesapla kurulu değil' uyarısı verir, sayaçlar güncellenir"
 
-su postgres -c "dropdb --if-exists $KOPYA; dropdb --if-exists $YARIM" > /dev/null 2>&1
+# 6) Eski kurulum (setup.sql göçlerden ÖNCE çalışmış, kurulum-sapma-onar.sql hiç çalışmamış): sonradan gelen sütunların
+#    izinleri eksik → envanter kurulum-sapma-onar.sql'i EKSİK göstermeli; onarım göçünden sonra 'var' (Codex bulgusu, PR #38)
+ESKI=eksikvar_eski
+yeni $ESKI
+for x in test/auth_stub.sql test/admin_stub.sql setup.sql seed_iller.sql lig-vitrini.sql odeme-kolay.sql odeme-bolustur.sql \
+         eksik-alarmi.sql gorev-arayan.sql herkese-acik.sql bos-saat.sql saat-dilimi.sql guven-vitrini.sql davet.sql \
+         koruma-duzelt.sql guven-duzelt.sql; do
+  f $ESKI $x > /dev/null 2>&1 || dus "eski kurulum hazırlanamadı ($x)"
+done
+durum() { su postgres -c "psql -X -tA -F'|' -d $ESKI -f '$PWD/envanter.sql'" | awk -F'|' '$2 == "kurulum-sapma-onar.sql" { print $3 }'; }
+[[ "$(durum)" == "EKSİK" ]] || dus "sütun izinleri eksikken envanter kurulum-sapma-onar.sql'i '$(durum)' gösteriyor"
+f $ESKI kurulum-sapma-onar.sql > /dev/null 2>&1
+[[ "$(durum)" == "var" ]] || dus "kurulum-sapma-onar.sql sonrası envanter hâlâ '$(durum)'"
+gec "envanter: sütun izinleri onarılmamış eski kurulumda kurulum-sapma-onar.sql EKSİK, onarımdan sonra var"
+
+su postgres -c "dropdb --if-exists $KOPYA; dropdb --if-exists $YARIM; dropdb --if-exists $ESKI" > /dev/null 2>&1
 echo "━━━ $n kurulum sırası testi geçti ━━━"
