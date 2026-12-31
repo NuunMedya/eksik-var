@@ -936,6 +936,16 @@ t("düzenleme farkı: gün değişince tarih satırı; yalnız açıklama/eksik 
   assert.equal(dz.alicilarMetni({ kadro: 7 }, s), "Bildirim gönderilmez · sessiz kayıt");
   assert.equal(dz.formFarki(dzEv, dzForm({ price: "0" }))[0].yeni, "Ücretsiz");
 });
+t("düzenleme farkı: yalnız hızlı katılım / mevki / hakem değişince de Kaydet açık (sessiz kayıt)", () => {
+  const ev = { ...dzEv, cat: 1, city: "İstanbul", format: "7v7", needs: { kaleci: 1, defans: 0 }, gorev: { hakem: false, medya: false }, hizli: false, offlineRegulars: 0, totalCost: null };
+  const f0 = dzForm({ cat: 1, city: "İstanbul", format: "7v7", needs: { kaleci: 1 }, gorevHakem: false, gorevMedya: false, hizli: false, offlineRegulars: "0", totalCost: "" });
+  assert.deepEqual(dz.formFarki(ev, f0), []);
+  for (const x of [{ hizli: true }, { needs: { kaleci: 2 } }, { gorevHakem: true }, { gorevMedya: true }, { offlineRegulars: "2" }, { totalCost: "2000" }]) {
+    const r = dz.formFarki(ev, { ...f0, ...x });
+    assert.equal(r.length, 1, JSON.stringify(x)); assert.equal(dz.onemliVar(r), false);
+    assert.equal(dz.alicilarMetni({ kadro: 3 }, r), "Bildirim gönderilmez · sessiz kayıt");
+  }
+});
 t("düzenleme sonucu: RPC hatasında 'duyuruldu' denmez, tekrar gönder önerilir", () => {
   assert.deepEqual(dz.kayitSonucu({ n: null, hata: { message: "x" } }), { metin: "Kaydedildi ama bildirim gönderilemedi", tekrar: true });
   assert.equal(dz.kayitSonucu({ n: 0, hata: null }).metin, "Kaydedildi · bildirim gönderilmedi");

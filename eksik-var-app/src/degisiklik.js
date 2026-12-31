@@ -26,6 +26,24 @@ export function formFarki(initial, f) {
   ekle("baslik", "Başlık", (initial.title || "").trim(), (f.title || "").trim(), false);
   const desc0 = initial.desc === "Detaylar için mesaj atabilirsin." ? "" : (initial.desc || "");
   if ((desc0 || "").trim() !== (f.desc || "").trim()) satir.push({ alan: "aciklama", etiket: "Açıklama", eski: "", yeni: "güncellendi", onemli: false });
+  // Bildirim gerektirmeyen ama kaydedilen diğer alanlar: fark sayılır (Kaydet açık kalır), sessiz kayıt
+  const acik = (v) => (v ? "açık" : "kapalı");
+  const mevki = (o) => JSON.stringify(Object.entries(o || {}).filter(([, n]) => Number(n) > 0).map(([k, n]) => [k, Number(n)]).sort());
+  if (initial.cat != null && f.cat != null && Number(initial.cat) !== Number(f.cat)) satir.push({ alan: "spor", etiket: "Spor", eski: "", yeni: "güncellendi", onemli: false });
+  if (initial.city && f.city && initial.city !== f.city) satir.push({ alan: "il", etiket: "İl", eski: initial.city, yeni: f.city, onemli: false });
+  if (mevki(initial.needs) !== mevki(f.needs)) satir.push({ alan: "mevki", etiket: "Mevkiler", eski: "", yeni: "güncellendi", onemli: false });
+  if (initial.format && f.format && initial.format !== f.format) satir.push({ alan: "format", etiket: "Format", eski: initial.format, yeni: f.format, onemli: false });
+  if ((initial.kind || "oyuncu") === "rakip") {
+    ekle("takim", "Takım", initial.teamName || "", f.teamName || "", false);
+    ekle("sahaSecimi", "Saha", initial.venueMode || "bizde", f.venueMode || "bizde", false);
+    ekle("ucretModu", "Ücret", initial.costMode || "yari_yariya", f.costMode || "yari_yariya", false);
+  }
+  if (Number(initial.offlineRegulars || 0) !== Number(f.offlineRegulars || 0)) satir.push({ alan: "duzenli", etiket: "Düzenli", eski: String(initial.offlineRegulars || 0), yeni: String(f.offlineRegulars || 0), onemli: false });
+  if (Number(initial.totalCost || 0) !== Number(f.totalCost || 0)) satir.push({ alan: "toplam", etiket: "Saha ücreti", eski: tl(initial.totalCost), yeni: tl(f.totalCost), onemli: false });
+  const g = initial.gorev || {};
+  if (f.gorevHakem != null && !!g.hakem !== !!f.gorevHakem) satir.push({ alan: "hakem", etiket: "Hakem", eski: acik(g.hakem), yeni: acik(f.gorevHakem), onemli: false });
+  if (f.gorevMedya != null && !!g.medya !== !!f.gorevMedya) satir.push({ alan: "medya", etiket: "Kameraman", eski: acik(g.medya), yeni: acik(f.gorevMedya), onemli: false });
+  if (f.hizli != null && (initial.kind || "oyuncu") !== "rakip" && !!initial.hizli !== !!f.hizli) satir.push({ alan: "hizli", etiket: "Hızlı katılım", eski: acik(initial.hizli), yeni: acik(f.hizli), onemli: false });
   return satir;
 }
 
