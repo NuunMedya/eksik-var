@@ -157,6 +157,33 @@ begin
   if v_s is null or v_s not in ('izin_yok', 'yetki_yok') then raise exception 'istemci eksik_alarm_yay çağırdı: %', v_s; end if;
   perform pg_temp.gec('iptal maçta durum yazılamaz; alarm yayını yalnız sistem/organizatör');
   perform pg_temp.yonetici();
+
+  -- 9) mevkili eksik: alarm yalnız aranan mevkiye uyan (ya da mevki seçmemiş) oyuncuya
+  insert into auth.users (phone, raw_user_meta_data) values
+    ('+905329960006', '{"full_name":"Kaan Kaleci","username":"mg_kal","city_id":"6"}'),
+    ('+905329960007', '{"full_name":"Deniz Defans","username":"mg_def","city_id":"6"}');
+  update public.users set push_token = 'ExponentPushToken[' || username || ']', notif_yakin = true, alarm_saat_bas = 0, alarm_saat_bit = 24,
+         positions = case username when 'mg_kal' then '["kaleci"]'::jsonb else '["defans"]'::jsonb end
+   where username in ('mg_kal', 'mg_def');
+  perform pg_temp.ol(org);
+  insert into public.events (organizer_id, category_id, city_id, title, venue_name, event_date, total_capacity, needed_count, price_per_person, needed_positions)
+  values (org, 1, 6, 'Kaleci Aranıyor', 'Test Saha', now() + interval '2 hours', 14, 1, 0, '{"kaleci":1}') returning id into ev_uzak;
+  perform pg_temp.yonetici();
+  insert into public.participants (event_id, user_id, position) values (ev_uzak, c, 'kaleci');
+  perform pg_temp.ol(c);
+  perform public.set_match_day_status(ev_uzak, 'gelemiyor');
+  perform pg_temp.ol(org);
+  perform public.yerine_birini_bul(ev_uzak, c);
+  perform pg_temp.yonetici();
+  if not exists (select 1 from public.notifications n join public.users u on u.id = n.user_id
+                  where u.username = 'mg_kal' and n.type = 'alarm' and n.data->>'eventId' = ev_uzak::text) then
+    raise exception 'kaleciye alarm gitmedi';
+  end if;
+  if exists (select 1 from public.notifications n join public.users u on u.id = n.user_id
+              where u.username = 'mg_def' and n.type = 'alarm' and n.data->>'eventId' = ev_uzak::text) then
+    raise exception 'mevkisi uymayan defansa alarm gitti';
+  end if;
+  perform pg_temp.gec('mevkili eksikte alarm yalnız aranan mevkiye uyan oyuncuya');
 end $testler$;
 
 do $$ begin raise notice '━━━ % maç günü testi geçti ━━━', currval('pg_temp.testno'); end $$;

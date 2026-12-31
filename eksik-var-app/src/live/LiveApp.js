@@ -48,7 +48,7 @@ import NewChatModal from "../screens/NewChatModal";
 import VolleyScreen from "../screens/VolleyScreen";
 import TennisScreen from "../screens/TennisScreen";
 import { registerForPush, onNotificationTap, denemeBildirimi, bildirimKategorileriniKur } from "../push";
-import { eylemDurumu } from "../macGunu";
+import { eylemDurumu, orgGunKartiAcik } from "../macGunu";
 import { kartDurumu } from "../bildirimIzni";
 import AuthScreen from "../screens/AuthScreen";
 import HomeScreen from "../screens/HomeScreen";
@@ -525,7 +525,7 @@ export default function LiveApp() {
           const next = cs.slice(); next.splice(idx, 1); return [updated, ...next];
         });
       },
-      onChange: async (what) => {
+      onChange: async (what, p) => {
         const { refreshChats, refreshEvents, refreshPosts, refreshOffers } = canliRef.current;
         if (what === "posts") { refreshPosts(); return; }
         if (what === "offers") { refreshOffers(); try { setNotifs(await api.listNotifications()); } catch { /* sessiz */ } return; }
@@ -533,7 +533,11 @@ export default function LiveApp() {
         try {
           if (what === "applications") { const a = await refreshApps(); await Promise.all([refreshEvents(), refreshChats(undefined, a)]); }
           else if (what === "events") await refreshEvents();
-          else if (what === "notifications") setNotifs(await api.listNotifications());
+          else if (what === "notifications") {
+            setNotifs(await api.listNotifications());
+            // "Ali gelemiyor": organizatörün açık maç günü kartı hemen güncellensin (participants yayında değil)
+            if (p && p.new && p.new.type === "gun_durumu") await refreshEvents();
+          }
         } catch { /* sessiz */ }
       },
     });
@@ -1130,7 +1134,11 @@ export default function LiveApp() {
     if ((n.type === "gorev" || n.type === "bos_saat") && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
     if (n.type === "puanlama" && evId) { setTab("home"); setView({ name: "rate", id: evId }); return; }
     if (n.type === "seri_acilamadi") { seriAc(n); return; }
-    if (n.type === "gun_durumu" && evId && events.some((e) => e.id === evId)) { setTab("home"); setView({ name: "event", id: evId }); return; }
+    if (n.type === "gun_durumu" && evId) {
+      // önbellekteki maç eski olabilir: durumu tazeleyip aç ("Yerine birini bul" düğmesi görünsün)
+      refreshEvents().catch(() => {}).finally(() => { setTab("home"); setView({ name: "event", id: evId }); });
+      return;
+    }
     if (chId && chats.some((c) => c.id === chId)) { openChat(chId); return; }
     if (evId && events.some((e) => e.id === evId)) { setTab("home"); setView({ name: "event", id: evId }); return; }
     setView({ name: "root" });
@@ -1149,6 +1157,14 @@ export default function LiveApp() {
     if (n.type === "varmisin") { const av = ev ? availabilityFor(ev) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null, pollClosed: !!(av && av.pollClosed) }); }
     return yanitDurumu(n, { ev, app: inviteAppFor(n) });
   };
+  // Organizatör maç günü kartına bakarken geliyor / geç bildirimleri bildirim üretmez: açılışta ve 60 sn'de bir tazele
+  const gunKartiAcikId = view.name === "event" && events.some((e) => e.id === view.id && e.gunDestek && orgGunKartiAcik(e)) ? view.id : null;
+  useEffect(() => {
+    if (!gunKartiAcikId) return undefined;
+    refreshEvents().catch(() => {});
+    const id = setInterval(() => { refreshEvents().catch(() => {}); }, 60000);
+    return () => clearInterval(id);
+  }, [gunKartiAcikId]);
   // Maç günü durumu (supabase/mac-gunu.sql): oyuncu cevabı ve organizatörün "Yerine birini bul"u
   const gunDurumuYaz = async (evId, durum, gecikme = null) => {
     try {
