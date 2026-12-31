@@ -5,6 +5,7 @@ import { PLAKA, ILCELER } from "../trIlIlce";
 import { metindekiIlce } from "../aramaDurum";
 import { fmtEventDate, toDateISO, chatYolu } from "../data";
 import { sikistir, BOYUT } from "../sikistir";
+import { hesapOzelOku, hesapBirlestir } from "./hesapOzel";
 
 /* ---------- eşleme yardımcıları ---------- */
 const LEVEL_TO_UI = { farketmez: "Farketmez", baslangic: "Başlangıç", orta: "Orta", ileri: "İleri" };
@@ -33,7 +34,9 @@ export const fmtDeadline = (iso) => {
   return `${d.getDate()}.${pad(d.getMonth() + 1)} ${hhmm(d)}`;
 };
 
-const USER_COLS = "id, full_name, username, bio, skill_level, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, events_organized, no_show_count, city_id, district_id, positions, fav_cat, fav_cats, cat_levels, team_name, mvp_count, is_verified, status, status_reason, suspended_until, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end, notif_basvuru, notif_mesaj, notif_hatirlatma, notif_yakin, hesap_turu, hesap_onay, alarm_gunler, alarm_saat_bas, alarm_saat_bit, alarm_tum_il, odeme_pct, odeme_sayisi, katilim_seri, guven_puani, kurucu, davet_sayisi, cities(name), districts(name)";
+// Başkalarına kapalı sütunlar (OZEL_COLS, supabase/kullanici-gizli-alanlar.sql) USER_COLS'ta OLMAMALI: yoksa her
+// profil/sohbet sorgusu 42501 alır. Kişi kendi değerlerini getProfile → me_hesap() ile okur (hesapOzel.js).
+export const USER_COLS = "id, full_name, username, bio, skill_level, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, events_organized, no_show_count, city_id, district_id, positions, fav_cat, fav_cats, cat_levels, team_name, mvp_count, is_verified, status, contact_mode, contact_scope, hesap_turu, hesap_onay, alarm_gunler, alarm_saat_bas, alarm_saat_bit, alarm_tum_il, odeme_pct, odeme_sayisi, katilim_seri, guven_puani, kurucu, davet_sayisi, cities(name), districts(name)";
 
 export function mapUser(u) {
   if (!u) return null;
@@ -278,7 +281,10 @@ export const onAuthChange = (cb) => supabase.auth.onAuthStateChange((_e, session
 export async function getProfile(uid) {
   const { data, error } = await supabase.from("users").select(USER_COLS).eq("id", uid).maybeSingle();
   if (error) throw error;
-  return mapUser(data);
+  if (!data) return null;
+  const { satir, yuklenemedi } = hesapBirlestir(data, await hesapOzelOku(supabase, uid));
+  // Gizli alanlar okunamadıysa ayarlar "yüklenemedi" kalır: varsayılan değerlerle üzerine yazılmasın diye işaretlenir
+  return { ...mapUser(satir), ayarYuklenemedi: yuklenemedi };
 }
 export async function updateSettings(uid, settings) {
   const c = settings.contact, n = settings.notif;
@@ -334,7 +340,7 @@ export async function signOutAfterDelete() {
 /* ---------- etkinlikler ---------- */
 // "*" değil: yoklama kodu gibi istemciye inmemesi gereken sütunlar yanlışlıkla çekilmesin (checkin_code bilerek yok)
 const EVENT_BASE_COLS = "id, organizer_id, category_id, city_id, district_id, title, description, venue_name, event_date, total_capacity, needed_count, filled_count, price_per_person, total_cost, skill_level, status, recurrence, recurrence_until, series_id, needed_positions, kind, team_name, format, venue_mode, venue_lat, venue_lng, cost_mode, offline_regulars, availability_asked_at, availability_poll_id, score_home, score_away, score_label, mvp_user_id, mvp_finalized_at, checkin_opened_at, completed_at, cancelled_reason, created_at, gorev_hakem, gorev_medya, hakem_id, medya_id, hizli_katilim";
-const EVENT_COLS = EVENT_BASE_COLS + ", organizer:users!organizer_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, kurucu, odeme_pct, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end), hakem:users!events_hakem_id_fkey(id, full_name, username, avatar_url), medya:users!events_medya_id_fkey(id, full_name, username, avatar_url), district:districts(name), city:cities(name)";
+const EVENT_COLS = EVENT_BASE_COLS + ", organizer:users!organizer_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, kurucu, odeme_pct, contact_mode, contact_scope), hakem:users!events_hakem_id_fkey(id, full_name, username, avatar_url), medya:users!events_medya_id_fkey(id, full_name, username, avatar_url), district:districts(name), city:cities(name)";
 
 export async function listEvents(meId, cityId) {
   const since = new Date(Date.now() - 3 * 86400000).toISOString();

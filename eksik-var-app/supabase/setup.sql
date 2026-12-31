@@ -1744,6 +1744,21 @@ grant select (id, full_name, username, bio, skill_level, avatar_url, positions, 
   no_show_count, mvp_count, is_verified, status, status_reason, suspended_until,
   contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end,
   notif_basvuru, notif_mesaj, notif_hatirlatma, notif_yakin, created_at) on public.users to authenticated;
+-- Kendi gizli alanlarım (kullanici-gizli-alanlar.sql). status_reason/suspended_until/quiet_*/notif_* sütunlarını
+-- başkalarına kapatan 2. aşama kullanici-gizli-alanlar-kapat.sql: yeni istemci yayıldıktan sonra elle çalıştırılır;
+-- setup.sql yeniden çalışırsa o dosya da yeniden çalıştırılmalı.
+create or replace function public.me_hesap() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+           'status_reason', u.status_reason, 'suspended_until', u.suspended_until,
+           'quiet_enabled', u.quiet_enabled, 'quiet_start', u.quiet_start, 'quiet_end', u.quiet_end,
+           'notif_basvuru', u.notif_basvuru, 'notif_mesaj', u.notif_mesaj,
+           'notif_hatirlatma', u.notif_hatirlatma, 'notif_yakin', u.notif_yakin)
+    from public.users u
+   where u.id = auth.uid()
+$$;
+revoke all on function public.me_hesap() from public, anon;
+grant execute on function public.me_hesap() to authenticated;
 grant update (full_name, username, bio, skill_level, avatar_url, positions, fav_cat, fav_cats, cat_levels, team_name,
   city_id, district_id, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end,
   notif_basvuru, notif_mesaj, notif_hatirlatma, notif_yakin, push_token) on public.users to authenticated;

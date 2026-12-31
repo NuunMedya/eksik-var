@@ -121,6 +121,11 @@ su postgres -c "psql -tA -d $DB -c \"select pg_get_functiondef('public.trg_event
   && echo "✓ eski dosyalar yeniden çalışınca da alarm tek kuralı (alarm_alicilari) kullanıyor" || { echo "✗ eski dosya alarm kuralını ezdi"; exit 1; }
 bash test/alarm_erisim_govde.sh
 run test/alarm_erisim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Gizli alanlar: me_hesap() (iki kez) → setup.sql yeniden → testler (2. aşama kullanici-gizli-alanlar-kapat.sql testin içinde uygulanır)
+run kullanici-gizli-alanlar.sql > /dev/null 2>&1 && run kullanici-gizli-alanlar.sql > /dev/null 2>&1 && echo "✓ kullanici-gizli-alanlar.sql iki kez sorunsuz" || run kullanici-gizli-alanlar.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run kurulum-sapma-onar.sql > /dev/null 2>&1 || run kurulum-sapma-onar.sql
+run test/gizli_alanlar_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh
 # İstemcinin çağırdığı her rpc("…") adı tek listeli kurulumda tanımlı olmalı (PGRST202 önlemi)

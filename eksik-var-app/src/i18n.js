@@ -267,6 +267,7 @@ const EN_TEXT = {
 "Yoklamayı yap": "Take roll call",
 "Bildirimler yüklenemedi": "Couldn't load notifications",
 "Tekrar dene": "Try again",
+"Ayarlar yüklenemedi": "Couldn't load settings",
 "Maç ara": "Find a match",
 "Maç iptal edildi": "Match cancelled",
 "Maç oynandı": "Match played",
