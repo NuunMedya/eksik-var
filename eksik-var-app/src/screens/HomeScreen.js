@@ -100,7 +100,7 @@ function EventCard({ ev, onOpen }) {
         ) : ev.org ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 7 }}>
             <Text style={[st.orgSatir, { marginTop: 0 }]} numberOfLines={1}>{ev.org.name}</Text>
-            <Stars value={ev.org.rating} size={9} />
+            {ev.org.count > 0 ? <Stars value={ev.org.rating} size={9} /> : null}
             <GuvenRozeti user={ev.org} small />
           </View>
         ) : null}

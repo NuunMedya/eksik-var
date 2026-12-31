@@ -875,6 +875,18 @@ export function guvenInfo(u) {
   if (p >= 75) return { puan: p, etiket: "Güvenilir", renk: C.kit, zemin: C.kitSoft, isNew: false, text: `${p}` };
   return { puan: p, etiket: "Dikkat", renk: C.danger, zemin: "rgba(208,74,74,0.12)", isNew: false, text: `${p}` };
 }
+/* Organizatör kartı "organizatör olarak" satırı. Puansızda yıldız ve "0" yok. */
+export function orgOzet(u) {
+  const count = Number((u && u.count) || 0), organized = Number((u && u.organized) || 0);
+  const duz = organized > 0 ? `${organized} maç düzenledi` : null;
+  if (count > 0) {
+    const puan = Number(u.rating || 0).toFixed(1).replace(".", ",");
+    return { puanli: true, puan, text: [`⭐ ${puan}`, `${count} oyuncu puanı`, duz].filter(Boolean).join(" · ") };
+  }
+  return { puanli: false, puan: null, text: [organized <= 3 ? "İlk maçlarından biri" : "Henüz oyuncu puanı yok", duz].filter(Boolean).join(" · ") };
+}
+// Organizatör satırı okunamıyor ya da hesap kapatılmış ("Ayrılan üye")
+export const hesapKapali = (u) => !u || u.status === "kapali";
 export const relColor = (u) => { const r = relInfo(u); return r.isNew ? C.faint : r.pct < 85 ? C.kit : C.pitch; };
 
 export function buildTeamInvite(ev, user) {
