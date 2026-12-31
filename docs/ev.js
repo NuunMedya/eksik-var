@@ -12,7 +12,10 @@
 
   function rpc(name, args) {
     return fetch(URL + "/rest/v1/rpc/" + name, { method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" }, body: JSON.stringify(args || {}) })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+      .then(function (r) {
+        if (r.ok) return r.json();
+        return r.json().catch(function () { return {}; }).then(function (j) { var e = new Error("HTTP " + r.status); e.mesaj = j && j.message; throw e; });
+      });
   }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function tarih(iso) {
@@ -52,6 +55,44 @@
     var ua = navigator.userAgent || "";
     var a = /android/i.test(ua), i = /iphone|ipad|ipod/i.test(ua);
     return (i ? "" : '<a class="btn b1" href="' + PLAY + '">Google Play\'den indir</a>') + (a ? "" : '<a class="btn b2" href="' + IOS + '">App Store\'dan indir</a>');
+  }
+
+
+  /* Uygulamasız "Varım": ad + telefon (+ mevki) → organizatöre gider (web-varim.sql). Telefon yalnız organizatöre görünür. */
+  function varimAcik(e) { return e.status === "acik" && e.kind !== "rakip" && Math.max(0, (e.needed || 0) - (e.filled || 0)) > 0; }
+  function varimFormu(e) {
+    var mev = Object.keys(e.positions || {});
+    return '<form class="varim" id="varim" novalidate>' +
+      '<div class="varim-b">Uygulaman yok mu? Buradan "Varım" de</div>' +
+      '<input id="v-ad" name="ad" autocomplete="name" maxlength="40" placeholder="Adın soyadın" required>' +
+      '<input id="v-tel" name="tel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="Telefonun (0532 123 45 67)" required>' +
+      (mev.length ? '<div class="varim-m">' + mev.map(function (k) { return '<button type="button" class="mev" data-m="' + esc(k) + '">' + esc((POS[k] || k).charAt(0).toLocaleUpperCase("tr-TR") + (POS[k] || k).slice(1)) + "</button>"; }).join("") + '<button type="button" class="mev" data-m="">Farketmez</button></div>' : "") +
+      '<button class="btn b1" id="v-gonder" type="submit">🙋 Varım</button>' +
+      '<div class="varim-n">Numaran yalnız bu maçın organizatörüyle paylaşılır; seni arayıp ya da WhatsApp\'tan yazıp kesinleştirir. Maçtan 7 gün sonra silinir. Sonra uygulamayı aynı numarayla indirirsen kaydın hesabına bağlanır.</div>' +
+      '<div class="varim-s" id="v-sonuc" role="status"></div></form>';
+  }
+  function varimBagla(id, el) {
+    var f = el.querySelector("#varim"); if (!f) return;
+    var mevki = null;
+    [].forEach.call(f.querySelectorAll(".mev"), function (b) {
+      b.addEventListener("click", function () { [].forEach.call(f.querySelectorAll(".mev"), function (x) { x.classList.remove("on"); }); b.classList.add("on"); mevki = b.getAttribute("data-m") || null; });
+    });
+    f.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var ad = f.querySelector("#v-ad").value.trim(), tel = f.querySelector("#v-tel").value.trim(), out = f.querySelector("#v-sonuc"), btn = f.querySelector("#v-gonder");
+      if (ad.length < 2) { out.className = "varim-s hata"; out.textContent = "Adını yaz."; return; }
+      if (tel.replace(/\D/g, "").length < 10) { out.className = "varim-s hata"; out.textContent = "Telefon numaranı yaz (ör. 0532 123 45 67)."; return; }
+      btn.disabled = true; btn.textContent = "Gönderiliyor…";
+      rpc("web_varim_gonder", { p_event: id, p_ad: ad, p_tel: tel, p_mevki: mevki }).then(function (r) {
+        f.innerHTML = '<div class="varim-ok">✅ ' + (r && r.durum === "zaten" ? "Bu numarayla zaten \"Varım\" demişsin." : "Organizatöre iletildi!") +
+          '<small>Organizatör seni arayıp ya da WhatsApp\'tan yazıp kesinleştirecek.' +
+          (r && r.uygulamada ? " Bu numara uygulamada kayıtlı: uygulamadan da takip edebilirsin." : " Uygulamayı indirip aynı numarayla kaydolursan maç seni bekliyor olacak.") + "</small></div>";
+      }).catch(function (e) {
+        btn.disabled = false; btn.textContent = "🙋 Varım";
+        out.className = "varim-s hata";
+        out.textContent = (e && e.mesaj) || "Gönderilemedi, biraz sonra yeniden dene.";
+      });
+    });
   }
 
   window.EV = {
@@ -105,8 +146,10 @@
           '<span class="pill">Organizatör: ' + esc(e.org) + (e.orgGuven != null ? " · 🛡️ güven " + esc(e.orgGuven) : e.orgRel != null ? " · %" + esc(e.orgRel) + " güvenilir" : "") + (e.orgKurucu ? " 🌱" : "") + "</span>" +
           (e.hakem ? '<span class="pill mor">🟣 Hakem aranıyor</span>' : "") + (e.medya ? '<span class="pill mor">🎥 Kameraman aranıyor</span>' : "") + "</div>" +
           '<p class="ev-cta-t">' + esc(basl) + "</p>" +
-          '<a class="btn b1" href="eksikvar://e/' + esc(id) + '">Uygulamada aç ve katıl</a>' + indirDugmeleri() +
+          (varimAcik(e) ? varimFormu(e) : "") +
+          '<a class="btn ' + (varimAcik(e) ? "b2" : "b1") + '" href="eksikvar://e/' + esc(id) + '">Uygulamada aç ve katıl</a>' + indirDugmeleri() +
           '<div class="meta">Uygulama yüklü değilse önce indir, sonra bu linke tekrar dokun. Başvurun organizatöre gider; onaylanınca grup sohbetine eklenirsin.</div>';
+        if (varimAcik(e)) varimBagla(id, el);
       }).catch(function () {
         el.innerHTML = '<h1>Bir maça davet edildin ⚽</h1><p>Detaylar şu an yüklenemedi; uygulamada açabilirsin.</p><a class="btn b1" href="eksikvar://e/' + esc(id) + '">Uygulamada aç</a>' + indirDugmeleri();
       });

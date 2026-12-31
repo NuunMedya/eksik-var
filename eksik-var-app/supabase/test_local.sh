@@ -96,5 +96,8 @@ run setup.sql > /dev/null 2>&1 || run setup.sql
 run hesap-silme-gercek.sql > /dev/null 2>&1 && run hesap-silme-gercek.sql > /dev/null 2>&1 && echo "✓ hesap-silme-gercek.sql iki kez sorunsuz" || run hesap-silme-gercek.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run test/hesap_silme_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Uygulamasız "Varım": web başvurusu, organizatör listesi/kararı, kayıtta bağlama (iki kez) → testler
+run web-varim.sql > /dev/null 2>&1 && run web-varim.sql > /dev/null 2>&1 && echo "✓ web-varim.sql iki kez sorunsuz" || run web-varim.sql
+run test/web_varim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh

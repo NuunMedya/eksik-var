@@ -101,7 +101,10 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and exists (select 1 from pg_trigger where tgname = 'on_auth_user_deleted')
                                  and not exists (select 1 from pg_constraint where conrelid = 'public.users'::regclass
                                                   and confrelid = 'auth.users'::regclass),
-                                                                                                 '_hesap_icerik_sil() + auth silme tetikleyicisi (FK yok)')
+                                                                                                 '_hesap_icerik_sil() + auth silme tetikleyicisi (FK yok)'),
+  (38, 'web-varim.sql',          exists (select 1 from fn where proname = 'web_varim_gonder')
+                                 and to_regclass('public.web_varim') is not null,
+                                                                                                 'web_varim tablosu + web_varim_gonder() (uygulamasız Varım)')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;
