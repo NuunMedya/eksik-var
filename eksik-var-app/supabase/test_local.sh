@@ -103,5 +103,9 @@ run test/web_varim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run posts-guncelle-mvp.sql > /dev/null 2>&1 && run posts-guncelle-mvp.sql > /dev/null 2>&1 && echo "✓ posts-guncelle-mvp.sql iki kez sorunsuz" || run posts-guncelle-mvp.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run test/posts_mvp_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Düzenleme bildirimi: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (ezilmemeli) → testler
+run duzenleme-bildirim.sql > /dev/null 2>&1 && run duzenleme-bildirim.sql > /dev/null 2>&1 && echo "✓ duzenleme-bildirim.sql iki kez sorunsuz" || run duzenleme-bildirim.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/duzenleme_bildirim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh

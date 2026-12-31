@@ -1,0 +1,36 @@
+# Maç düzenleme: "Neler değişti" alt sayfası — değişiklik yoksa Kaydet soluk; yalnız başlık değişince sessiz kayıt.
+# Çalıştırma (demo modu, emülatör + development build açıkken):
+#   maestro test -e APP_ID=<uygulama kimliği> .maestro/duzenle-neler-degisti.yaml
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Pazar Ligi Maçı"          # SEED_EVENTS içinde demo kullanıcının kendi maçı
+- scrollUntilVisible:
+    element: "Düzenle"
+- tapOn: "Düzenle"
+- tapOn:
+    id: "create-next"
+- tapOn:
+    id: "create-next"
+- tapOn:
+    id: "create-save"
+- assertVisible:
+    id: "duzenle-neler-degisti"
+- assertVisible: "Değişiklik yok"
+- tapOn: "Vazgeç"
+- tapOn: "Geri"
+- tapOn: "Geri"
+- tapOn:
+    id: "create-title"
+- eraseText
+- inputText: "Pazar Ligi Rövanş"
+- hideKeyboard
+- tapOn:
+    id: "create-next"
+- tapOn:
+    id: "create-next"
+- tapOn:
+    id: "create-save"
+- assertVisible: "Bildirim gönderilmez · sessiz kayıt"
+- tapOn:
+    id: "duzenle-kaydet"
