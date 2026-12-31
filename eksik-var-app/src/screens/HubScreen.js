@@ -23,7 +23,7 @@ const OYUNLAR = [
   { key: "tenis",    emoji: "🎾", renk: "#7A5800", title: "Duvar Rallisi",  desc: "Ralli" },
 ];
 
-export default function HubScreen({ onGo, user }) {
+export default function HubScreen({ onGo, user, rozetler = {} }) {
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
       <View style={st.header}>
@@ -41,6 +41,11 @@ export default function HubScreen({ onGo, user }) {
               <Text style={st.satirBaslik}>{t(k.title)}</Text>
               <Text style={st.satirAlt}>{t(k.desc)}</Text>
             </View>
+            {rozetler[k.key] > 0 && (
+              <View style={st.sayiRozet} testID={`hub-rozet-${k.key}`} accessibilityLabel={`${rozetler[k.key]} cevap bekliyor`}>
+                <Text style={st.sayiRozetText}>{rozetler[k.key]}</Text>
+              </View>
+            )}
             <Ionicons name="chevron-forward" size={18} color={C.gray} />
           </TouchableOpacity>
         ))}
@@ -64,6 +69,8 @@ export default function HubScreen({ onGo, user }) {
 }
 
 const mkSt = () => StyleSheet.create({
+  sayiRozet: { backgroundColor: C.kit, borderRadius: 999, minWidth: 22, height: 22, paddingHorizontal: 6, alignItems: "center", justifyContent: "center" },
+  sayiRozetText: { color: C.isDark ? C.chalk : "#fff", fontSize: 12, fontWeight: "900" },
   header: { backgroundColor: C.turf, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16 },
   bolum: { fontSize: 11, fontWeight: "900", letterSpacing: 1, color: C.turfText, marginTop: 16, marginBottom: 8, marginLeft: 4 },
   satir: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 12, marginBottom: 8 },

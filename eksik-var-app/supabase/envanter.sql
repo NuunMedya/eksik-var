@@ -88,7 +88,10 @@ iz(sira, dosya, var_mi, aciklama) as (values
   (34, 'mac-gunu.sql',           exists (select 1 from fn where proname = 'set_match_day_status')
                                  and exists (select 1 from fn where proname = 'send_event_reminders' and def like '%mac_gunu%'),
                                                                                                  'set_match_day_status() + send_event_reminders()'),
-  (35, 'puan-yorum-koruma.sql',  exists (select 1 from fn where proname = 'public_reviews')
+  (35, 'eksik-duzenle.sql',      exists (select 1 from fn where proname = 'trg_event_eksik_durum')
+                                 and exists (select 1 from pg_trigger where tgname = 'event_eksik_alarm' and tgrelid = 'public.events'::regclass),
+                                                                                                 'event_eksik_durum + event_eksik_alarm tetikleyicileri'),
+  (36, 'puan-yorum-koruma.sql',  exists (select 1 from fn where proname = 'public_reviews')
                                  and exists (select 1 from information_schema.columns where table_schema = 'public'
                                               and table_name = 'reports' and column_name = 'rating_id')
                                  and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ratings'

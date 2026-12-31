@@ -17,7 +17,7 @@ import { buildWeeklyDigest, buildDigestShare } from "./badges";
 import { useDeepLink } from "./deeplink";
 import { copyText } from "./clipboard";
 import { pickPhoto } from "./avatar";
-import { addToCalendar } from "./calendar";
+import { addToCalendar, takvimIzniUyarisi } from "./calendar";
 import { Linking } from "react-native";
 import { t, onLangChange } from "./i18n";
 import { saveTheme, saveLang } from "./prefs";
@@ -46,6 +46,7 @@ import PenaltyScreen from "./screens/PenaltyScreen";
 import KadroDeneScreen from "./screens/KadroDeneScreen";
 import OyunSalonuScreen from "./screens/OyunSalonuScreen";
 import MaclarimScreen from "./screens/MaclarimScreen";
+import { maclarimBolumleri } from "./maclarim";
 import BasketScreen from "./screens/BasketScreen";
 import OffersScreen from "./screens/OffersScreen";
 import ClubBoardScreen from "./screens/ClubBoardScreen";
@@ -877,7 +878,7 @@ export default function DemoApp() {
   /* --- takvim & yol tarifi --- */
   const calendarFor = async (ev) => {
     try { await addToCalendar(ev); showToast(t("Takvime eklendi · maçtan 2 saat önce hatırlatır 📅")); }
-    catch (e) { const m = String(e && e.message); showToast(m.includes("TARIH_YOK") ? "Bu etkinliğin tarih bilgisi yok" : m.includes("IZIN_YOK") ? "Takvim izni verilmedi" : "Takvime eklenemedi"); }
+    catch (e) { const m = String(e && e.message); if (m.includes("IZIN_YOK")) takvimIzniUyarisi(t); else showToast(m.includes("TARIH_YOK") ? "Bu etkinliğin tarih bilgisi yok" : "Takvime eklenemedi"); }
   };
   const directionsFor = (ev) => yolSec(ev.venue || t("Saha"), ev.venueLat, ev.venueLng, `${ev.venue || ""} ${ev.city || user.city}`);
 
@@ -1041,7 +1042,7 @@ export default function DemoApp() {
           )}
 
           {/* ayarlar kaplama */}
-          {view.name === "hub" && <HubScreen user={user} onGo={hubGo} />}
+          {view.name === "hub" && <HubScreen user={user} onGo={hubGo} rozetler={{ maclarim: maclarimBolumleri(events, apps).bekleyenSayi }} />}
           {view.name === "penalti" && <PenaltyScreen onBack={() => setView({ name: "hub" })} />}
           {view.name === "basket" && <BasketScreen onBack={() => setView({ name: "hub" })} />}
           {view.name === "arena" && <ArenaScreen onBack={() => setView({ name: "hub" })} />}
@@ -1072,7 +1073,8 @@ export default function DemoApp() {
             onCreateTeam={() => showToast(t("Takım kurma canlı modda 🛡"))} />}
           {view.name === "voleybol" && <VolleyScreen onBack={() => setView({ name: "hub" })} />}
           {view.name === "tenis" && <TennisScreen onBack={() => setView({ name: "hub" })} />}
-          {view.name === "maclarim" && <MaclarimScreen events={events} onBack={() => setView({ name: "hub" })} onOpen={(id) => { setTab("home"); setView({ name: "event", id }); }} />}
+          {view.name === "maclarim" && <MaclarimScreen events={events} apps={apps} ratedIds={ratedEvents} onBack={() => setView({ name: "hub" })} onOpen={(id) => { setTab("home"); setView({ name: "event", id }); }}
+            onAcceptInvite={confirmJoin} onDeclineInvite={declineInvite} onBrowse={() => { setHomeKind("oyuncu"); setTab("home"); setView({ name: "root" }); }} onCreate={() => setView({ name: "create" })} />}
           {view.name === "oyunlar" && <OyunSalonuScreen onBack={() => setView({ name: "hub" })} onGo={hubGo} />}
           {view.name === "kadroDene" && <KadroDeneScreen onSearch={async (q) => searchUsers(q)} meName={user.name} onBack={() => setView({ name: "hub" })} />}
           {view.name === "settings" && (
