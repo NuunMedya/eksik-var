@@ -135,7 +135,9 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and not has_column_privilege('authenticated', 'public.conversation_members', 'role', 'INSERT')
                                  and has_column_privilege('authenticated', 'public.conversation_members', 'last_read_message_id', 'UPDATE')
                                  and exists (select 1 from fn where proname = 'pin_message' and def like '%gecersiz%'),
-                                                                                                 'conversation_members role/conversation_id kilitli + pin_message aynı sohbet denetimi')
+                                                                                                 'conversation_members role/conversation_id kilitli + pin_message aynı sohbet denetimi'),
+  (46, 'lansman-paneli.sql',     exists (select 1 from fn where proname = 'admin_lansman'),
+                                                                                                 'admin_lansman() (yönetim → Özet: lansman paneli)')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;

@@ -40,6 +40,24 @@
   nav button.on{background:var(--pitch);color:#fff}
   main{max-width:1080px;margin:0 auto;padding:18px}
   .cardrow{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+  /* ---- lansman paneli ---- */
+  .lansman{margin-top:22px;display:grid;gap:14px}
+  .lbox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .lbox h3{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+  .kota{margin-bottom:12px}.kota:last-child{margin-bottom:0}
+  .kota-ust{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}
+  .kota-cubuk{height:10px;background:#EEF4EF;border-radius:999px;overflow:hidden}
+  .kota-cubuk i{display:block;height:100%;background:var(--turf);border-radius:999px}
+  .kota-cubuk i.uyar{background:var(--amber)}.kota-cubuk i.tehlike{background:var(--red)}
+  .gunler{display:grid;grid-template-columns:repeat(14,1fr);gap:4px;align-items:end;height:120px;margin-top:4px}
+  .gun{display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:2px}
+  .gun i{display:block;border-radius:4px 4px 0 0;min-height:2px}
+  .gun .u{background:var(--turf)}.gun .l{background:#7FB8A0}
+  .gun-et{display:grid;grid-template-columns:repeat(14,1fr);gap:4px;font-size:10px;color:var(--muted);text-align:center;margin-top:4px}
+  .lejant{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:8px}.lejant b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+  .ltablo{width:100%;border-collapse:collapse;font-size:14px}.ltablo td,.ltablo th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:left}
+  .ltablo th{font-size:12px;color:var(--muted);font-weight:700}.ltablo td.s{text-align:right;font-variant-numeric:tabular-nums}
+  .not{font-size:12px;color:var(--muted);margin-top:8px}.not a{color:var(--turf)}
   .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
   .stat b{font-size:28px;display:block}
   .stat span{color:var(--muted);font-size:13px}
@@ -275,7 +293,44 @@ async function loadStats(){
     ${card(k.reports_pending, "Bekleyen şikâyet", true)} ${card(k.disputes_pending, "Yoklama itirazı", true)}
     ${card(k.suspended, "Askıda hesap", true)} ${card(k.banned, "Banlı hesap")}
     ${card(k.onay_bekleyen, "Onay bekleyen hesap", true)}
-  </div>`;
+  </div><div class="lansman" id="lansman"><div class="empty">Lansman verileri yükleniyor…</div></div>`;
+  loadLansman();
+}
+
+/* ---------- LANSMAN PANELİ (supabase/lansman-paneli.sql) ---------- */
+async function loadLansman(){
+  const el = $("lansman"); if (!el) return;
+  const { data, error } = await db.rpc("admin_lansman");
+  if (error) { el.innerHTML = /admin_lansman/.test(error.message || "") ? '<div class="empty">Lansman paneli için supabase/lansman-paneli.sql henüz çalıştırılmadı.</div>' : `<div class="empty">Lansman verisi alınamadı: ${esc(error.message)}</div>`; return; }
+  const d = data || {}, g = d.gunler || [], k = d.kota || {}, top = d.toplam || {};
+  const yuzde = (a, b) => (a == null || !b) ? null : Math.min(100, Math.round(a * 100 / b));
+  const kotaSatir = (ad, mb, sinir) => { const p = yuzde(mb, sinir); if (p == null) return "";
+    const sinif = p >= 85 ? "tehlike" : p >= 65 ? "uyar" : "";
+    return `<div class="kota"><div class="kota-ust"><span>${ad}</span><b>${mb} / ${sinir} MB · %${p}</b></div><div class="kota-cubuk"><i class="${sinif}" style="width:${Math.max(p,1)}%"></i></div></div>`; };
+  const enCok = Math.max(1, ...g.map(x => Math.max(x.uye, x.ilan)));
+  const gunAd = (iso) => { const t = new Date(iso + "T12:00:00"); return t.getDate() + "/" + (t.getMonth() + 1); };
+  const sonGun = g[g.length - 1] || {};
+  el.innerHTML = `
+    <div class="cardrow">
+      <div class="stat"><b>${top.uye ?? 0}</b><span>Aktif üye</span></div>
+      <div class="stat"><b>${top.uye_7g ?? 0}</b><span>Son 7 günde katılan</span></div>
+      <div class="stat"><b>${top.acik_ilan ?? 0}</b><span>Yaklaşan açık ilan</span></div>
+      <div class="stat"><b>${top.push_acik ?? 0}</b><span>Bildirimi açık üye</span></div>
+      <div class="stat"><b>${sonGun.web ?? 0}</b><span>Bugün web'den "Varım"</span></div>
+    </div>
+    <div class="lbox"><h3>Son 14 gün</h3>
+      <div class="gunler">${g.map(x => `<div class="gun" title="${esc(x.gun)} · ${x.uye} üye · ${x.ilan} ilan · ${x.dolan} dolan · ${x.web} web Varım"><i class="u" style="height:${x.uye*100/enCok}%"></i><i class="l" style="height:${x.ilan*100/enCok}%"></i></div>`).join("")}</div>
+      <div class="gun-et">${g.map(x => `<span>${gunAd(x.gun)}</span>`).join("")}</div>
+      <div class="lejant"><span><b style="background:var(--turf)"></b>Yeni üye</span><span><b style="background:#7FB8A0"></b>Açılan ilan</span><span>Dolan maç (14 gün): <strong>${g.reduce((a,x)=>a+x.dolan,0)}</strong></span><span>Web "Varım" (14 gün): <strong>${g.reduce((a,x)=>a+x.web,0)}</strong></span></div>
+    </div>
+    <div class="lbox"><h3>Şehirler</h3>
+      ${(d.sehirler||[]).length ? `<table class="ltablo"><tr><th>Şehir</th><th class="s">Üye</th><th class="s">Açık ilan</th></tr>${d.sehirler.map(c => `<tr><td>${esc(c.sehir)}</td><td class="s">${c.uye}</td><td class="s">${c.acik}</td></tr>`).join("")}</table>` : '<div class="empty">Henüz şehir verisi yok.</div>'}
+    </div>
+    <div class="lbox"><h3>Ücretsiz plan kotası</h3>
+      ${kotaSatir("Veritabanı", k.db_mb, k.db_sinir_mb)}
+      ${kotaSatir("Dosya deposu (fotoğraf, dekont, ses)", k.dosya_mb, k.dosya_sinir_mb)}
+      <div class="not">Aylık veri trafiği (5 GB) buradan okunamaz; Ekim'deki duraklamanın sebebi oydu. Lansman haftası her gün <a href="https://supabase.com/dashboard/project/rxmngndtwndqbmlljhth/usage" target="_blank" rel="noopener">Supabase → Usage</a> sayfasına bakın; %80'i geçerse o ay için Pro plana geçmek projeyi durmaktan korur.</div>
+    </div>`;
 }
 
 /* ---------- ŞİKÂYETLER ---------- */

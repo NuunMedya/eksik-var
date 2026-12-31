@@ -149,6 +149,9 @@ for ad in alarm_pencerede alarm_alicilari; do
   [[ "$(tanim $ad alarm-erisim.sql)" == "$(tanim $ad alarm-hafta-sonu.sql)" && "$(tanim $ad alarm-erisim.sql)" != "$(printf '' | md5sum)" ]] \
     && echo "✓ $ad() alarm-erisim.sql ve alarm-hafta-sonu.sql'de aynı" || { echo "✗ $ad() tanımları farklı"; exit 1; }
 done
+# Lansman paneli: admin_lansman() (iki kez) → testler
+run lansman-paneli.sql > /dev/null 2>&1 && run lansman-paneli.sql > /dev/null 2>&1 && echo "✓ lansman-paneli.sql iki kez sorunsuz" || run lansman-paneli.sql
+run test/lansman_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh
 # İstemcinin çağırdığı her rpc("…") adı tek listeli kurulumda tanımlı olmalı (PGRST202 önlemi)
