@@ -536,6 +536,31 @@ t("arama: belirtme eki ve ilçe önerileri", () => {
   assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
   assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
 });
+t("derin bağlantı doğrulama dosyaları app.json ile uyumlu (docs/ canlı, site/ yedek)", () => {
+  const app = JSON.parse(fs.readFileSync(path.join(here, "../app.json"), "utf8")).expo;
+  const bid = app.ios.bundleIdentifier, pkg = app.android.package;
+  const host = app.ios.associatedDomains.find((x) => x.startsWith("applinks:")).slice(9);
+  const onekler = app.android.intentFilters.flatMap((f) => f.data).filter((x) => x.host === host).map((x) => x.pathPrefix);
+  assert.ok(onekler.includes("/e/") && onekler.includes("/d/"));
+  const kok = path.join(here, "../..");
+  assert.equal(fs.readFileSync(path.join(kok, "docs/CNAME"), "utf8").trim(), host);
+  assert.ok(fs.existsSync(path.join(kok, "docs/.nojekyll")), "GitHub Pages .well-known'ı yayınlasın");
+  for (const yer of ["docs", "site"]) {
+    const aasa = JSON.parse(fs.readFileSync(path.join(kok, yer, ".well-known/apple-app-site-association"), "utf8"));
+    const det = aasa.applinks.details;
+    assert.ok(det.length >= 1, yer);
+    for (const dd of det) {
+      for (const id of [...(dd.appIDs || []), dd.appID].filter(Boolean)) assert.match(id, new RegExp("^[A-Z0-9]{10}\\." + bid.replace(/\./g, "\\.") + "$"), yer + " appID");
+      const yollar = (dd.components || []).map((c) => c["/"]);
+      for (const o of onekler) { assert.ok(yollar.includes(o + "*"), yer + " components " + o); assert.ok(dd.paths.includes(o + "*"), yer + " paths " + o); }
+    }
+    const al = JSON.parse(fs.readFileSync(path.join(kok, yer, ".well-known/assetlinks.json"), "utf8"));
+    assert.equal(al[0].target.package_name, pkg, yer + " assetlinks paket");
+    assert.ok(al[0].relation.includes("delegate_permission/common.handle_all_urls"));
+    assert.ok(al[0].target.sha256_cert_fingerprints.length >= 1);
+  }
+  assert.ok(/^\/d\/\*\s/m.test(fs.readFileSync(path.join(kok, "site/_redirects"), "utf8")), "site/_redirects /d/*");
+});
 t("hizliUygun: sunucuyla aynı eşik (en az 5 maç, yumuşatılmış %85)", () => {
   assert.equal(d.hizliUygun({ joined: 9, noShow: 1 }), true);    // 13/14 = %93
   assert.equal(d.hizliUygun({ joined: 5, noShow: 3 }), false);    // 9/12 = %75
@@ -704,6 +729,23 @@ t("bildirim şeridi: kapatılınca 7 gün gizli, izinliyken hiç yok", () => {
   assert.equal(bi.seritGoster("sorulmadi", "bozuk", now), true);
   assert.equal(bi.seritGoster("izinli", null, now), false);
   assert.equal(bi.seritGoster("hata", null, now), false);
+});
+const mk = await import("../src/maskele.js");
+t("maskele: Sentry olaylarında telefon, e-posta ve IBAN gizlenir", () => {
+  for (const tel of ["+90 532 123 45 67", "+905321234567", "0532 123 45 67", "05321234567", "905321234567", "532-123-45-67"]) assert.equal(mk.maskeleMetin(`giriş ${tel} başarısız`), "giriş [telefon] başarısız", tel);
+  assert.equal(mk.maskeleMetin("ali.veli+x@ornek.com.tr hata"), "[eposta] hata");
+  assert.equal(mk.maskeleMetin("IBAN: TR12 0006 4000 0011 2345 6789 01"), "IBAN: [iban]");
+  assert.equal(mk.maskeleMetin("event 1234 için kadro 14/14"), "event 1234 için kadro 14/14");
+  const e = mk.maskeleOlay({ message: "otp +905321234567", user: { id: "u-1", phone: "+905321234567", email: "a@b.co" },
+    exception: { values: [{ value: "a@b.co bulunamadı" }] }, extra: { phone: "x", body: { tel: "05321234567", n: 3 } },
+    request: { url: "https://x.supabase.co/rest/v1/users?phone=eq.%2B905321234567&email=eq.a@b.co" },
+    breadcrumbs: [{ message: "sms 0532 123 45 67" }] });
+  assert.deepEqual(e.user, { id: "u-1" });
+  assert.equal(e.message, "otp [telefon]"); assert.equal(e.exception.values[0].value, "[eposta] bulunamadı");
+  assert.equal(e.extra.phone, "[gizli]"); assert.equal(e.extra.body.tel, "[gizli]"); assert.equal(e.extra.body.n, 3);
+  assert.ok(!e.request.url.includes("a@b.co")); assert.ok(!e.request.url.includes("5321234567"), e.request.url); assert.equal(e.breadcrumbs[0].message, "sms [telefon]");
+  assert.equal(mk.maskeleBreadcrumb({ category: "fetch", data: { url: "/auth/v1/otp", phone: "+905321234567" } }).data.phone, "[gizli]");
+  assert.equal(mk.maskeleOlay(null), null);
 });
 t("Ücret: yeni ilan boş başlar, seçim yapılmadan Devam pasif (priceMissing)", () => {
   const src = fs.readFileSync(path.join(here, "../src/screens/CreateScreen.js"), "utf8");
