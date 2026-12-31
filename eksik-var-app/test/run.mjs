@@ -830,4 +830,44 @@ t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () =>
   assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
   assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
 });
+const dz = await import("../src/degisiklik.js");
+const dzEv = { id: "e1", dateISO: "2027-01-07", time: "20:00", venue: "Moda Arena", district: "Kadıköy", price: 150, capacity: 14, needed: 3, level: "Orta", title: "Perşembe maçı", desc: "Detaylar için mesaj atabilirsin." };
+const dzForm = (x = {}) => ({ dateISO: "2027-01-07", time: "20:00", venue: "Moda Arena", district: "Kadıköy", price: "150", capacity: "14", needed: "3", level: "Orta", title: "Perşembe maçı", desc: "", ...x });
+t("düzenleme farkı: değişiklik yoksa boş, mapEvent varsayılan açıklaması fark sayılmaz", () => {
+  assert.deepEqual(dz.formFarki(dzEv, dzForm()), []);
+  assert.equal(dz.alicilarMetni({ kadro: 7 }, []), "Değişiklik yok");
+});
+t("düzenleme farkı: saat aynı gün → 'Saat 20:00 → 21:00', ücret ve saha önemli", () => {
+  const f = dz.formFarki(dzEv, dzForm({ time: "21:00", price: "120", venue: "Fenerbahçe Halı Saha" }));
+  assert.deepEqual(f.map((r) => [r.etiket, r.eski, r.yeni, r.onemli]), [["Saat", "20:00", "21:00", true], ["Saha", "Moda Arena", "Fenerbahçe Halı Saha", true], ["Ücret", "150₺", "120₺", true]]);
+  assert.equal(dz.alicilarMetni({ kadro: 7, bekleyen: 2, yedek: 1 }, f), "Bildirim gidecek: 7 kadro + 2 bekleyen + 1 yedek");
+  assert.equal(dz.alicilarMetni({ kadro: 0, bekleyen: 0, yedek: 0 }, f), "Şu an bildirim gidecek kimse yok");
+  assert.equal(dz.alicilarMetni(null, f), "Kadroya, bekleyenlere ve yedeklere bildirim gidecek");
+});
+t("düzenleme farkı: gün değişince tarih satırı; yalnız açıklama/eksik → sessiz kayıt", () => {
+  const f = dz.formFarki(dzEv, dzForm({ dateISO: "2027-01-08" }));
+  assert.deepEqual([f[0].etiket, f[0].eski, f[0].yeni], ["Tarih", "07.01 20:00", "08.01 20:00"]);
+  const s = dz.formFarki(dzEv, dzForm({ desc: "Krampon getirin", needed: "2" }));
+  assert.equal(dz.onemliVar(s), false);
+  assert.equal(dz.alicilarMetni({ kadro: 7 }, s), "Bildirim gönderilmez · sessiz kayıt");
+  assert.equal(dz.formFarki(dzEv, dzForm({ price: "0" }))[0].yeni, "Ücretsiz");
+});
+t("düzenleme sonucu: RPC hatasında 'duyuruldu' denmez, tekrar gönder önerilir", () => {
+  assert.deepEqual(dz.kayitSonucu({ n: null, hata: { message: "x" } }), { metin: "Kaydedildi ama bildirim gönderilemedi", tekrar: true });
+  assert.equal(dz.kayitSonucu({ n: 0, hata: null }).metin, "Kaydedildi · bildirim gönderilmedi");
+  assert.equal(dz.kayitSonucu({ n: 10, hata: null }).metin, "Kaydedildi · 10 kişiye duyuruldu");
+  assert.equal(dz.kayitSonucu({ n: null, hata: null }).metin, "Değişiklikler kaydedildi · kadroya duyuruldu");   // eski sunucu
+  assert.equal(dz.kayitSonucu({ n: 3, hata: null }).metin.includes("duyuruldu"), true);
+});
+t("'Değişti' rozeti: yalnız son 24 saatte saati/sahası değişen maçlar", () => {
+  const now = Date.parse("2027-01-07T12:00:00Z");
+  const n = (id, deg, saatOnce) => ({ at: new Date(now - saatOnce * 3600000).toISOString(), data: { kind: "degisiklik", eventId: id, degisiklik: deg } });
+  const m = dz.degisenMaclar([
+    n("a", { event_date: { eski: 1, yeni: 2 } }, 2),
+    n("b", { price_per_person: { eski: 150, yeni: 120 } }, 2),
+    n("c", { venue_name: { eski: "x", yeni: "y" } }, 30),
+    { at: new Date(now).toISOString(), data: { eventId: "d" } },
+  ], now);
+  assert.deepEqual(m, { a: true });
+});
 console.log(`\n${n} test geçti`);

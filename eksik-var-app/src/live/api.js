@@ -1041,7 +1041,20 @@ export async function updateEvent(eventId, f) {
     hizli_katilim: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
   }).eq("id", eventId);
   if (error) throw error;
-  await supabase.rpc("event_updated_notice", { p_event: eventId });
+  return notifyEventUpdate(eventId);
+}
+// Düzenleme bildirimi: farkı sunucu hesaplar (duzenleme-bildirim.sql). Atmaz; { n, hata } döner.
+// n: bildirim giden kişi sayısı (0 = önemli değişiklik yok, sessiz kayıt); eski sunucuda (dönüş void) null.
+export async function notifyEventUpdate(eventId) {
+  const { data, error } = await supabase.rpc("event_updated_notice", { p_event: eventId });
+  if (error) return { n: null, hata: error };
+  return { n: typeof data === "number" ? data : null, hata: null };
+}
+// Kaydetmeden önce: bildirimin kaç kişiye gideceği { kadro, bekleyen, yedek }. RPC yoksa/hata: null.
+export async function eventUpdateAudience(eventId) {
+  const { data, error } = await supabase.rpc("event_update_audience", { p_event: eventId });
+  if (error || !data) return null;
+  return { kadro: Number(data.kadro) || 0, bekleyen: Number(data.bekleyen) || 0, yedek: Number(data.yedek) || 0 };
 }
 export async function davetKaydet(kod) {
   const { data, error } = await supabase.rpc("davet_kaydet", { p_kod: kod });
