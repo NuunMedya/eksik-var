@@ -5,7 +5,7 @@
 -- Not: bazı eski düzeltmeler (yetki-anon, koruma-duzelt, guven-duzelt) sonradan setup.sql / guven-vitrini.sql'e
 -- katıldı; izleri o dosyalarla birlikte "var" görünür — bu doğrudur, ayrıca çalıştırmak gerekmez. Aynı nedenle
 -- setup.sql'in güncel hâli yeniden çalıştırılmış bir projede yetki-anon, yoklama-kodu, basvuru-koruma, katilim-gizlilik,
--- kadro-kilit, seri-devam, iptal-bildirim ve teklif-koruma da "var" görünür (setup.sql bu düzeltmeleri içerir).
+-- kadro-kilit, seri-devam, iptal-bildirim, teklif-koruma ve mac-gunu da "var" görünür (setup.sql bu düzeltmeleri içerir).
 
 -- 1) Üç kritik nesne (güven puanı ve kısaltılmış organizatör adı bunlara bağlı)
 select
@@ -79,7 +79,10 @@ iz(sira, dosya, var_mi, aciklama) as (values
   (31, 'iptal-bildirim.sql',     exists (select 1 from fn where proname = '_iptal_bildir'),      '_iptal_bildir()'),
   (32, 'teklif-koruma.sql',      exists (select 1 from fn where proname = 'offer_karari' and def like '%is distinct from (old.kind%')
                                  and not has_column_privilege('authenticated', 'public.offers', 'team_id', 'UPDATE'),
-                                                                                                 'offer_karari kimlik denetimi + yalnız status güncellenir')
+                                                                                                 'offer_karari kimlik denetimi + yalnız status güncellenir'),
+  (33, 'mac-gunu.sql',           exists (select 1 from fn where proname = 'set_match_day_status')
+                                 and exists (select 1 from fn where proname = 'send_event_reminders' and def like '%mac_gunu%'),
+                                                                                                 'set_match_day_status() + send_event_reminders()')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;

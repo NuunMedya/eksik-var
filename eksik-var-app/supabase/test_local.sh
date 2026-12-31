@@ -73,5 +73,10 @@ run test/katilim_gizlilik_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run teklif-koruma.sql > /dev/null 2>&1 && run teklif-koruma.sql > /dev/null 2>&1 && echo "✓ teklif-koruma.sql iki kez sorunsuz" || run teklif-koruma.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run test/teklif_koruma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Maç günü durumu + hatırlatma: göç iki kez (yeniden çalıştırılabilir) → setup.sql ve eksik-alarmi.sql yeniden (ezilmemeli) → testler
+run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "✓ mac-gunu.sql iki kez sorunsuz" || run mac-gunu.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
+run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh

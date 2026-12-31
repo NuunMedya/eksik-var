@@ -57,3 +57,4 @@ hizli-katilim.sql
 seri-devam.sql
 iptal-bildirim.sql
 teklif-koruma.sql
+mac-gunu.sql               # eksik-alarmi.sql'den SONRA (eksik_alarm_yay alarm tercihlerini okur)
