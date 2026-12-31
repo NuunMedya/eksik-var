@@ -642,36 +642,39 @@ export default function LiveApp() {
 
   /* ---------- akışlar ---------- */
   const applyingRef = useRef(false);          // çift dokunuş kilidi (başvuru)
+  // Dönüş (ApplySheet için): "ok" | "ag" (bağlantı koptu — sayfa açık, not korunur) | "dolu" (son yer gitti — sayfa
+  // yedek düğmesi gösterir) | "hata" (toast gösterildi, sayfa açık) | "mesgul" (önceki istek sürüyor)
   const applyToEvent = async (ev, note, position = null) => {
-    if (applyingRef.current) return;
+    if (applyingRef.current) return "mesgul";
     applyingRef.current = true;
     try {
       const r = await api.applyToEvent(meId, ev.id, note, position);
       olay("basvuru", { brans: ev.cat, mevki: position || null, ucretli: ev.price > 0, hizli: r.status === "onaylandi" });
       if (r.status === "onaylandi") {          // hızlı katılım: sunucu onaysız kadroya aldı (supabase/hizli-katilim.sql)
-        const a = await refreshApps();
-        await Promise.all([refreshEvents(), refreshChats(undefined, a)]);
+        const a = await refreshApps().catch(() => null);
+        await Promise.all([refreshEvents(), refreshChats(undefined, a || undefined)]).catch(() => {});
         setView({ name: "event", id: ev.id });
         showToast(t("Kadrodasın 🎉 · yerin kesin"));
         setTimeout(askPush, 1200);
-        return;
+        return "ok";
       }
-      const a = await refreshApps();
-      await refreshChats(undefined, a);
+      // Başvuru sunucuya yazıldı: liste yenilemesi düşse bile sayfa kapanır (aksi hâlde tekrar denemek çift başvuru olur)
+      const a = await refreshApps().catch(() => null);
+      await refreshChats(undefined, a || undefined).catch(() => {});
       // Maç ekranında kal: "Başvuru durumu" kartı güncellenir; sohbet kartın içinden ikincil bağlantı
       setView({ name: "event", id: ev.id });
       showToast(t("Başvurun iletildi 👋"));
+      return "ok";
     } catch (e) {
       const m = String((e && e.message) || e).trim();
-      if (m === "kadro_dolu" && ev.kind !== "rakip") {   // son yer az önce gitti → yedek önerisi
+      if (m === "kadro_dolu" && ev.kind !== "rakip") {   // son yer az önce gitti → sayfada yedek önerisi
         hata(e);
-        setView({ name: "event", id: ev.id });
         await refreshEvents().catch(() => {});
-        Alert.alert(t("Bu maç az önce doldu"), t("Yedek listesine girersen yer açılınca ilk sana teklif gider."), [
-          { text: t("Vazgeç"), style: "cancel" },
-          { text: t("Yedek ol"), onPress: () => setWaitEvent(ev) },
-        ]);
-      } else fail(e);
+        return "dolu";
+      }
+      if (agHatasi(e)) { hata(e); return "ag"; }         // sayfa içinde "Bağlantı koptu — notun duruyor" gösterilir
+      fail(e);
+      return "hata";
     }
     finally { applyingRef.current = false; }
   };
@@ -1690,6 +1693,7 @@ export default function LiveApp() {
           <ApplySheet visible={view.name === "apply"} ev={applyEvent}
             onClose={() => applyEvent && setView({ name: "event", id: applyEvent.id })}
             myPositions={me.positions || []} me={me}
+            onYedek={(ev) => { setView({ name: "event", id: ev.id }); setWaitEvent(ev); }}
             onSend={(note, position) => applyEvent && applyToEvent(applyEvent, note, position)} />
         </View>
       </SafeAreaView>
