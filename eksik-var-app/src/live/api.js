@@ -1222,6 +1222,13 @@ export async function voteMvp(meId, eventId, votedId) {
   const { error } = await supabase.from("mvp_votes").insert({ event_id: eventId, voter_id: meId, voted_id: votedId });
   if (error) throw error;
 }
+// MVP'ye aday olamayanlar: yoklamada 'gelmedi' işaretlenenler (sunucu trg_mvp_check de reddeder — posts-guncelle-mvp.sql).
+// Kadrodaki herkes kendi maçının katılım satırlarını okuyabilir (katilim-gizlilik.sql). Hata olursa süzgeçsiz döner.
+export async function mvpDisi(eventId) {
+  const { data, error } = await supabase.from("participants").select("user_id").eq("event_id", eventId).eq("attendance", "gelmedi");
+  if (error) return [];
+  return (data || []).map((r) => r.user_id);
+}
 export async function myMvpVotes(meId) {
   const { data, error } = await supabase.from("mvp_votes").select("event_id, voted_id").eq("voter_id", meId);
   if (error) throw error;

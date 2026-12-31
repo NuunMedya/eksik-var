@@ -360,6 +360,7 @@ export default function LiveApp() {
   const [blocked, setBlocked] = useState([]);
   const [ratedEvents, setRatedEvents] = useState([]);
   const [mvpVotes, setMvpVotes] = useState({});
+  const [mvpHaric, setMvpHaric] = useState({});   // eventId → MVP'ye aday olamayan kullanıcılar ('gelmedi')
   const [paymentDetails, setPaymentDetails] = useState(null);
   const [profileBusy, setProfileBusy] = useState(false);
   const [onboarded, setOnboarded] = useState(null); // null = okunuyor
@@ -1050,12 +1051,19 @@ export default function LiveApp() {
   const recordScore = async (eventId, home, away) => { try { await api.recordScore(eventId, home, away); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Skor kaydedildi · {p0} – {p1}", { p0: home, p1: away })); } catch (e) { fail(e); } };
   const submitRatings = async (eventId, ratings, mvpId = null) => {
     try {
-      if (mvpId) { await api.voteMvp(meId, eventId, mvpId); setMvpVotes((v) => ({ ...v, [eventId]: mvpId })); }
+      // Önce puanlar: MVP oyu reddedilse de (ör. 'gelmedi' olana oy) girilen yıldızlar kaybolmasın
       const n = await api.rateTeammates(meId, eventId, ratings);
       if (n > 0) setRatedEvents((r) => [...r, eventId]);
+      let mvpHata = null;
+      if (mvpId) {
+        try { await api.voteMvp(meId, eventId, mvpId); setMvpVotes((v) => ({ ...v, [eventId]: mvpId })); }
+        catch (e) { hata(e); mvpHata = String((e && e.message) || "").trim() === "yetki_yok" ? t("Bu oyuncu MVP seçilemez (maçta yok ya da gelmedi)") : friendly(e); }
+      }
       await refreshEvents();
       await refreshChats();
-      showToast(t("{p0} puan kaydedildi ⭐", { p0: n })); setView({ name: "event", id: eventId });
+      if (mvpHata) showToast(`${t("{p0} puan kaydedildi ⭐", { p0: n })} · ${mvpHata}`, "hata");
+      else showToast(t("{p0} puan kaydedildi ⭐", { p0: n }));
+      setView({ name: "event", id: eventId });
     } catch (e) { hata(e); throw e; } // RateScreen hatayı düğmenin üstünde gösterir, girilen puanlar korunur
   };
   const updateEvent = async (id, f) => {
@@ -1228,6 +1236,12 @@ export default function LiveApp() {
   useEffect(() => { if (meId && user) refreshMarket(); }, [meId, user && user.city]);
   useEffect(() => { if (meId && user) refreshPosts(); }, [meId, user && user.city]);
   useEffect(() => { if (meId && user) { refreshOffers(); api.myTeam(meId).then(setMyTeamRow).catch(() => {}); } }, [meId]);
+  useEffect(() => {   // puanlama ekranı açılınca 'gelmedi' olanları MVP adaylarından çıkar
+    if (view.name !== "rate" || !view.id) return;
+    let iptal = false;
+    api.mvpDisi(view.id).then((ids) => { if (!iptal) setMvpHaric((m) => ({ ...m, [view.id]: ids })); });
+    return () => { iptal = true; };
+  }, [view.name, view.id]);
   useEffect(() => { if (meId) api.listSponsors().then((x) => { if (x.length) setSponsors(x); }).catch(() => { /* tablo yoksa varsayılan */ }); }, [meId]);
   useEffect(() => {
     if (!meId || !me) return;
@@ -1505,7 +1519,7 @@ export default function LiveApp() {
           )}
           {rateEvent && (
             <View style={StyleSheet.absoluteFill}>
-              <RateScreen event={rateEvent} people={peopleFor(rateEvent)} myMvpVote={mvpVotes[rateEvent.id] || null} onBack={() => setView({ name: "event", id: rateEvent.id })} onSubmit={(r, mvpId) => submitRatings(rateEvent.id, r, mvpId)} />
+              <RateScreen event={rateEvent} people={peopleFor(rateEvent)} myMvpVote={mvpVotes[rateEvent.id] || null} mvpHaric={mvpHaric[rateEvent.id] || []} onBack={() => setView({ name: "event", id: rateEvent.id })} onSubmit={(r, mvpId) => submitRatings(rateEvent.id, r, mvpId)} />
             </View>
           )}
           {view.name === "profile" && profile && (

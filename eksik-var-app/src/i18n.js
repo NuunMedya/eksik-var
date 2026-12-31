@@ -371,6 +371,8 @@ const EN_TEXT = {
 "Profili düzenle": "Edit profile",
 "Kaydedildi ✓": "Saved ✓",
 "Kaydedilemedi · Tekrar dene": "Couldn't save · Try again",
+"Bu oyuncu MVP seçilemez (maçta yok ya da gelmedi)": "This player can't be MVP (not in the squad or a no-show)",
+"Gelmedi işaretlenenler MVP seçilemez": "Players marked as no-show can't be MVP",
 "{p0} / {p1} karakter": "{p0} / {p1} characters",
 "🔁 Son ilanın kopyalandı — tarihi seç": "🔁 Your last post was copied — pick a date",
 "Oyuncu arıyorum": "Looking for players",
