@@ -29,6 +29,16 @@ t("relInfo: yeni oyuncu ve yumuşatma", () => {
   const r = d.relInfo({ joined: 5, noShow: 1 }); assert.equal(r.isNew, false); assert.ok(r.pct >= 85 && r.pct <= 95, "yumuşatılmış: " + r.pct);
   assert.equal(d.relInfo({ rel: 92 }).text, "%92");
 });
+t("orgOzet / guvenInfo: puansız organizatörde yıldız ve 0 yok, 'Yeni' ile 'güvenilirlik' yan yana yok", () => {
+  const yeni = d.orgOzet({ rating: 0, count: 0, organized: 2 });
+  assert.equal(yeni.puanli, false); assert.equal(yeni.text, "İlk maçlarından biri · 2 maç düzenledi");
+  assert.ok(!/⭐|\b0\b|puan\)/.test(yeni.text), yeni.text);
+  assert.equal(d.orgOzet({ rating: 0, count: 0, organized: 14 }).text, "Henüz oyuncu puanı yok · 14 maç düzenledi");
+  assert.equal(d.orgOzet({ rating: 4.63, count: 23, organized: 14 }).text, "⭐ 4,6 · 23 oyuncu puanı · 14 maç düzenledi");
+  const g = d.guvenInfo({ guven: null, joined: 0, noShow: 0 });
+  assert.equal(g.isNew, true); assert.ok(!/güvenilir/i.test(g.etiket + g.text));
+  assert.equal(d.hesapKapali(null), true); assert.equal(d.hesapKapali({ status: "kapali" }), true); assert.equal(d.hesapKapali({ status: "aktif" }), false);
+});
 t("positionSlots / matchesMyPositions", () => {
   const ev = { needed: 3, needs: { kaleci: 1, defans: 1 }, filledPos: { defans: 1 } };
   const slots = d.positionSlots(ev);

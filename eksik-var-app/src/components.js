@@ -123,7 +123,7 @@ export function Stars({ value, size = 13 }) {
           key={i}
           name={i <= Math.round(value) ? "star" : "star-outline"}
           size={size}
-          color={i <= Math.round(value) ? C.star : "#C9C4B8"}
+          color={i <= Math.round(value) ? C.star : C.gray}
         />
       ))}
     </View>

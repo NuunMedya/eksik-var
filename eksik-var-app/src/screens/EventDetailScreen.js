@@ -3,10 +3,10 @@ import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, StyleSheet,
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, bilgiSeridi, guestPositionOptions, hizliKatilim } from "../data";
+import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, orgOzet, hesapKapali, eventPhase, bilgiSeridi, guestPositionOptions, hizliKatilim } from "../data";
 import { parseRoster } from "../roster";
 import { journeySteps, primaryActionFor, nextStepFor, applicationCardFor, yonelmeEki } from "../journey";
-import { Avatar, Stars, SquadDots, EksikBadge, BACK_ICON } from "../components";
+import { Avatar, Stars, SquadDots, EksikBadge, GuvenRozeti, BACK_ICON } from "../components";
 import { usePrompt } from "../components/TextPromptModal";
 import PositionChips from "../components/PositionChips";
 import { gunDurumuAcik, orgGunKartiAcik, kadroDurumlari, durumEtiketi, GECIKME_DK } from "../macGunu";
@@ -1045,26 +1045,28 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
           )}
         </View>
 
-        {!ev.mine && (
-          <TouchableOpacity onPress={() => onOrganizer(ev.org)} style={[st.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
+        {!ev.mine && (hesapKapali(ev.org) ? (
+          <View testID="detay-organizator-kart" style={[st.card, { flexDirection: "row", alignItems: "center", gap: 10 }]}>
+            <Ionicons name="person-remove-outline" size={18} color={C.faint} />
+            <Text style={{ flex: 1, fontSize: 13, color: C.faint }}>{t("Organizatör hesabı kapalı")}</Text>
+          </View>
+        ) : (
+          <TouchableOpacity testID="detay-organizator-kart" onPress={() => onOrganizer(ev.org)} style={[st.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}
+            accessibilityRole="button" accessibilityLabel={`${t("Organizatör")}: ${ev.org.name}. ${orgOzet(ev.org).text}`}>
             <Avatar name={ev.org.name} uri={ev.org.avatar} size={44} />
             <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: "800", color: C.ink, fontSize: 14 }}>{ev.org.name}</Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 }}>
-                <Stars value={ev.org.rating} size={12} />
-                <Text style={{ fontWeight: "800", fontSize: 12, color: C.ink }}>{ev.org.rating}</Text>
-                <Text style={{ fontSize: 12, color: C.faint }}>({ev.org.count} puan)</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <Text style={{ fontWeight: "800", color: C.ink, fontSize: 14, flexShrink: 1 }} numberOfLines={1}>{ev.org.name}</Text>
+                <GuvenRozeti user={ev.org} />
               </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 3, marginTop: 2 }}>
-                <Ionicons name="shield-checkmark" size={12} color={C.pitch} />
-                <Text style={{ fontSize: 12, fontWeight: "700", color: C.pitch }}>
-                  {relInfo(ev.org).text} güvenilirlik
-                </Text>
-              </View>
+              <Text style={{ fontSize: 10.5, fontWeight: "800", color: C.faint, letterSpacing: 0.4, marginTop: 6 }}>{t("ORGANİZATÖR OLARAK")}</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: orgOzet(ev.org).puanli ? "700" : "600", color: orgOzet(ev.org).puanli ? C.ink : C.faint, marginTop: 2 }}>
+                {orgOzet(ev.org).text}
+              </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={C.gray} />
           </TouchableOpacity>
-        )}
+        ))}
 
         {ev.mine && ev.waitlist && ev.waitlist.length > 0 && (
           <View style={st.card}>
