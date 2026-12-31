@@ -403,6 +403,12 @@ export default function LiveApp() {
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   // Derin bağlantı: kullanıcı ve etkinlikler hazır olunca ilgili etkinliği aç
   const [pendingLink, setPendingLink] = useState(null);
+  // Listede olmayan, tek tek çekilen maçlar (bildirim/push/derin bağlantı): id → { durum: yukleniyor|hata|tamam, ev, zorla }
+  const [disMac, setDisMac] = useState({});
+  const disMacRef = useRef({});
+  disMacRef.current = disMac;
+  // Ortak maç çözücü: önce yerel liste, yoksa çekilmiş maç — detay ekranı eylemleri iki kaynakta da çalışır
+  const evBul = (id) => events.find((e) => e.id === id) || (disMac[id] && disMac[id].durum === "tamam" ? disMac[id].ev : null) || undefined;
   // Ortak güvenli açıcı: maç listede yoksa görünüm "Maç yükleniyor" → maç ya da durum kartı (bkz. disMac)
   // kaynak: "bildirim" (liste) | "push" | "link" — geri düğmesi buna göre döner; tur: bildirim türü
   function openEventSafe(evId, hedef = "event", kaynak = null, tur = null) {
@@ -476,7 +482,13 @@ export default function LiveApp() {
 
   const refreshEvents = useCallback(async (p) => {
     const prof = p || me; if (!prof) return;
-    try { setEvents(await api.listEvents(prof.id, prof.cityId)); setOffline(false); }
+    try {
+      setEvents(await api.listEvents(prof.id, prof.cityId)); setOffline(false);
+      // Çekilmiş (listede olmayan) maçlar da tazelenir: görev alma, yedek olma vb. sonrası detay bayat kalmasın
+      Object.entries(disMacRef.current).filter(([, v]) => v.durum === "tamam" && v.ev).forEach(([id]) => {
+        api.getEvent(prof.id, id).then((ev) => setDisMac((m) => (m[id] ? { ...m, [id]: { ...m[id], ev } } : m))).catch(() => {});
+      });
+    }
     catch (e) { if (String(e && e.message).includes("Network")) { setOffline(true); return; } throw e; }
   }, [me]);
   const refreshApps = useCallback(async (uid) => { const id = uid || meId; if (id) { const a = await api.listApplications(id); setApps(a); return a; } return []; }, [meId]);
@@ -857,7 +869,7 @@ export default function LiveApp() {
   };
   const askAvailability = async (eventId) => { try { await api.askAvailability(eventId); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Sabit kadroya soruldu 📊")); } catch (e) { fail(e); } };
   const answerAvailability = async (eventId, optionId) => {
-    const ev = events.find((e) => e.id === eventId); const av = availabilityFor(ev);
+    const ev = evBul(eventId); const av = availabilityFor(ev);
     if (!av || !av.pollId) { showToast(t("Henüz sorulmadı")); return; }
     await vote(av.chatId, av.pollId, optionId, true);
     await refreshEvents();
@@ -865,7 +877,7 @@ export default function LiveApp() {
   const applySuggested = async (eventId) => { try { const n = await api.applySuggestedNeeded(eventId); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Eksik {p0} olarak güncellendi · kadroya duyuruldu", { p0: n })); } catch (e) { fail(e); } };
 
   /* --- misafir oyuncular --- */
-  const addGuest = async (eventId, name, pos = null) => { const ev = events.find((e) => e.id === eventId); try { await api.addGuest(meId, ev, name, pos); await refreshEvents(); showToast(t("{p0} eklendi", { p0: name })); return true; } catch (e) { fail(e); return false; } };
+  const addGuest = async (eventId, name, pos = null) => { const ev = evBul(eventId); try { await api.addGuest(meId, ev, name, pos); await refreshEvents(); showToast(t("{p0} eklendi", { p0: name })); return true; } catch (e) { fail(e); return false; } };
   const removeGuest = async (eventId, guestId) => { try { await api.removeGuest(guestId); await refreshEvents(); } catch (e) { fail(e); } };
   const toggleGuest = async (eventId, guestId, available) => { try { await api.setGuestRecord(eventId, guestId, { available }); await refreshEvents(); } catch (e) { fail(e); } };
   const rosterWithGuests = (ev) => [...rosterFor(ev).map((m) => ({ ...m, checkedIn: (ev.checkedIns || []).includes(m.id), checkedInKodsuz: (ev.checkedInsKodsuz || []).includes(m.id), checkedInKodlu: (ev.checkedInsKodlu || []).includes(m.id) })), ...guestPlayers(ev)];
@@ -899,7 +911,7 @@ export default function LiveApp() {
 
   const copyToClipboard = async (text, msg = "IBAN kopyalandı 💳") => { const ok = await copyText(text); showToast(ok ? msg : t("Kopyalanamadı")); };
   const copyIbanFor = (eventId) => {
-    const ev = events.find((e) => e.id === eventId); const g = ev && groupFor ? groupFor(ev) : null;
+    const ev = evBul(eventId); const g = ev && groupFor ? groupFor(ev) : null;
     const gg = g || chats.find((c) => c.type === "grup" && c.eventId === eventId);
     const msg = gg && [...gg.msgs].reverse().find((m) => m.from === "sys" && extractIban(m.text));
     if (!msg) { showToast(t("Organizatör henüz IBAN göndermedi")); return; }
@@ -944,7 +956,7 @@ export default function LiveApp() {
     } catch (e) { fail(e); }
   };
   const disputeAttendance = async (eventId) => {
-    const ev = events.find((e) => e.id === eventId);
+    const ev = evBul(eventId);
     try { await api.disputeAttendance(meId, eventId, ev && ev.org ? ev.org.id : null); setEvents((es) => es.map((e) => (e.id === eventId ? { ...e, disputed: true } : e))); showToast(t("İtirazın iletildi")); }
     catch (e) { fail(e); }
   };
@@ -1047,7 +1059,6 @@ export default function LiveApp() {
 
   /* --- listede olmayan maç: bildirim, push ve derin bağlantı hep openEventSafe'ten geçer --- */
   // Görünüm event/attendance/rate iken maç yerel listede yoksa tek maç çekilir; ekran asla boş kalmaz (src/macDurum.js)
-  const [disMac, setDisMac] = useState({});   // id → { durum: yukleniyor|hata|tamam, ev, zorla }
   const macGorunumu = MAC_GORUNUMLERI.includes(view.name) && view.id ? view : null;
   const listedeMac = macGorunumu ? events.find((e) => e.id === macGorunumu.id) || null : null;
   const disYukleme = macGorunumu && !listedeMac ? disMac[macGorunumu.id] || null : null;
@@ -1096,7 +1107,7 @@ export default function LiveApp() {
     try { await Linking.openURL(await api.chatDosyaUrl(src, { yenile: true })); } catch { showToast(t("Dekont açılamadı")); }
   };
   const yenidenBol = (eventId) => {
-    const ev = events.find((e) => e.id === eventId);
+    const ev = evBul(eventId);
     Alert.alert(t("Gelenlere göre yeniden böl"), t("Saha ücreti şu anki katılımcı sayısına bölünür; payı değişenlere bildirim gider."), [
       { text: t("Vazgeç"), style: "cancel" },
       { text: t("Böl"), onPress: async () => { try { const yeni = await api.rebalancePrice(eventId); await refreshEvents(); showToast(yeni === (ev && ev.price) ? t("Kişi başı zaten güncel") : t("Kişi başı {p0}₺ oldu · herkese bildirildi", { p0: yeni })); } catch (e) { fail(e); } } },
@@ -1140,7 +1151,7 @@ export default function LiveApp() {
 
   const payingRef = useRef(false);
   const confirmAllPayments = (eventId) => {
-    const ev = events.find((e) => e.id === eventId); const pend = ((ev && ev.payments) || []).filter((p) => p.status === "bekliyor" || p.status === "odedim");
+    const ev = evBul(eventId); const pend = ((ev && ev.payments) || []).filter((p) => p.status === "bekliyor" || p.status === "odedim");
     Alert.alert(t("Herkes ödedi"), `${pend.length} kişi 'ödendi' olarak işaretlenecek.`, [{ text: t("Vazgeç"), style: "cancel" }, { text: t("İşaretle"), onPress: async () => {
       if (payingRef.current) return; payingRef.current = true;
       try {
@@ -1177,7 +1188,7 @@ export default function LiveApp() {
     if (creatingRef.current) return;
     creatingRef.current = true;
     // eksik arttıysa sunucu ilanı yeniden açar ve eksik alarmını yayar (supabase/eksik-duzenle.sql)
-    const once = events.find((e) => e.id === id);
+    const once = evBul(id);
     const artti = !!once && once.kind !== "rakip" && Number(f.needed) > Number(once.needed);
     try {
       const sonuc = kayitSonucu(await api.updateEvent(id, f));
@@ -1196,7 +1207,7 @@ export default function LiveApp() {
     finally { creatingRef.current = false; }
   };
   const cancelEvent = (id) => {
-    const ev = events.find((e) => e.id === id); if (!ev) return;
+    const ev = evBul(id); if (!ev) return;
     Alert.alert(t("Etkinliği iptal et"), `${ev.title} iptal edilecek; kadroya, bekleyen başvurulara ve yedeklere bildirim gidecek. Maça 24 saatten az kaldıysa geç iptal olarak güvenilirliğine işler.`,
       [{ text: t("Vazgeç"), style: "cancel" }, { text: t("İptal et"), style: "destructive", onPress: async () => {
         try { const late = await api.cancelEvent(id); await Promise.all([refreshEvents(), refreshChats()]); showToast(late ? "İptal edildi · geç iptal güvenilirliğine işlendi" : "Etkinlik iptal edildi, herkese bildirildi"); setView({ name: "root" }); }
@@ -1303,7 +1314,7 @@ export default function LiveApp() {
   const inviteAppFor = (n) => { const d = n.data || {}; const evId = bildirimOlayi(n);
     return apps.find((a) => a.who === "me" && (a.id === d.application_id || (a.invited && a.eventId === evId))) || null; };
   const notifAnswer = (n) => {
-    const ev = events.find((e) => e.id === bildirimOlayi(n)) || null;
+    const ev = evBul(bildirimOlayi(n)) || null;
     if (n.type === "varmisin") { const av = ev ? availabilityFor(ev) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null, pollClosed: !!(av && av.pollClosed) }); }
     return yanitDurumu(n, { ev, app: inviteAppFor(n) });
   };
@@ -1348,7 +1359,7 @@ export default function LiveApp() {
       if (macGunuHatirlatma(n)) {
         await gunDurumuYaz(bildirimOlayi(n), answer === "varim" ? "geliyor" : "gelemiyor");
       } else if (n.type === "varmisin") {
-        const ev = events.find((e) => e.id === bildirimOlayi(n)); const av = ev ? availabilityFor(ev) : null;
+        const ev = evBul(bildirimOlayi(n)); const av = ev ? availabilityFor(ev) : null;
         const pollId = (n.data && n.data.poll_id) || (av && av.pollId);
         if (!pollId) throw new Error("Anket bulunamadı");
         await api.vote(meId, pollId, answer, true);
@@ -1478,7 +1489,7 @@ export default function LiveApp() {
   infoChatRef.current = infoChat;
   const activeEvent = view.name === "event" ? listedeMac || disAcik : null;
   activeEventRef.current = activeEvent;
-  const applyEvent = view.name === "apply" ? events.find((e) => e.id === view.id) || (disMac[view.id] && disMac[view.id].durum === "tamam" ? disMac[view.id].ev : null) : null;
+  const applyEvent = view.name === "apply" ? evBul(view.id) || null : null;
   const attendanceEvent = view.name === "attendance" ? listedeMac || disAcik : null;
   const rateEvent = view.name === "rate" ? listedeMac || disAcik : null;
   const lineupChat = view.name === "lineup" ? chats.find((c) => c.id === view.id) : null;
@@ -1579,11 +1590,11 @@ export default function LiveApp() {
                 paymentDetails={paymentDetails} onSaveIban={saveIban}
                 onCalendar={calendarFor} onDirections={directionsFor} onAddGuest={addGuest} onUpdateNeeds={async (id, needs) => { try { await api.updateEventNeeds(id, needs); await refreshEvents(); showToast(t("İhtiyaç güncellendi \u2713")); } catch (e) { fail(e); } }}
                 onStopSeries={async (id) => { try { await api.stopSeries(id); await refreshEvents(); showToast(t("Seri durduruldu — bu hafta son \u23F9")); } catch (e) { fail(e); } }}
-                onUpdateDesc={async (id, d) => { try { await api.updateEventDesc(id, d); await refreshEvents(); showToast(t("Kaydedildi \u2713")); } catch (e) { fail(e); return false; } }} onAddGuests={async (evId, list) => { const e = events.find((x) => x.id === evId); if (!e) return; try { for (const p of list) await api.addGuest(meId, e, p.name); await refreshEvents(); } catch (er) { fail(er); } }} onRepeat={(ev) => setView({ name: "create", repeat: true, initial: cloneForRepeat(ev) })} onRemoveGuest={removeGuest} onToggleGuest={toggleGuest}
+                onUpdateDesc={async (id, d) => { try { await api.updateEventDesc(id, d); await refreshEvents(); showToast(t("Kaydedildi \u2713")); } catch (e) { fail(e); return false; } }} onAddGuests={async (evId, list) => { const e = evBul(evId); if (!e) return; try { for (const p of list) await api.addGuest(meId, e, p.name); await refreshEvents(); } catch (er) { fail(er); } }} onRepeat={(ev) => setView({ name: "create", repeat: true, initial: cloneForRepeat(ev) })} onRemoveGuest={removeGuest} onToggleGuest={toggleGuest}
                 onCheckIn={checkIn} disputes={disputes[activeEvent.id] || []} onFixAttendance={fixAttendance} onConfirmAllPayments={confirmAllPayments}
                 statRoster={rosterWithGuests(activeEvent)} onSetStat={setStat} onShareSummary={shareSummary}
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
-                onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)} onLeaveWaitlist={leaveWaitlist}
+                onJoinWaitlist={(id) => setWaitEvent(evBul(id) || null)} onLeaveWaitlist={leaveWaitlist}
                 onConfirmJoin={(appId) => confirmJoin(appId, { inline: true })} onWithdraw={(ev2) => withdrawApp(ev2)}
                 onSetGunDurumu={gunDurumuYaz} onYerineBul={yerineBirini} onSonCagri={sonCagriYap}
                 onWebVarimListe={api.webVarimListesi}
@@ -1601,7 +1612,7 @@ export default function LiveApp() {
           )}
           {view.name === "create" && (
             <View style={StyleSheet.absoluteFill}>
-              <CreateScreen user={user} preset={view.preset || null} lastPrice={view.id ? null : lastOwnPrice(events)} initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
+              <CreateScreen user={user} preset={view.preset || null} lastPrice={view.id ? null : lastOwnPrice(events)} initial={view.id ? evBul(view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => { slotRef.current = null; setView(view.id ? { name: "event", id: view.id } : { name: "root" }); }}
                 onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))} onAudience={(id) => api.eventUpdateAudience(id)}
                 onReach={view.id ? null : (f) => api.alarmErisim(f)}
@@ -1694,7 +1705,7 @@ export default function LiveApp() {
             <View style={StyleSheet.absoluteFill}>
               <LineupScreen
                 title={lineupChat.title}
-                players={[...(lineupChat.members || []).map((m) => (m.id === "me" ? { ...me, id: "me", role: m.role, positions: (me.positions || []) } : m)), ...guestPlayers(events.find((e) => e.id === lineupChat.eventId) || {})]}
+                players={[...(lineupChat.members || []).map((m) => (m.id === "me" ? { ...me, id: "me", role: m.role, positions: (me.positions || []) } : m)), ...guestPlayers(evBul(lineupChat.eventId) || {})]}
                 onBack={() => setView({ name: "groupInfo", id: lineupChat.id })}
                 onSend={(text) => { sendMessage(lineupChat.id, text); showToast(t("Kura gruba gönderildi ⚽")); setView({ name: "chat", id: lineupChat.id }); }}
               />
@@ -1715,11 +1726,11 @@ export default function LiveApp() {
           )}
           {infoChat && (
             <View style={StyleSheet.absoluteFill}>
-              <GroupInfoScreen chat={infoChat} event={infoChat.eventId ? events.find((e) => e.id === infoChat.eventId) : null} me={{ ...me, id: "me" }}
+              <GroupInfoScreen chat={infoChat} event={infoChat.eventId ? evBul(infoChat.eventId) : null} me={{ ...me, id: "me" }}
                 onBack={() => setView({ name: "chat", id: infoChat.id })} onOpenEvent={(id) => { setTab("home"); setView({ name: "event", id }); }}
                 onSelectMember={(member) => setMemberSheet({ member, chatId: infoChat.id })}
                 onLineup={() => setView({ name: "lineup", id: infoChat.id })}
-                guests={(events.find((e) => e.id === infoChat.eventId) || {}).guests || []}
+                guests={(evBul(infoChat.eventId) || {}).guests || []}
                 onMute={muteChat} season={seasons[infoChat.id] || null} />
             </View>
           )}
