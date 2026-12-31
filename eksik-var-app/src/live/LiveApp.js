@@ -14,7 +14,7 @@ import { copyText } from "../clipboard";
 import { pickPhoto } from "../avatar";
 import OdemeSheet from "../screens/OdemeSheet";
 import { olay, kimlik, hata } from "../izleme";
-import { addToCalendar } from "../calendar";
+import { addToCalendar, takvimIzniUyarisi } from "../calendar";
 import { Linking, Modal, ScrollView, TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { t, onLangChange } from "../i18n";
 import { ARAMA_AKTIF } from "../config";
@@ -101,6 +101,7 @@ const HATA_MESAJI = {
   mac_oynanmadi:        "Maç saati gelmeden tamamlanamaz",
   oylama_kapandi:       "MVP oylaması kapandı",
   yedek_kapali:         "Yedek listesi yalnızca kadro dolunca açılır",
+  eksik_kadrodan_az:    "Eksik sayısı kadrodaki kişi sayısından az olamaz",
   kod_hatali:           "Kod yanlış",
   kod_kapali:           "Organizatör henüz kodu açmadı",
   kod_gerekli:          "Organizatör yoklama kodu açtı · sahadaki 4 haneli kodu gir",
@@ -812,7 +813,7 @@ export default function LiveApp() {
   /* --- takvim & yol tarifi --- */
   const calendarFor = async (ev) => {
     try { await addToCalendar(ev); showToast(t("Takvime eklendi · maçtan 2 saat önce hatırlatır 📅")); }
-    catch (e) { const m = String(e && e.message); showToast(m.includes("IZIN_YOK") ? "Takvim izni verilmedi" : "Takvime eklenemedi"); }
+    catch (e) { const m = String(e && e.message); if (m.includes("IZIN_YOK")) takvimIzniUyarisi(t); else showToast(t("Takvime eklenemedi")); }
   };
   const directionsFor = (ev) => yolSec(ev.venue || t("Saha"), ev.venueLat, ev.venueLng, `${ev.venue || ""} ${ev.city || user.city}`);
 
@@ -1046,7 +1047,10 @@ export default function LiveApp() {
   const updateEvent = async (id, f) => {
     if (creatingRef.current) return;
     creatingRef.current = true;
-    try { await api.updateEvent(id, f); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Değişiklikler kaydedildi · kadroya duyuruldu")); setView({ name: "event", id }); }
+    // eksik arttıysa sunucu ilanı yeniden açar ve eksik alarmını yayar (supabase/eksik-duzenle.sql)
+    const once = events.find((e) => e.id === id);
+    const artti = !!once && once.kind !== "rakip" && Number(f.needed) > Number(once.needed);
+    try { await api.updateEvent(id, f); await Promise.all([refreshEvents(), refreshChats()]); showToast(artti ? t("Kaydedildi · ilan yeniden duyuruldu") : t("Değişiklikler kaydedildi · kadroya duyuruldu")); setView({ name: "event", id }); }
     catch (e) { fail(e); }
     finally { creatingRef.current = false; }
   };
