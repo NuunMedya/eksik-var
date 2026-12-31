@@ -75,3 +75,4 @@ kullanici-gizli-alanlar.sql  # me_hesap(). 2. aşama kullanici-gizli-alanlar-kap
 alarm-hafta-sonu.sql       # alarm-erisim.sql'den SONRA (alarm_alicilari'ya hafta sonu penceresi + Son çağrı)
 sohbet-rol-kilit.sql       # setup.sql'den sonra herhangi bir yer; conversation_members sütun izinleri + pin_message + sahte yönetici temizliği
 lansman-paneli.sql         # yönetici şemasından (is_admin) sonra; web-varim.sql'den sonra (yoksa web sayısı 0)
+tamamla-koruma.sql         # seri-devam.sql'den SONRA (_seri_ilan_ac); complete_event durum/idempotent koruması + MVP cron'u

@@ -13,7 +13,7 @@
 
 ### Panelden yapılacak iki ayar
 - **Auth → Rate Limits**: SMS gönderimini saatte 4-5 ile sınırla (OTP maliyet/istismar koruması — bu dosyada değil, panelde ayarlanır).
-- **Database → Cron (pg_cron)**: günde bir `select public.finalize_due_mvps();` çalıştır (MVP oyları 48 saat sonra kesinleşir). Cron kurmazsan da sistem çalışır; MVP rozeti sadece gecikmeli kesinleşir.
+- **Database → Extensions → pg_cron**: aç. `setup.sql` / `tamamla-koruma.sql` MVP kesinleştirmeyi (`eksikvar-mvp`, saat başı :45 → `finalize_due_mvps()`) kendisi zamanlar; oylar maçtan 48 saat sonra kesinleşir. pg_cron yoksa MVP yalnız bir organizatör herhangi bir maçı tamamladığında (fırsatçı çağrı) kesinleşir — gecikme günlerce sürebilir. Kontrol: `select * from cron.job where jobname = 'eksikvar-mvp';` (elle kurulmuş eski bir MVP işi varsa `cron.unschedule` ile silin).
 
 ### Push bildirimleri (send-push) — sıra önemli
 1. **Sır:** `supabase secrets set WEBHOOK_SECRET=$(openssl rand -hex 32)` — değeri kimseyle paylaşma, koda yazma.

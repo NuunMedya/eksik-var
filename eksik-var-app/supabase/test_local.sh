@@ -152,6 +152,21 @@ done
 # Lansman paneli: admin_lansman() (iki kez) → testler
 run lansman-paneli.sql > /dev/null 2>&1 && run lansman-paneli.sql > /dev/null 2>&1 && echo "✓ lansman-paneli.sql iki kez sorunsuz" || run lansman-paneli.sql
 run test/lansman_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Tamamlama koruması + MVP cron'u: göç iki kez → setup.sql ve seri-devam.sql yeniden (koruma ezilmemeli) → testler
+run tamamla-koruma.sql > /dev/null 2>&1 && run tamamla-koruma.sql > /dev/null 2>&1 && echo "✓ tamamla-koruma.sql iki kez sorunsuz" || run tamamla-koruma.sql
+for f in setup.sql seri-devam.sql; do run $f > /dev/null 2>&1 || run $f; done
+su postgres -c "psql -tA -d $DB -c \"select pg_get_functiondef('public.complete_event(uuid)'::regprocedure) like '%kapali_ilan%' and pg_get_functiondef('public.finalize_due_mvps()'::regprocedure) like '%skip locked%'\"" | grep -qx t \
+  && echo "✓ setup.sql / seri-devam.sql yeniden çalışınca da tamamlama koruması duruyor" || { echo "✗ eski dosya tamamlama korumasını ezdi"; exit 1; }
+govde() { awk -v ad="$1" '$0 ~ "^create or replace function public." ad "\\(" {p=1} p {print} p && /^end \$\$;/ {exit}' "$2" | md5sum; }
+for ad in complete_event; do
+  for d in setup.sql seri-devam.sql; do
+    [[ "$(govde $ad tamamla-koruma.sql)" == "$(govde $ad $d)" && "$(govde $ad $d)" != "$(printf '' | md5sum)" ]] || { echo "✗ $ad() tamamla-koruma.sql ile $d'de farklı"; exit 1; }
+  done
+done
+[[ "$(govde finalize_due_mvps tamamla-koruma.sql)" == "$(govde finalize_due_mvps setup.sql)" && "$(govde finalize_due_mvps setup.sql)" != "$(printf '' | md5sum)" ]] \
+  || { echo "✗ finalize_due_mvps() tamamla-koruma.sql ile setup.sql'de farklı"; exit 1; }
+echo "✓ complete_event() ve finalize_due_mvps() tamamla-koruma.sql, setup.sql ve seri-devam.sql'de aynı"
+run test/tamamla_koruma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh
 # İstemcinin çağırdığı her rpc("…") adı tek listeli kurulumda tanımlı olmalı (PGRST202 önlemi)

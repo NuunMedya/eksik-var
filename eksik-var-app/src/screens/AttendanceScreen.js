@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, Alert, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView, Alert, StyleSheet, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
@@ -12,16 +12,24 @@ export default function AttendanceScreen({ event, roster, onBack, onSave }) {
     Object.fromEntries(roster.map((m) => [m.id, "katildi"]))
   );
   const set = (id, v) => setMarks((s) => ({ ...s, [id]: v }));
+  // İstek sürerken düğme kilitli ("Tamamlanıyor…"): çift dokunuş ikinci tamamlama isteği göndermez
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { await onSave(marks); } finally { setBusy(false); }
+  };
   const katildi = roster.filter((m) => marks[m.id] === "katildi").length;
   const gelmedi = roster.length - katildi;
 
   const save = () => {
     const noShows = roster.filter((m) => marks[m.id] === "gelmedi").map((m) => m.name.split(" ")[0]);
-    if (gelmedi === 0) return onSave(marks);
+    if (busy) return;
+    if (gelmedi === 0) return submit();
     Alert.alert(
       "Yoklamayı kaydet",
       `${noShows.join(", ")} "gelmedi" olarak işaretlenecek ve güvenilirlik puanları düşecek. Emin misin?`,
-      [{ text: t("Vazgeç"), style: "cancel" }, { text: t("Kaydet"), style: "destructive", onPress: () => onSave(marks) }]
+      [{ text: t("Vazgeç"), style: "cancel" }, { text: t("Kaydet"), style: "destructive", onPress: submit }]
     );
   };
 
@@ -95,10 +103,11 @@ export default function AttendanceScreen({ event, roster, onBack, onSave }) {
       </ScrollView>
 
       <View style={st.bottomBar}>
-        <TouchableOpacity onPress={save} style={st.cta}>
-          <Ionicons name="checkmark-done" size={18} color="#fff" />
+        <TouchableOpacity onPress={save} disabled={busy} style={[st.cta, busy && { opacity: 0.7 }]}
+          testID="yoklama-tamamla" accessibilityRole="button" accessibilityState={{ disabled: busy, busy }}>
+          {busy ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="checkmark-done" size={18} color="#fff" />}
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>
-            {t("Yoklamayı kaydet ve maçı tamamla")}
+            {busy ? t("Tamamlanıyor…") : t("Yoklamayı kaydet ve maçı tamamla")}
           </Text>
         </TouchableOpacity>
       </View>
