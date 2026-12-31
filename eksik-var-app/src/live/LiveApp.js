@@ -929,7 +929,11 @@ export default function LiveApp() {
       await Promise.all([refreshEvents(), refreshChats()]);
       showToast(r ? `Maç tamamlandı · ${r.katildi} katıldı, ${r.gelmedi} gelmedi${r.next_event_id ? " · gelecek hafta açıldı" : ""}` : "Maç tamamlandı");
       setView({ name: "event", id: eventId });
-    } catch (e) { fail(e); }
+    } catch (e) {
+      // complete_event iptal maçta 'kapali_ilan' döner; genel "başvuruya kapalı" metni burada yanıltıcı olur
+      if (((e && e.message) || "").trim() === "kapali_ilan") { hata(e); showToast(t("Bu maç iptal edildiği için tamamlanamaz")); refreshEvents(); return; }
+      fail(e);
+    }
   };
   const disputeAttendance = async (eventId) => {
     const ev = events.find((e) => e.id === eventId);

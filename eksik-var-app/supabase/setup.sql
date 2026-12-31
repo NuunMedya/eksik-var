@@ -1027,8 +1027,16 @@ create or replace function public.complete_event(p_event uuid)
 returns table (attended int, noshow int) language plpgsql security definer set search_path = public as $$
 declare e record; v_next uuid; v_next_date timestamptz; v_hata text;
 begin
-  select * into e from public.events where id = p_event;
+  select * into e from public.events where id = p_event for update;            -- çift dokunuş / ağ tekrarı sırayla işlenir
   if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e.status = 'tamamlandi' then                                               -- tekrar çağrı: bildirim/ilan üretmez (idempotent)
+    return query
+      select count(*) filter (where p.attendance = 'katildi')::int,
+             count(*) filter (where p.attendance = 'gelmedi')::int
+        from public.participants p where p.event_id = p_event;
+    return;
+  end if;
+  if e.status not in ('acik','doldu') then perform public.hata('kapali_ilan'); end if;   -- iptal maç tamamlanamaz
   if e.event_date > now() then perform public.hata('mac_oynanmadi'); end if;
   update public.participants set attendance = 'katildi'
    where event_id = p_event and attendance = 'bekleniyor';                      -- işaretlenmeyen katıldı sayılır
@@ -1053,6 +1061,12 @@ begin
       end;
     end if;
   end if;
+  -- fırsatçı MVP kesinleştirme (asıl iş pg_cron 'eksikvar-mvp'); hata tamamlamayı geri almaz
+  begin
+    perform public.finalize_due_mvps();
+  exception when others then
+    raise warning 'finalize_due_mvps çalışmadı: %', sqlerrm;
+  end;
   return query
     select count(*) filter (where p.attendance = 'katildi')::int,
            count(*) filter (where p.attendance = 'gelmedi')::int
@@ -1416,21 +1430,27 @@ begin
 end $$;
 
 -- MVP kesinleştirme: maçtan 48 saat sonra en çok oyu alan (beraberlikte erken oy önde).
--- Supabase'te zamanlanmış görev (cron) ile günde bir çağırın; complete_event de fırsatçı çağırır.
+-- pg_cron 'eksikvar-mvp' saat başı :45'te çağırır (bu dosyanın sonu / tamamla-koruma.sql); complete_event de fırsatçı çağırır.
+-- 30 günden eski maçlar bildirimsiz kesinleşir (ilk cron turunda toplu bildirim yağmasın).
 create or replace function public.finalize_due_mvps()
 returns int language plpgsql security definer set search_path = public as $$
 declare n int := 0; r record;
 begin
   for r in
-    select e.id, w.voted_id from public.events e
+    select e.id, e.event_date, w.voted_id from public.events e
     join lateral (select voted_id from public.mvp_votes v where v.event_id = e.id
                    group by voted_id order by count(*) desc, min(created_at) limit 1) w on true
     where e.status = 'tamamlandi' and e.mvp_finalized_at is null and e.event_date < now() - interval '48 hours'
+    for update of e skip locked                                                 -- cron ile complete_event aynı anda: bir maç bir kez
   loop
-    update public.events set mvp_user_id = r.voted_id, mvp_finalized_at = now() where id = r.id;
+    update public.events set mvp_user_id = r.voted_id, mvp_finalized_at = now()
+     where id = r.id and mvp_finalized_at is null;
+    continue when not found;
     update public.users set mvp_count = mvp_count + 1 where id = r.voted_id;
-    insert into public.notifications (user_id, type, title, body, data)
-    values (r.voted_id, 'mvp', 'MVP seçildin 🏆', 'Takım arkadaşların seni maçın oyuncusu seçti', jsonb_build_object('eventId', r.id));
+    if r.event_date >= now() - interval '30 days' then                          -- eski birikmiş maçlar bildirimsiz kesinleşir
+      insert into public.notifications (user_id, type, title, body, data)
+      values (r.voted_id, 'mvp', 'MVP seçildin 🏆', 'Takım arkadaşların seni maçın oyuncusu seçti', jsonb_build_object('eventId', r.id));
+    end if;
     n := n + 1;
   end loop;
   return n;
@@ -2685,6 +2705,15 @@ do $$ begin
     perform cron.schedule('eksikvar-hatirlatma', '15 * * * *', 'select public.send_event_reminders()');
   else
     raise warning 'pg_cron kurulu değil: maç hatırlatmaları GİTMEZ. Supabase → Database → Extensions → pg_cron''u açıp bu dosyayı yeniden çalıştırın (kontrol: select * from cron.job where jobname = ''eksikvar-hatirlatma'').';
+  end if;
+end $$;
+
+-- MVP kesinleştirme zamanlayıcısı (tamamla-koruma.sql ile aynı)
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('eksikvar-mvp', '45 * * * *', 'select public.finalize_due_mvps()');
+  else
+    raise warning 'pg_cron kurulu değil: MVP oyları yalnız organizatör bir maçı tamamladığında kesinleşir. Supabase → Database → Extensions → pg_cron''u açıp bu dosyayı yeniden çalıştırın (kontrol: select * from cron.job where jobname = ''eksikvar-mvp'').';
   end if;
 end $$;
 

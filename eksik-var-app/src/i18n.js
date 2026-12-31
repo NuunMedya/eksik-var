@@ -509,6 +509,8 @@ const EN_TEXT = {
 "YOKLAMA KODU": "ROLL CALL CODE",
 "Yoklamada 'katıldı' / 'gelmedi' kayıtlarından hesaplanır. İlk 5 maçta yüzde gösterilmez; sonrasında yumuşatılmış oran kullanılır. Maça 24 saatten az kala ayrılmak ya da iptal etmek de 'gelmedi' gibi işler.": "Calculated from 'attended' / 'no-show' records. No percentage is shown for the first 5 games; a smoothed rate is used afterwards. Leaving or cancelling with less than 24 hours to go counts like a no-show.",
 "Yoklamayı kaydet ve maçı tamamla": "Save roll call and complete the game",
+"Tamamlanıyor…": "Completing…",
+"Bu maç iptal edildiği için tamamlanamaz": "This game was cancelled, so it can't be completed",
 "Yorum (isteğe bağlı): dakiklik, oyun, saygı…": "Comment (optional): punctuality, play, respect…",
 "Zeynep Arslan'ı puanla": "Rate Zeynep Arslan",
 "Çıkar": "Remove",
