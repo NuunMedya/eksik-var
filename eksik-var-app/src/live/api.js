@@ -615,13 +615,17 @@ export async function updateEventDesc(id, desc) {
   const { error } = await supabase.from("events").update({ description: (desc || "").trim() || null }).eq("id", id);
   if (error) throw error;
 }
-export async function updatePostCaption(id, caption) {
-  const { error } = await supabase.from("posts").update({ caption: caption || null }).eq("id", id);
+// RLS satırı süzerse PostgREST hata vermez, 0 satır döner: güncellenen satırı geri isteyip boşsa hata fırlat
+// (aksi hâlde "Kaydedildi" yazıp hiçbir şey değiştirmeyiz — posts-guncelle-mvp.sql)
+const tekSatir = ({ data, error }) => {
   if (error) throw error;
+  if (!Array.isArray(data) || data.length === 0) throw new Error("kaydedilemedi");
+};
+export async function updatePostCaption(id, caption) {
+  tekSatir(await supabase.from("posts").update({ caption: caption || null }).eq("id", id).select("id"));
 }
 export async function archivePost(id) {
-  const { error } = await supabase.from("posts").update({ archived: true }).eq("id", id);
-  if (error) throw error;
+  tekSatir(await supabase.from("posts").update({ archived: true }).eq("id", id).select("id"));
 }
 export async function listComments(postId) {
   const { data, error } = await supabase.from("post_comments")
@@ -1228,6 +1232,13 @@ export async function recordScore(eventId, home, away) {
 export async function voteMvp(meId, eventId, votedId) {
   const { error } = await supabase.from("mvp_votes").insert({ event_id: eventId, voter_id: meId, voted_id: votedId });
   if (error) throw error;
+}
+// MVP'ye aday olamayanlar: yoklamada 'gelmedi' işaretlenenler (sunucu trg_mvp_check de reddeder — posts-guncelle-mvp.sql).
+// Kadrodaki herkes kendi maçının katılım satırlarını okuyabilir (katilim-gizlilik.sql). Hata olursa süzgeçsiz döner.
+export async function mvpDisi(eventId) {
+  const { data, error } = await supabase.from("participants").select("user_id").eq("event_id", eventId).eq("attendance", "gelmedi");
+  if (error) return [];
+  return (data || []).map((r) => r.user_id);
 }
 export async function myMvpVotes(meId) {
   const { data, error } = await supabase.from("mvp_votes").select("event_id, voted_id").eq("voter_id", meId);
