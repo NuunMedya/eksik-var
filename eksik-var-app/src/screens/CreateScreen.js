@@ -202,8 +202,8 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
   };
   const ozetKaydet = async () => {
     if (kaydediliyor) return;
+    if (offline) { setOzet(null); yayinHata("", true); return; }   // kilit almadan önce: çevrimdışında kaydediliyor takılı kalmasın
     setKaydediliyor(true);
-    if (offline) { setOzet(null); yayinHata("", true); return; }
     try {
       const r = await onCreate(payload());
       if (r && r.ok === false) yayinHata(r.hata, !!r.cevrimdisi);   // hata olursa form ekranda kalır, kalıcı kart çıkar
@@ -233,6 +233,8 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     setYayin({ durum: "bos", metin: "", uzun: false });
   };
   const submit = () => (editing ? ozetAc() : yayinla());
+  // Yayın düğmesi ve 'Tekrar dene' aynı denetimden geçer (eksik alan, geçmiş saat, ücret, kadro sınırları)
+  const yayinDene = () => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : !valid ? (setStep(2), setShowPrice(true)) : submit());
   // Geri (üst ok, alt "Geri" değil, Android geri tuşu): değişmiş formda alt sayfa
   const [cikis, setCikis] = useState(false);
   const geriBas = () => {
@@ -805,7 +807,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
               <Text style={{ fontSize: 13, fontWeight: "900", color: C.dangerInk }}>{t(yayin.metin)}</Text>
               <Text style={{ fontSize: 11.5, color: C.dangerInk, marginTop: 2, opacity: 0.9 }}>{editing ? t("Değişiklikler ekranda duruyor") : t("Formun duruyor; taslak bu telefonda saklandı")}</Text>
             </View>
-            <TouchableOpacity onPress={editing ? ozetAc : yayinla} testID="yayin-tekrar" accessibilityRole="button" style={st.hataBtn}>
+            <TouchableOpacity onPress={yayinDene} testID="yayin-tekrar" accessibilityRole="button" style={st.hataBtn}>
               <Text style={{ fontSize: 13, fontWeight: "900", color: C.dangerInk }}>{t("Tekrar dene")}</Text>
             </TouchableOpacity>
           </View>
@@ -824,7 +826,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             <Text style={{ color: C.pitchBtnText, fontWeight: "900", fontSize: 14 }}>{step === 1 ? "Devam · kadro ve detaylar" : "Devam · önizle"}</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity disabled={(step1Ok && !valid) || gonderiliyor} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : priceMiss ? (setStep(2), setShowPrice(true)) : submit())}
+          <TouchableOpacity disabled={(step1Ok && !valid) || gonderiliyor} onPress={yayinDene}
             accessibilityRole="button" accessibilityState={{ disabled: !valid || gonderiliyor, busy: gonderiliyor }}
             style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45, flexDirection: "row", justifyContent: "center", gap: 8 }]} testID={editing ? "create-save" : "talep-yayinla"}>
             {gonderiliyor && <ActivityIndicator size="small" color={C.pitchBtnText} testID="yayin-spinner" />}
