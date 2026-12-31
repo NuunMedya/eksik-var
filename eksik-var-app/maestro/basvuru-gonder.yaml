@@ -1,0 +1,23 @@
+# Başvuru alt sayfası — maç özeti, seçili mevki/hazır cümle, "Gönderiliyor…" durumu ve başarı.
+# Ön koşul: canlı kipte oyuncu hesabıyla oturum açık; başvurmadığı, yeri olan açık bir maçın detayı açık olmalı.
+# Çalıştırma: maestro test maestro/basvuru-gonder.yaml
+appId: com.nuunmedya.eksikvar
+---
+- tapOn:
+    id: "event-primary-cta"
+- assertVisible: "Bu maça başvur"
+- assertVisible:
+    id: "basvuru-ozet"
+# Hazır cümle seçilince not kutusuna yazılır ve sayaç güncellenir
+- tapOn:
+    id: "basvuru-cumle-0"
+- assertVisible: ".*/200"
+- tapOn:
+    id: "basvuru-gonder"
+# Başarı: sayfa kapanır, maç ekranında "Başvuru durumu" kartı görünür
+- extendedWaitUntil:
+    notVisible:
+      id: "basvuru-ozet"
+    timeout: 10000
+- assertVisible:
+    id: "basvuru-durumu"
