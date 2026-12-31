@@ -110,6 +110,7 @@ const HATA_MESAJI = {
   basvuru_geri_cekilemez: "Bu başvuru artık geri çekilemez",
   BASVURU_YOK:          "Başvurun bulunamadı",
   teklif_takim_yetki:   "Bu takım adına teklif gönderemezsin",
+  iletisim_kapali:      "Bu kişi gizlilik ayarı nedeniyle yalnızca kadrosundakilerden mesaj alıyor",
 };
 
 // Ağ hatası mı? (fetch düştü / zaman aşımı) — sunucu hatalarından ayrı gösterilir
@@ -1642,7 +1643,7 @@ export default function LiveApp() {
               onClose={() => setYeniSohbet(null)}
               onSearch={(q) => api.searchUsers(q)}
               onCreateDirect={async (u) => { try { setSohbetBusy(true); const cid = await api.openDirectChat(meId, u.id); await refreshChats(); setYeniSohbet(null); setTab("chats"); setView({ name: "chat", id: cid }); } catch (e) { fail(e); } finally { setSohbetBusy(false); } }}
-              onCreateGroup={async (ad, users) => { try { setSohbetBusy(true); const cid = await api.createGroupChat(ad, users.map((u) => u.id)); await refreshChats(); setYeniSohbet(null); setTab("chats"); setView({ name: "chat", id: cid }); showToast(t("Grup kuruldu 👥")); } catch (e) { fail(e); } finally { setSohbetBusy(false); } }} />
+              onCreateGroup={async (ad, users) => { try { setSohbetBusy(true); const { id: cid, eklenemeyen } = await api.createGroupChat(ad, users.map((u) => u.id)); await refreshChats(); setYeniSohbet(null); setTab("chats"); setView({ name: "chat", id: cid }); showToast(eklenemeyen > 0 ? t("Grup kuruldu 👥 · {p0} kişi gizlilik ayarı nedeniyle eklenemedi", { p0: eklenemeyen }) : t("Grup kuruldu 👥")); } catch (e) { fail(e); } finally { setSohbetBusy(false); } }} />
           )}
           {yorumlar && (
             <CommentsSheet post={yorumlar.post} rows={engelliSuz(yorumlar.rows, blocked.map((b) => b.id))} meId={meId} busy={yorumlar.busy}

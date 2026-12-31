@@ -511,6 +511,7 @@ const EN_TEXT = {
 "Grubu kur": "Create group",
 "Kuruluyor…": "Creating…",
 "Grup kuruldu 👥": "Group created 👥",
+"Grup kuruldu 👥 · {p0} kişi gizlilik ayarı nedeniyle eklenemedi": "Group created 👥 · {p0} people couldn't be added due to their privacy settings",
 "Sesi aç": "Unmute",
 "Sessize al": "Mute",
 "Sessize alındı 🔕": "Muted 🔕",

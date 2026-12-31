@@ -73,5 +73,9 @@ run test/katilim_gizlilik_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run teklif-koruma.sql > /dev/null 2>&1 && run teklif-koruma.sql > /dev/null 2>&1 && echo "✓ teklif-koruma.sql iki kez sorunsuz" || run teklif-koruma.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run test/teklif_koruma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Gizlilik sunucuda: yedek listesi + engel/kadro kapsamı (iki kez) → setup.sql yeniden (ezilmemeli) → testler
+run gizlilik-sunucu.sql > /dev/null 2>&1 && run gizlilik-sunucu.sql > /dev/null 2>&1 && echo "✓ gizlilik-sunucu.sql iki kez sorunsuz" || run gizlilik-sunucu.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/gizlilik_sunucu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh
