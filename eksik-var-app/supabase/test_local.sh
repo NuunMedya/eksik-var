@@ -81,6 +81,7 @@ run test/gizlilik_sunucu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "✓ mac-gunu.sql iki kez sorunsuz" || run mac-gunu.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
+run alarm-erisim.sql > /dev/null 2>&1 || run alarm-erisim.sql   # alarm eşleşme kuralı (alarm_alicilari) burada
 run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Eksik düzenleme: durum yeniden hesabı + artışta tek alarm (iki kez) → setup.sql, eksik-alarmi.sql, mac-gunu.sql yeniden (ezilmemeli) → testler
 run eksik-duzenle.sql > /dev/null 2>&1 && run eksik-duzenle.sql > /dev/null 2>&1 && echo "✓ eksik-duzenle.sql iki kez sorunsuz" || run eksik-duzenle.sql
@@ -113,6 +114,13 @@ run setup.sql > /dev/null 2>&1 || run setup.sql
 run hizli-katilim.sql > /dev/null 2>&1 || run hizli-katilim.sql
 run test/yedek_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 DB=$DB bash test/yedek_kilit.sh
+# Eksik Alarmı erişim tahmini: göç iki kez → eski dosyalar (setup/eksik-alarmi/mac-gunu) yeniden (tek kural ezilmemeli) → testler
+run alarm-erisim.sql > /dev/null 2>&1 && run alarm-erisim.sql > /dev/null 2>&1 && echo "✓ alarm-erisim.sql iki kez sorunsuz" || run alarm-erisim.sql
+for f in setup.sql eksik-alarmi.sql mac-gunu.sql; do run $f > /dev/null 2>&1 || run $f; done
+su postgres -c "psql -tA -d $DB -c \"select pg_get_functiondef('public.trg_event_alarm()'::regprocedure) like '%alarm_alicilari%' and pg_get_functiondef('public.eksik_alarm_yay(uuid,uuid)'::regprocedure) like '%alarm_alicilari%'\"" | grep -qx t \
+  && echo "✓ eski dosyalar yeniden çalışınca da alarm tek kuralı (alarm_alicilari) kullanıyor" || { echo "✗ eski dosya alarm kuralını ezdi"; exit 1; }
+bash test/alarm_erisim_govde.sh
+run test/alarm_erisim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Gizli alanlar: me_hesap() (iki kez) → setup.sql yeniden → testler (2. aşama kullanici-gizli-alanlar-kapat.sql testin içinde uygulanır)
 run kullanici-gizli-alanlar.sql > /dev/null 2>&1 && run kullanici-gizli-alanlar.sql > /dev/null 2>&1 && echo "✓ kullanici-gizli-alanlar.sql iki kez sorunsuz" || run kullanici-gizli-alanlar.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql

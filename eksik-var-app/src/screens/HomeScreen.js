@@ -6,142 +6,20 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, GUNLER_UZUN, sortDistricts, needsSummary, venueModeLabel, costModeLabel, formatLabel, relInfo, relColor } from "../data";
+import { CATEGORIES, sortDistricts } from "../data";
 import { ILLER, ilceleri } from "../trIlIlce";
-import { Stars, EksikBadge, Chip, PickerSheet, GuvenRozeti } from "../components";
+import { Chip, PickerSheet } from "../components";
+import { EventCard, RakipCard, AkisIskelet } from "../components/AkisKart";
 import MarketCard from "./MarketCard";
 import LigKart from "./LigKart";
 import BosSaatSerit from "./BosSaatSerit";
 import { marketFilter, posLabel, akisUygunluk, uygunlariOneAl, akisaEkle } from "../data";
-import { saatBlogu, segmentSayilari, segmenteUyar, varsayilanSegment, sonrakiDoluSegment, gruplaBasliklarla } from "../zaman";
+import { segmentSayilari, segmenteUyar, varsayilanSegment, sonrakiDoluSegment, gruplaBasliklarla } from "../zaman";
 import { olay } from "../izleme";
 import { LIG_GORUNURLUK, gorunenLigler } from "../ligGorunum";
 
 const SEG_AD = { bugun: "Bugün", yarin: "Yarın", hsonu: "H. sonu", tumu: "Tümü" };
 const SEG_UZUN = { bugun: "Bugün", yarin: "Yarın", hsonu: "Hafta sonu", tumu: "" };
-
-function RakipCard({ ev, onOpen }) {
-  const cat = CATEGORIES.find((c) => c.id === ev.cat);
-  return (
-    <TouchableOpacity onPress={() => onOpen(ev.id)} style={[st.card, { borderLeftWidth: 4, borderLeftColor: C.kit }]}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <View style={st.teamBox}><Text style={{ fontSize: 20 }}>{cat ? cat.icon : "⚽"}</Text></View>
-        <View style={{ flex: 1 }}>
-          <Text style={st.title} numberOfLines={1}>{ev.teamName}</Text>
-          <Text style={st.sub}>{formatLabel(ev.cat, ev.format)} · {ev.level} · {ev.date}</Text>
-        </View>
-        <EksikBadge ev={ev} />
-      </View>
-      <View style={[st.metaRow, { marginTop: 10 }]}>
-        <View style={st.meta}><Ionicons name="location-outline" size={13} color={C.faint} /><Text style={st.metaText}>{ev.venue ? ev.venue.split(",")[0] + " · " : ""}{venueModeLabel(ev.venueMode)}</Text></View>
-        <View style={st.meta}><Ionicons name="cash-outline" size={13} color={C.faint} /><Text style={st.metaText}>{costModeLabel(ev.costMode)}</Text></View>
-        {ev.org && (<View style={st.meta}><Ionicons name="shield-checkmark" size={13} color={relColor(ev.org)} /><Text style={st.metaText}>{relInfo(ev.org).text}</Text></View>)}
-      </View>
-    </TouchableOpacity>
-  );
-}
-
-// Sol saat bloğu: maçın ne zaman olduğu ilk bakışta okunur; başlamasına <2 saat kalan yeşil
-function SaatBlok({ ev }) {
-  const b = saatBlogu(ev);
-  return (
-    <View style={[st.saatBlok, b.yaklasan && { backgroundColor: C.pitch }]} testID={b.yaklasan ? "saat-blok-yaklasan" : "saat-blok"}>
-      {!!b.ust && <Text style={[st.saatUst, b.yaklasan && { color: "#fff" }]} numberOfLines={1}>{t(b.ust)}</Text>}
-      <Text style={st.saat}>{b.saat}</Text>
-      {!!b.alt && <Text style={[st.saatAlt, b.yaklasan && { color: "rgba(255,255,255,0.85)" }]} numberOfLines={1}>{t(b.alt)}</Text>}
-    </View>
-  );
-}
-
-// Kartta "bana uygun mu?" satırı: mevki eşleşmesi ve onaysız katılım hapları; eşleşme yoksa genel eksik özeti
-function UygunlukSatiri({ ev, u }) {
-  const ozet = needsSummary(ev);
-  if (!u.eslesen.length && !u.hizli) {
-    return ozet ? (
-      <Text style={{ fontSize: 12, fontWeight: "800", color: u.mevkiDolu ? C.faint : C.kit, marginTop: 7 }}>
-        {ozet}{u.mevkiDolu ? " · " + t("senin mevkin dolu") : ""}
-      </Text>
-    ) : null;
-  }
-  return (
-    <View style={{ gap: 6, marginTop: 7, alignItems: "flex-start" }}>
-      {u.eslesen.length > 0 && (
-        <View style={[st.uygunHap, { backgroundColor: C.pitchSoft }]} testID="kart-uygun-hap">
-          <Ionicons name="checkmark" size={12} color={C.pitch} />
-          <Text style={[st.uygunText, { color: C.pitch }]} numberOfLines={1}>{t("Senin mevkin aranıyor")} · {u.eslesen.join(", ")}</Text>
-        </View>
-      )}
-      {u.hizli && (
-        <View style={[st.uygunHap, { backgroundColor: C.kitSoft }]} testID="kart-hizli-hap">
-          <Text style={[st.uygunText, { color: C.kit }]}>⚡ {t("Onaysız katıl")}</Text>
-        </View>
-      )}
-    </View>
-  );
-}
-
-function EventCard({ ev, onOpen, me }) {
-  const done = ev.status === "doldu";
-  const u = akisUygunluk(ev, me);
-  const etiket = [ev.title, saatBlogu(ev).saat, (ev.venue || "").split(",")[0], u.eslesen.length ? t("senin mevkin aranıyor") : null, u.hizli ? t("onaysız katılabilirsin") : null].filter(Boolean).join(", ");
-  return (
-    <TouchableOpacity
-      onPress={() => onOpen(ev.id)}
-      activeOpacity={0.85}
-      style={[st.card, st.cardSatir, done && !ev.joined && { opacity: 0.65 }]}
-      testID="akis-kart"
-      accessibilityRole="button"
-      accessibilityLabel={etiket}
-    >
-      <SaatBlok ev={ev} />
-      <View style={{ flex: 1 }}>
-        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <Text style={st.title} numberOfLines={2}>{ev.title}</Text>
-            {ev.mine && (
-              <View style={st.mineTag}>
-                <Text style={{ fontSize: 9, fontWeight: "800", color: C.kit }}>{t("SENİN")}</Text>
-              </View>
-            )}
-            {ev.degisti && !ev.mine && (
-              <View style={[st.mineTag, { backgroundColor: C.kitSoft }]} testID="kart-degisti">
-                <Text style={{ fontSize: 9, fontWeight: "800", color: C.kit }}>{t("DEĞİŞTİ")}</Text>
-              </View>
-            )}
-          </View>
-          <EksikBadge ev={ev} />
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 3, marginTop: 3 }}>
-          <Ionicons name="location-outline" size={12} color={C.faint} />
-          <Text style={st.sub} numberOfLines={1}>{ev.venue.split(",")[0]} · {ev.district || ev.city}</Text>
-        </View>
-        <View style={{ flexDirection: "row", gap: 6, marginTop: 7, flexWrap: "wrap" }}>
-          <View style={[st.pill, { backgroundColor: ev.price === 0 ? C.pitchSoft : C.chalk }]}><Text style={[st.pillText, ev.price === 0 && { color: C.pitch }]}>{ev.price === 0 ? t("Ücretsiz") : `${ev.price}₺/kişi`}</Text></View>
-          {ev.level && ev.level !== "Farketmez" && <View style={[st.pill, { backgroundColor: C.chalk }]}><Text style={st.pillText}>{ev.level}</Text></View>}
-          {ev.format ? <View style={[st.pill, { backgroundColor: C.chalk }]}><Text style={st.pillText}>{formatLabel(ev.cat, ev.format)}</Text></View> : null}
-          {ev.recurrence === "haftalik" && <View style={[st.pill, { backgroundColor: C.chalk }]}><Text style={[st.pillText, { color: C.turfText }]}>↻ Her {GUNLER_UZUN[ev.weekday]}</Text></View>}
-          {ev.gorev && ev.gorev.hakem && !ev.hakem && <View style={[st.pill, { backgroundColor: C.roleSoft }]}><Text style={[st.pillText, { color: C.role }]}>🟣 {t("Hakem aranıyor")}</Text></View>}
-          {ev.gorev && ev.gorev.medya && !ev.medya && <View style={[st.pill, { backgroundColor: C.roleSoft }]}><Text style={[st.pillText, { color: C.role }]}>🎥 {t("Kameraman aranıyor")}</Text></View>}
-        </View>
-        <UygunlukSatiri ev={ev} u={u} />
-        {ev.status === "doldu" && !ev.joined && (
-          <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 7 }}>
-            ⏳ {ev.myWaitlist ? "Yedek listesindesin" : ev.waitlistCount ? `${ev.waitlistCount} yedek bekliyor · yedek olabilirsin` : "Yedek olabilirsin"}
-          </Text>
-        )}
-        {ev.mine ? (
-          <Text style={st.orgSatir}>{t("Organizatör: Sen")}</Text>
-        ) : ev.org ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 7 }}>
-            <Text style={[st.orgSatir, { marginTop: 0 }]} numberOfLines={1}>{ev.org.name}</Text>
-            {ev.org.count > 0 && <Stars value={ev.org.rating} size={9} />}
-            <GuvenRozeti user={ev.org} small />
-          </View>
-        ) : null}
-      </View>
-    </TouchableOpacity>
-  );
-}
 
 // Boş saatler akışta tek satır: "🏟️ 3 boş saat var · gör ›" — dokununca işletme saatleri şeridi açılır
 function BosSaatSatir({ slots, acik, onToggle, onTake }) {
@@ -194,23 +72,6 @@ function IlanVerSheet({ visible, onClose, onOyuncu, onRakip, slots, onTake }) {
         </View>
       </View>
     </Modal>
-  );
-}
-
-function Skeleton() {
-  return (
-    <View>
-      {[0, 1, 2].map((k) => (
-        <View key={k} style={[st.card, st.cardSatir, { opacity: 0.6 }]}>
-          <View style={[st.saatBlok, { backgroundColor: C.line }]} />
-          <View style={{ flex: 1 }}>
-            <View style={{ height: 14, width: "60%", backgroundColor: C.line, borderRadius: 6 }} />
-            <View style={{ height: 10, width: "75%", backgroundColor: C.line, borderRadius: 6, marginTop: 10 }} />
-            <View style={{ height: 18, width: "45%", backgroundColor: C.line, borderRadius: 9, marginTop: 12 }} />
-          </View>
-        </View>
-      ))}
-    </View>
   );
 }
 
@@ -448,7 +309,7 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
       {offline && (
         <View style={st.offline}><Ionicons name="cloud-offline-outline" size={14} color="#fff" /><Text style={{ color: "#fff", fontSize: 12, fontWeight: "700" }}>{t("home.offline")}</Text></View>
       )}
-      {loading && list.length === 0 ? <View style={{ padding: 16 }}><Skeleton /></View> : null}
+      {loading && list.length === 0 ? <View style={{ padding: 16 }}><AkisIskelet /></View> : null}
       <FlatList
         data={akisVeri()}
         keyExtractor={(e) => e.id}
@@ -506,29 +367,10 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
 const mkSt = () => StyleSheet.create({
   header: { backgroundColor: C.turf, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16 },
   brand: { color: "#fff", fontSize: 19, fontWeight: "900", fontStyle: "italic", letterSpacing: -0.5 },
-  card: {
-    backgroundColor: C.surface, borderRadius: 18, padding: 14, marginBottom: 12,
-    borderWidth: 1, borderColor: C.line,
-  },
-  catBox: {
-    width: 42, height: 42, borderRadius: 12, backgroundColor: C.pitchSoft,
-    alignItems: "center", justifyContent: "center",
-  },
-  title: { fontWeight: "800", fontSize: 15, color: C.ink },
-  cardSatir: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  saatBlok: { width: 72, minHeight: 72, borderRadius: 14, backgroundColor: C.saatZemin, alignItems: "center", justifyContent: "center", paddingVertical: 8, paddingHorizontal: 2 },
-  saatUst: { fontSize: 10.5, fontWeight: "800", color: C.saatEtiket },
-  saat: { fontSize: 22, fontWeight: "900", color: "#fff", letterSpacing: -0.8, marginVertical: 1 },
-  saatAlt: { fontSize: 10.5, fontWeight: "700", color: C.mist },
-  orgSatir: { fontSize: 11.5, fontWeight: "700", color: C.faint, marginTop: 7, flexShrink: 1 },
   segment: { flexDirection: "row", backgroundColor: C.isDark ? C.turfLight : "#28394F", borderRadius: 999, padding: 4, marginTop: 12, gap: 2 },
   segBtn: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 999 },
   segText: { fontSize: 12.5, fontWeight: "900", color: "#C9D3DF" },
   bolum: { fontSize: 11.5, fontWeight: "900", letterSpacing: 0.8, color: C.faint, marginTop: 4, marginBottom: 8 },
-  mineTag: { backgroundColor: C.kitSoft, borderRadius: 5, paddingHorizontal: 5, paddingVertical: 2 },
-  sub: { fontSize: 12, color: C.faint },
-  meta: { flexDirection: "row", alignItems: "center", gap: 4 },
-  metaText: { fontSize: 12, fontWeight: "600", color: C.faint },
   footer: {
     flexDirection: "row", alignItems: "center", gap: 6, marginTop: 12,
     borderTopWidth: 1, borderTopColor: C.line, paddingTop: 10,
@@ -536,7 +378,6 @@ const mkSt = () => StyleSheet.create({
   kindRow: { flexDirection: "row", gap: 6, paddingHorizontal: 16, paddingTop: 10 },
   kindBtn: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 12, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },
   kindOn: { backgroundColor: C.pitchSoft, borderColor: C.pitch },
-  teamBox: { width: 44, height: 44, borderRadius: 12, backgroundColor: C.kitSoft, alignItems: "center", justifyContent: "center" },
   bellBadge: {
     position: "absolute", top: -2, right: -4, backgroundColor: C.kit, borderRadius: 8,
     minWidth: 16, height: 16, alignItems: "center", justifyContent: "center", paddingHorizontal: 3,
@@ -554,8 +395,6 @@ const mkSt = () => StyleSheet.create({
     width: 36, height: 36, borderRadius: 10, backgroundColor: "rgba(255,255,255,0.2)",
     alignItems: "center", justifyContent: "center",
   },
-  pill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
-  pillText: { fontSize: 11, fontWeight: "800", color: C.ink },
   sectionMini: { fontSize: 11, fontWeight: "900", letterSpacing: 0.8, color: C.turfText, marginBottom: 6 },
   upCard: { width: 170, backgroundColor: C.surface, borderRadius: 14, padding: 10, borderWidth: 1.5, borderColor: C.pitchSoft },
   offline: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: C.kit, paddingVertical: 6 },
@@ -565,8 +404,6 @@ const mkSt = () => StyleSheet.create({
   hizliText: { fontSize: 14, fontWeight: "900" },
   uygunCip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, marginRight: 8, justifyContent: "center" },
   uygunCipText: { fontSize: 13, fontWeight: "800" },
-  uygunHap: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, maxWidth: "100%" },
-  uygunText: { fontSize: 11, fontWeight: "800", flexShrink: 1 },
   bosSaatSatir: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, minHeight: 44 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)" },
   sheet: { backgroundColor: C.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 16, paddingBottom: 32, gap: 8 },

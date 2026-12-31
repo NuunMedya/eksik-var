@@ -1,0 +1,34 @@
+# Talep oluştur — "Önizle ve yayınla": akış kartı önizlemesi + Eksik Alarmı erişim kartı
+# Ön koşul: "Eksik talebi aç" ekranında 1. ve 2. adım doldurulmuş (başlık, ilçe, saha, saat ve ücret seçili).
+# Çalıştırma: maestro test maestro/onizle-yayinla.yaml
+appId: com.nuunmedya.eksikvar
+---
+- tapOn:
+    id: "create-next"
+# Oyuncuların akışta göreceği kart ve erişim kartı görünür
+- assertVisible:
+    id: "onizle-kart"
+- assertVisible: "OYUNCULAR BÖYLE GÖRECEK"
+- extendedWaitUntil:
+    visible:
+      id: "onizle-erisim"
+    timeout: 5000
+- assertVisible:
+    id: "summary-price"
+# Ayrıntılar katlanmış gelir; açılınca Seviye satırı görünür
+- tapOn:
+    id: "onizle-ayrinti"
+- assertVisible: "Seviye"
+# Az erişimde (sabah maçı) "Tüm şehre aç" seçilebilir; seçim geri alınabilir
+- runFlow:
+    when:
+      visible:
+        id: "onizle-tum-sehir"
+    commands:
+      - tapOn:
+          id: "onizle-tum-sehir"
+      - assertVisible: ".*açık · geri al"
+      - tapOn:
+          id: "onizle-tum-sehir"
+- assertVisible:
+    id: "talep-yayinla"
