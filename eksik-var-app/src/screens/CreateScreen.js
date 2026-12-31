@@ -106,9 +106,12 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const tooMany = Number(f.needed) > Number(f.capacity);
   const tooManyPos = specified > Number(f.needed);
+  // Düzenlemede eksik, kadroya girmiş kişi sayısından az olamaz (sunucu: eksik-duzenle.sql → 'eksik_kadrodan_az')
+  const kadroda = editing ? Number(initial.filled) || 0 : 0;
+  const belowFilled = !rakip && kadroda > 0 && Number(f.needed) < kadroda;
   const validBase = rakip
     ? step1Ok && f.dateISO
-    : step1Ok && f.dateISO && Number(f.needed) > 0 && !tooMany && !tooManyPos;
+    : step1Ok && f.dateISO && Number(f.needed) > 0 && !tooMany && !tooManyPos && !belowFilled;
   const valid = validBase && !priceMiss;
   const [showPrice, setShowPrice] = useState(false);
   const pickPriceMode = (m) => setF((s) => ({
@@ -336,12 +339,17 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             </Field>
           </View>
           <View style={{ flex: 1 }}>
-            <Field label={t("Eksik sayısı")}>
-              <Input keyboardType="number-pad" value={f.needed} onChangeText={(v) => setF((s) => {
+            <Field label={t("Eksik sayısı")} error={belowFilled}>
+              <Input testID="duzenle-eksik" keyboardType="number-pad" value={f.needed} onChangeText={(v) => setF((s) => {
                 // eksik sayısı küçülünce mevki kotaları toplamı onu aşmasın
                 const top = Object.values(s.needs).reduce((a, b) => a + b, 0);
                 return { ...s, needed: v, needs: top > Number(v) ? {} : s.needs };
               })} />
+              {kadroda > 0 && !rakip && (
+                <Text testID="duzenle-eksik-alt-sinir" style={{ fontSize: 11, marginTop: 4, color: belowFilled ? C.danger : C.faint }}>
+                  {belowFilled ? t("Kadrodaki kişi sayısından az olamaz") : t("Kadroda {p0} kişi var, en az {p0}", { p0: kadroda })}
+                </Text>
+              )}
             </Field>
           </View>
         </View>

@@ -82,5 +82,11 @@ run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
 run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Eksik düzenleme: durum yeniden hesabı + artışta tek alarm (iki kez) → setup.sql, eksik-alarmi.sql, mac-gunu.sql yeniden (ezilmemeli) → testler
+run eksik-duzenle.sql > /dev/null 2>&1 && run eksik-duzenle.sql > /dev/null 2>&1 && echo "✓ eksik-duzenle.sql iki kez sorunsuz" || run eksik-duzenle.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
+run mac-gunu.sql > /dev/null 2>&1 || run mac-gunu.sql
+run test/eksik_duzenle_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh
