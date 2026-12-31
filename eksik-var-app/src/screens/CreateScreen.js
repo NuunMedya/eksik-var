@@ -1,25 +1,25 @@
 import React, { useRef, useState } from "react";
 import {
   View, Text, TouchableOpacity, ScrollView,
-  KeyboardAvoidingView, Platform, StyleSheet,
+  KeyboardAvoidingView, Platform, StyleSheet, Switch,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, nextDates, GUNLER, GUNLER_UZUN, fmtEventDate, TIME_SLOTS, slotOfTime, isAfterMidnight, matchDateISO, pickerDayISO, isPastSlot, fmtLongDate, calendarWeeks, addDays, toDateISO, POSITIONS, VENUE_MODES, COST_MODES, sportFormats, formatPlayers, inferFormat, DEFAULT_FORMAT } from "../data";
+import { CATEGORIES, nextDates, GUNLER, GUNLER_UZUN, fmtEventDate, TIME_SLOTS, slotOfTime, isAfterMidnight, matchDateISO, pickerDayISO, isPastSlot, fmtLongDate, calendarWeeks, addDays, toDateISO, POSITIONS, VENUE_MODES, COST_MODES, PRICE_MODES, priceModeOf, priceMissing, sportFormats, formatPlayers, inferFormat, DEFAULT_FORMAT } from "../data";
 import { ILLER, ilceleri } from "../trIlIlce";
 import { Field, Input, Chip, PickerRow, PickerSheet, BACK_ICON, IconButton } from "../components";
 import VenueSheet from "./VenueSheet";
 
-export default function CreateScreen({ user, onBack, onCreate, initial = null, preset = null, repeat = false, onListVenues = null, onAddVenue = null }) {
+export default function CreateScreen({ user, onBack, onCreate, initial = null, preset = null, repeat = false, onListVenues = null, onAddVenue = null, lastPrice = null }) {
   const days = nextDates(14);
   const editing = !!initial && !repeat;
   const [f, setF] = useState(() => initial ? {
     title: initial.title, cat: initial.cat, city: initial.city, district: initial.district || "", venue: initial.venue,
     dateISO: initial.dateISO || days[0].iso, weekday: initial.weekday != null ? initial.weekday : days[0].weekday, time: initial.time || "21:00",
     recurrence: initial.recurrence || "yok", weeks: 8, needs: initial.needs || {},
-    capacity: String(initial.capacity), needed: String(initial.needed), price: String(initial.price), totalCost: initial.totalCost ? String(initial.totalCost) : "", level: initial.level, desc: initial.desc || "",
-    kind: initial.kind || "oyuncu", teamName: initial.teamName || user.teamName || "", format: initial.format || inferFormat(initial.cat, initial.capacity), offlineRegulars: String(initial.offlineRegulars || 0), gorevHakem: !!(initial.gorev && initial.gorev.hakem), gorevMedya: !!(initial.gorev && initial.gorev.medya),
+    capacity: String(initial.capacity), needed: String(initial.needed), price: Number(initial.price) > 0 ? String(initial.price) : "", totalCost: initial.totalCost ? String(initial.totalCost) : "", priceMode: priceModeOf(initial), level: initial.level, desc: initial.desc || "",
+    kind: initial.kind || "oyuncu", teamName: initial.teamName || user.teamName || "", format: initial.format || inferFormat(initial.cat, initial.capacity), offlineRegulars: String(initial.offlineRegulars || 0), gorevHakem: !!(initial.gorev && initial.gorev.hakem), gorevMedya: !!(initial.gorev && initial.gorev.medya), hizli: !!initial.hizli,
     venueMode: initial.venueMode || "bizde", costMode: initial.costMode || "yari_yariya",
     venueLat: initial.venueLat ?? null, venueLng: initial.venueLng ?? null, venueId: initial.venueId || null,
   } : {
@@ -27,8 +27,9 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     // varsayılan "Bugün 21:00"; geçmişte kaldıysa saat boş gelir (kullanıcı seçer)
     dateISO: days[0].iso, weekday: days[0].weekday, time: isPastSlot(days[0].iso, "21:00") ? "" : "21:00",
     recurrence: "yok", weeks: 8, needs: {},
-    capacity: "14", needed: "2", price: "150", totalCost: "", level: "Farketmez", desc: "",
-    kind: "oyuncu", teamName: user.teamName || "", format: DEFAULT_FORMAT[1], venueMode: "bizde", costMode: "yari_yariya", offlineRegulars: "0", gorevHakem: false, gorevMedya: false,
+    // ücret bilinçli seçilir: boş başlar, "Ücretsiz · Kişi başı · Toplamı böl" seçilmeden ilerlenmez
+    capacity: "14", needed: "2", price: "", totalCost: "", priceMode: null, level: "Farketmez", desc: "",
+    kind: "oyuncu", teamName: user.teamName || "", format: DEFAULT_FORMAT[1], venueMode: "bizde", costMode: null, offlineRegulars: "0", gorevHakem: false, gorevMedya: false, hizli: false,
     ...(preset === "ekip" ? { title: "", recurrence: "haftalik", weeks: 0, needed: "2", offlineRegulars: "10" } : {}),
     ...(preset === "rakip" ? { kind: "rakip", capacity: "7", needed: "1" } : {}),
   });
@@ -59,7 +60,11 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     !f.district && ["district", "İlçe"],
     !rakip && !f.venue.trim() && ["venue", "Saha / mekan"],
     !whenOk && ["when", f.time ? "Geçmiş saat" : "Saat"],
+    rakip && !f.costMode && ["cost", "Ücret"],
   ].filter(Boolean);
+  // 2. adımda eksik: ücret biçimi/tutarı (oyuncu ilanı)
+  const priceMiss = !rakip && priceMissing(f);
+  const missing2 = priceMiss ? [["price", !f.priceMode ? "Ücret" : f.priceMode === "bol" ? "Saha toplam ücreti" : "Kişi başı ücret"]] : [];
   const isMissing = (k) => missing.some(([m]) => m === k);
   const step1Ok = missing.length === 0;
   const [showMissing, setShowMissing] = useState(false);
@@ -101,12 +106,19 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const tooMany = Number(f.needed) > Number(f.capacity);
   const tooManyPos = specified > Number(f.needed);
-  const valid = rakip
+  const validBase = rakip
     ? step1Ok && f.dateISO
     : step1Ok && f.dateISO && Number(f.needed) > 0 && !tooMany && !tooManyPos;
+  const valid = validBase && !priceMiss;
+  const [showPrice, setShowPrice] = useState(false);
+  const pickPriceMode = (m) => setF((s) => ({
+    ...s, priceMode: m,
+    price: m === "ucretsiz" ? "" : m === "bol" ? (Number(s.totalCost) > 0 ? s.price : "") : (s.priceMode === "bol" ? "" : s.price),
+    totalCost: m === "bol" ? s.totalCost : "",
+  }));
   const submit = () => onCreate(Object.assign(rakip
     ? { ...f, title: f.title.trim() || `${f.format} rakip · ${GUNLER_UZUN[f.weekday]} ${f.time}`, needed: "1", capacity: String(Math.max(1, Math.round((formatPlayers(f.cat, f.format) || 14) / 2))), needs: {}, recurrence: "yok" }
-    : f, { preset }));
+    : { ...f, price: f.priceMode === "ucretsiz" ? "0" : f.price, totalCost: f.priceMode === "bol" ? f.totalCost : "" }, { preset }));
 
   return (
     <KeyboardAvoidingView
@@ -123,7 +135,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         </View>
       </View>
 
-      <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 18, paddingBottom: showMissing && missing.length ? 170 : 120 }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 18, paddingBottom: (step === 1 ? showMissing && missing.length : showPrice && missing2.length) ? 170 : 120 }} keyboardShouldPersistTaps="handled">
         <View style={st.steps}>
           {STEPS.map((label, i) => (
             <TouchableOpacity key={label} disabled={i + 1 > step && !(i === 1 && step1Ok)} onPress={() => setStep(i + 1)} style={{ flex: 1, alignItems: "center" }}>
@@ -182,11 +194,13 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
               )}
             </Field>
             </View>
-            <Field label={t("Ücret")}>
+            <View onLayout={track("cost")}>
+            <Field label={t("Ücret")} error={err("cost")}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
-                {COST_MODES.map(([id, label]) => <Chip key={id} label={t(label)} active={f.costMode === id} onPress={() => set("costMode")(id)} />)}
+                {COST_MODES.map(([id, label]) => <Chip key={id} testID={`cost-${id}`} label={t(label)} active={f.costMode === id} onPress={() => set("costMode")(id)} />)}
               </View>
             </Field>
+            </View>
           </>
         ) : (
           <View onLayout={track("title")}>
@@ -330,25 +344,54 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
               })} />
             </Field>
           </View>
-          <View style={{ flex: 1 }}>
-            <Field label={t("Ücret (₺)")}>
-              <Input keyboardType="number-pad" value={f.price} onChangeText={(v) => setF((s) => ({ ...s, price: v, totalCost: "" }))} editable={!f.totalCost} style={f.totalCost ? { opacity: 0.6 } : null} />
-            </Field>
-          </View>
         </View>
         )}
         {!rakip && (
-          <Field label={t("Saha toplam ücreti (isteğe bağlı)")}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <Input keyboardType="number-pad" placeholder={t("ör. 2000")} value={f.totalCost} style={{ flex: 1 }}
-                onChangeText={(v) => { const toplam = Number(v) || 0; const kisi = Math.max(1, Number(f.capacity) || 1); setF((s) => ({ ...s, totalCost: v, price: toplam > 0 ? String(Math.ceil(toplam / kisi)) : s.price })); }} />
-              {Number(f.totalCost) > 0 ? (
-                <View style={{ backgroundColor: C.pitchSoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 }}>
-                  <Text style={{ fontSize: 12, fontWeight: "800", color: C.pitch }}>÷ {f.capacity} = {f.price}₺</Text>
-                </View>
-              ) : null}
+          <Field label={t("Ücret")} error={showPrice && priceMiss}>
+            <View style={st.priceSeg} accessibilityRole="radiogroup">
+              {PRICE_MODES.map(([id, label]) => {
+                const on = f.priceMode === id;
+                return (
+                  <TouchableOpacity key={id} testID={`price-${id}`} onPress={() => pickPriceMode(id)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                    style={[st.priceSegBtn, on && { backgroundColor: C.chipOn }]}>
+                    <Text style={{ fontSize: 13, fontWeight: "900", color: on ? C.chipOnText : C.ink }} numberOfLines={1}>{t(label)}</Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
-            <Text style={{ fontSize: 11, color: C.faint, marginTop: 4 }}>{t("Toplamı yazarsan kişi başını biz hesaplarız; maç günü gelenlere göre tek dokunuşla yeniden bölersin.")}</Text>
+            {!f.priceMode && lastPrice > 0 ? (
+              <View style={{ flexDirection: "row", marginTop: 10 }}>
+                <TouchableOpacity testID="price-last" onPress={() => setF((s) => ({ ...s, priceMode: "kisi", price: String(lastPrice), totalCost: "" }))}
+                  style={st.lastPriceChip} accessibilityRole="button">
+                  <Ionicons name="time-outline" size={14} color={C.pitch} />
+                  <Text style={{ fontSize: 12, fontWeight: "800", color: C.pitch }}>{t("Geçen sefer {p0}₺", { p0: lastPrice })}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+            {f.priceMode === "kisi" && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10 }}>
+                <Input testID="create-price" keyboardType="number-pad" placeholder={t("ör. 150")} value={f.price} style={[{ flex: 1 }, showPrice && priceMiss ? { borderColor: C.danger } : null]}
+                  onChangeText={(v) => setF((s) => ({ ...s, price: v, totalCost: "" }))} />
+                <Text style={{ fontSize: 13, fontWeight: "800", color: C.faint }}>{t("₺ / kişi")}</Text>
+              </View>
+            )}
+            {f.priceMode === "bol" && (
+              <View style={{ marginTop: 10 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <Input testID="create-total" keyboardType="number-pad" placeholder={t("Saha toplamı, ör. 2000")} value={f.totalCost} style={[{ flex: 1 }, showPrice && priceMiss ? { borderColor: C.danger } : null]}
+                    onChangeText={(v) => { const toplam = Number(v) || 0; const kisi = Math.max(1, Number(f.capacity) || 1); setF((s) => ({ ...s, totalCost: v, price: toplam > 0 ? String(Math.ceil(toplam / kisi)) : "" })); }} />
+                  {Number(f.totalCost) > 0 ? (
+                    <View style={{ backgroundColor: C.pitchSoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 }}>
+                      <Text style={{ fontSize: 12, fontWeight: "800", color: C.pitch }}>÷ {f.capacity} = {f.price}₺</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={{ fontSize: 11, color: C.faint, marginTop: 4 }}>{t("Toplamı yazarsan kişi başını biz hesaplarız; maç günü gelenlere göre tek dokunuşla yeniden bölersin.")}</Text>
+              </View>
+            )}
+            {f.priceMode === "ucretsiz" && (
+              <Text style={{ fontSize: 11, color: C.faint, marginTop: 8 }}>{t("Oyunculardan ücret istenmez; ödeme adımı görünmez.")}</Text>
+            )}
           </Field>
         )}
 
@@ -382,6 +425,22 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             <Text style={{ fontSize: 11, color: C.faint, marginTop: 6 }}>{t("Şehrindeki onaylı hakem/medya hesaplarına bildirim gider; ilk kabul eden maça atanır ve grup sohbetine katılır.")}</Text>
           )}
         </Field>
+
+        {!rakip && (
+          <Field label={t("Katılım")}>
+            <View testID="hizli-katilim-satir" style={st.hizliRow}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ fontSize: 14, fontWeight: "800", color: C.ink }}>{t("⚡ Hızlı katılım")}</Text>
+                <Text style={{ fontSize: 12, color: C.faint, marginTop: 2, lineHeight: 16 }}>
+                  {t("Güvenilirliği %85 ve üzeri olanlar onay beklemeden kadroya girsin. Diğer başvuruları sen onaylarsın.")}
+                </Text>
+              </View>
+              <Switch testID="hizli-katilim-anahtar" accessibilityLabel={t("Hızlı katılım")}
+                value={!!f.hizli} onValueChange={(x) => setF((s) => ({ ...s, hizli: x }))}
+                trackColor={{ true: C.pitch, false: C.line }} thumbColor="#fff" />
+            </View>
+          </Field>
+        )}
 
         <Field label={t("Seviye")}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
@@ -421,13 +480,14 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
               ["Yer", `${f.venue || (rakip ? (VENUE_MODES.find(([id]) => id === f.venueMode) || [null, ""])[1] : "")} · ${f.district}, ${f.city}`],
               ["Zaman", `${fmtEventDate(f.dateISO, f.time)}${!rakip && f.recurrence === "haftalik" ? ` · her ${GUNLER_UZUN[f.weekday]}` : ""}`],
               rakip ? ["Ücret", (COST_MODES.find(([id]) => id === f.costMode) || [null, ""])[1]] : ["Kadro", `${f.capacity} kişi · ${f.needed} eksik${Object.keys(f.needs || {}).length ? ` · ${Object.entries(f.needs).map(([k, v]) => `${v} ${k}`).join(", ")}` : ""}`],
-              !rakip ? ["Ücret", Number(f.price) > 0 ? `${f.price}₺/kişi` : "Ücretsiz"] : null,
+              !rakip ? ["Ücret", f.priceMode === "ucretsiz" || !(Number(f.price) > 0) ? "Ücretsiz" : `${f.price}₺/kişi${f.priceMode === "bol" && Number(f.totalCost) > 0 ? ` · toplam ${f.totalCost}₺ ÷ ${f.capacity}` : ""}`] : null,
               ["Seviye", f.level],
+              !rakip && f.hizli ? ["Katılım", "⚡ Hızlı katılım · %85+ onaysız girer"] : null,
               f.gorevHakem || f.gorevMedya ? ["Destek", [f.gorevHakem && "Hakem", f.gorevMedya && "Kameraman"].filter(Boolean).join(" + ") + " aranıyor"] : null,
             ].filter(Boolean).map(([k, v]) => (
               <View key={k} style={{ flexDirection: "row", paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }}>
                 <Text style={{ width: 70, fontSize: 12, fontWeight: "800", color: C.faint }}>{k}</Text>
-                <Text style={{ flex: 1, fontSize: 13, color: C.ink }}>{v}</Text>
+                <Text testID={k === "Ücret" ? "summary-price" : undefined} style={[{ flex: 1, fontSize: 13, color: C.ink }, k === "Ücret" && { fontSize: 15, fontWeight: "900" }]}>{v}</Text>
               </View>
             ))}
             {f.desc ? <Text style={{ fontSize: 12, color: C.faint, marginTop: 8 }}>{f.desc}</Text> : null}
@@ -468,7 +528,14 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
       />
 
       <View style={st.bottomBar}>
-        {showMissing && missing.length > 0 && (
+        {step === 2 && showPrice && missing2.length > 0 && (
+          <View style={st.missingHint} testID="missing-hint-2" accessibilityLiveRegion="polite">
+            <Text style={{ color: C.danger, fontWeight: "800", fontSize: 13 }}>
+              {`Eksik: ${missing2.map(([, l]) => t(l)).join(" · ")} — seçince Devam açılır`}
+            </Text>
+          </View>
+        )}
+        {step === 1 && showMissing && missing.length > 0 && (
           <View style={st.missingHint} testID="missing-hint" accessibilityLiveRegion="polite">
             <Text style={{ color: C.danger, fontWeight: "800", fontSize: 13 }}>
               {`Eksik: ${missing.map(([, l]) => t(l)).join(" · ")} — doldurunca Devam açılır`}
@@ -482,14 +549,14 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
           </TouchableOpacity>
         )}
         {step < 3 ? (
-          <TouchableOpacity disabled={step === 1 ? false : step1Ok && !valid} testID="create-next"
-            onPress={() => (!step1Ok ? revealMissing() : setStep(step + 1))}
+          <TouchableOpacity disabled={step === 1 ? false : step1Ok && !validBase} testID="create-next"
+            onPress={() => (!step1Ok ? revealMissing() : step === 2 && priceMiss ? setShowPrice(true) : setStep(step + 1))}
             accessibilityState={{ disabled: step === 1 ? !step1Ok : !valid }}
             style={[st.cta, { flex: 2, opacity: (step === 1 ? step1Ok : valid) ? 1 : 0.45 }]}>
             <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>{step === 1 ? "Devam · kadro ve detaylar" : "Devam · özet"}</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]}>
+          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : priceMiss ? (setStep(2), setShowPrice(true)) : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]}>
             <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>
               {editing ? "Değişiklikleri kaydet" : ekip ? "Seriyi aç ve daveti paylaş" : rakip ? "Rakip ilanını yayınla" : "Talebi yayınla"}
             </Text>
@@ -516,6 +583,7 @@ const mkSt = () => StyleSheet.create({
   stepDot: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.line, alignItems: "center", justifyContent: "center" },
   stepOn: { backgroundColor: C.turf },
   summaryCard: { backgroundColor: C.surface, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: C.line },
+  hizliRow: { flexDirection: "row", alignItems: "center", backgroundColor: C.surface, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: C.line },
   readonly: { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   kindRow: { flexDirection: "row", gap: 8, marginBottom: 14 },
   kindBtn: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },
@@ -528,6 +596,9 @@ const mkSt = () => StyleSheet.create({
   segBtn: { flexGrow: 1, alignItems: "center", paddingVertical: 8, paddingHorizontal: 6, borderRadius: 999 },
   whenNote: { fontSize: 12, color: C.faint, marginTop: 8, lineHeight: 17 },
   missingHint: { backgroundColor: C.isDark ? "#3A1F24" : "#FBE9E9", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 10 },
+  priceSeg: { flexDirection: "row", backgroundColor: C.surface, borderRadius: 999, borderWidth: 1, borderColor: C.line, padding: 4, gap: 4 },
+  priceSegBtn: { flex: 1, alignItems: "center", paddingVertical: 9, paddingHorizontal: 4, borderRadius: 999 },
+  lastPriceChip: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.pitchSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
   stepBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.pitchSoft, alignItems: "center", justifyContent: "center" },
 });
 let st = mkSt();

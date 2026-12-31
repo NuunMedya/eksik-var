@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import {
   View, Text, TouchableOpacity, TextInput, Modal,
-  KeyboardAvoidingView, Platform, StyleSheet,
+  KeyboardAvoidingView, Platform, StyleSheet, ActivityIndicator, ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "./../theme";
-import { openPositions, positionSlots, POLL_TEMPLATES } from "../data";
+import { openPositions, positionSlots, POLL_TEMPLATES, hizliKatilim, formatLabel, costModeLabel } from "../data";
+import { basvuruOzeti, orgIlkAd, hazirCumleler, gonderimSonucu, NOT_SINIRI } from "../basvuru";
 
 function SheetShell({ visible, onClose, children }) {
   return (
@@ -22,75 +23,170 @@ function SheetShell({ visible, onClose, children }) {
   );
 }
 
-/* ---------- Başvuru ---------- */
-export function ApplySheet({ visible, ev, onClose, onSend, myPositions = [], mode = "basvuru" }) {
+/* ---------- Başvuru ----------
+   Yukarıdan aşağıya: başlık + 44 pt kapat → maç özeti şeridi → mevki (seçili chipOn + ✓) → hazır cümle (tek seçim)
+   → not + sayaç → bilgi satırı → ana düğme. onSend "ok" | "ag" | "dolu" | "hata" döndürebilir (bkz. src/basvuru.js):
+   hata/dolu durumunda sayfa açık kalır, not ve mevki korunur. */
+export function ApplySheet({ visible, ev, onClose, onSend, onYedek = null, myPositions = [], mode = "basvuru", me = null }) {
   const [note, setNote] = useState("");
   const [position, setPosition] = useState(null);
+  const [sending, setSending] = useState(false);   // çift dokunuş engeli + dönen gösterge
+  const [hataMetni, setHataMetni] = useState(null);
+  const [dolu, setDolu] = useState(false);
+  const evId = ev && ev.id;
+  React.useEffect(() => { setHataMetni(null); setDolu(false); }, [evId, visible]);
   if (!ev) return null;
   const yedek = mode === "yedek";
   const rakip = ev.kind === "rakip";
   const slots = yedek ? positionSlots(ev) : openPositions(ev);
   const hasChoice = !rakip && slots.length > 0 && !(slots.length === 1 && slots[0].id === "farketmez");
   const chosen = position || (slots.find((s) => myPositions.includes(s.id)) || slots[0] || {}).id || null;
+  // Hızlı katılım: ilan açık + oyuncu %85+ + seçilen mevkide yer → onay beklemeden kadroya girer (sunucu aynı kuralı uygular)
+  const hizliAcik = !yedek && !rakip && !!ev.hizli;
+  const hizli = hizliAcik && hizliKatilim(ev, me, hasChoice ? chosen : null);
+  const ozet = basvuruOzeti(ev, { formatLabel, costModeLabel });
+  const ad = orgIlkAd(ev);
+  const cumleler = hazirCumleler(chosen);
+  const bilgi = yedek ? t("Yer açılınca sıradaki yedeğe 2 saatlik onay teklifi gider; onaylarsan yerin kesinleşir.")
+    : rakip ? t("{p0} teklifini görür; kabul ederse sohbet açılır.", { p0: ad })
+    : hizli ? t("Hızlı katılım açık — güvenilirliğin yeterli, yerin hemen kesinleşir ve grup sohbetine eklenirsin.")
+    : hizliAcik ? t("Hızlı katılım %85+ güvenilirlik ve 5 maç ister; {p0} başvurunu onaylayınca yerin kesinleşir.", { p0: ad })
+    : t("{p0} başvurunu görür; onaylarsa bildirim gelir ve sohbet açılır.", { p0: ad });
+  const gonder = async () => {
+    if (sending) return;
+    setSending(true); setHataMetni(null); setDolu(false);
+    let r;
+    try {
+      r = await onSend(note.trim() || (rakip ? "Rakip olmak isteriz, detayları konuşalım." : "Merhaba, ben varım! Detayları konuşabilir miyiz?"), hasChoice ? chosen : null);
+    } catch (e) { r = "hata"; }
+    finally { setSending(false); }
+    const s = gonderimSonucu(r);
+    if (s.temizle) { setNote(""); setPosition(null); return; }
+    if (s.hata) setHataMetni(t(s.hata));
+    if (s.dolu) setDolu(true);
+  };
+  const baslik = yedek ? t("Yedek listesine gir") : rakip ? t("Rakip teklifi gönder") : t("Bu maça başvur");
+  const dugme = sending ? t("Gönderiliyor…") : yedek ? t("Yedek ol") : rakip ? t("Teklif gönder") : hizli ? t("Katıl · yerim kesin") : t("Başvuruyu gönder");
   return (
     <SheetShell visible={visible} onClose={onClose}>
+      <View style={st.tutamac} />
+      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flexGrow: 0 }}>
       <View style={st.headRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={st.title}>{yedek ? "Yedek listesine gir" : rakip ? "Rakip teklifi gönder" : "Başvuru gönder"}</Text>
-          {!yedek && !rakip && <Text style={{ fontSize: 11, color: C.faint, marginTop: 2 }}>Organizatör onaylar, son sözü sen söylersin; iki onayla yerin kesinleşir.</Text>}
-        </View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={onClose}>
-          <Ionicons name="close" size={20} color={C.faint} />
+        <Text style={[st.title, { flex: 1, fontSize: 20 }]} accessibilityRole="header">{baslik}</Text>
+        <TouchableOpacity testID="basvuru-kapat" accessibilityRole="button" accessibilityLabel={t("Kapat")} onPress={onClose}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={st.kapat}>
+          <Ionicons name="close" size={22} color={C.faint} />
         </TouchableOpacity>
       </View>
-      {!yedek && !rakip && (
-        <View style={{ marginTop: 10 }}>
-          <Text style={st.label}>{t("HAZIR CÜMLE")}</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            {[chosen === "kaleci" ? "Kaleye geçerim, eldiven bende 🧤" : "Ben varım, saatinde oradayım 👍", "İlk kez geliyorum, tempoya ayak uydururum", "Arabam var, yol üstünden alabilirim"].map((tx) => (
-              <TouchableOpacity key={tx} onPress={() => setNote(tx)} style={st.posChip}><Text style={{ fontSize: 12, fontWeight: "700", color: C.ink }}>{tx}</Text></TouchableOpacity>
-            ))}
+
+      {ozet && (
+        <View testID="basvuru-ozet" style={st.ozet} accessible accessibilityLabel={`${ozet.saat} ${ozet.gun}, ${ozet.yer}, ${ozet.detay}${ozet.eksik ? `, ${ozet.eksik} ${t("eksik")}` : ""}`}>
+          <View style={[st.ozetSaat, ozet.yaklasan && { backgroundColor: C.pitch }]}>
+            <Text style={st.ozetSaatText}>{ozet.saat}</Text>
+            {!!ozet.gun && <Text style={[st.ozetGun, ozet.yaklasan && { color: "#fff" }]} numberOfLines={1}>{t(ozet.gun)}</Text>}
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={st.ozetYer} numberOfLines={2}>{ozet.yer}</Text>
+            <Text style={st.ozetDetay} numberOfLines={1}>{ozet.detay}</Text>
+            {ozet.eksik > 0 && !yedek && (
+              <View style={st.eksikRozet}><Text style={st.eksikText}>{ozet.eksik} {t("eksik")}</Text></View>
+            )}
           </View>
         </View>
       )}
+
       {hasChoice && (
-        <View style={{ marginTop: 10 }}>
-          <Text style={st.label}>{yedek ? "HANGİ MEVKİ İÇİN BEKLEYECEKSİN?" : "HANGİ MEVKİYE GELİYORSUN?"}</Text>
+        <View style={{ marginTop: 16 }}>
+          <Text style={st.label}>{yedek ? t("HANGİ MEVKİ İÇİN BEKLEYECEKSİN?") : t("HANGİ MEVKİYE GELİYORSUN?")}</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {slots.map((sl) => (
-              <TouchableOpacity key={sl.id} onPress={() => setPosition(sl.id)}
-                style={[st.posChip, chosen === sl.id && { backgroundColor: C.turf, borderColor: C.turf }]}>
-                <Text style={{ fontSize: 13, fontWeight: "800", color: chosen === sl.id ? "#fff" : C.ink }}>
-                  {sl.icon} {sl.label} · {yedek ? `${sl.filled}/${sl.quota}` : `${sl.quota - sl.filled} yer`}
-                </Text>
-              </TouchableOpacity>
-            ))}
+            {slots.map((sl) => {
+              const on = chosen === sl.id;
+              return (
+                <TouchableOpacity key={sl.id} testID={`basvuru-mevki-${sl.id}`} onPress={() => setPosition(sl.id)}
+                  accessibilityRole="radio" accessibilityState={{ selected: on, checked: on }}
+                  style={[st.mevkiChip, on && { backgroundColor: C.chipOn, borderColor: C.chipOn }]}>
+                  {on && <Ionicons name="checkmark" size={15} color={C.chipOnText} />}
+                  <Text style={{ fontSize: 14, fontWeight: "800", color: on ? C.chipOnText : C.ink }}>{sl.icon} {t(sl.label)}</Text>
+                  <View style={[st.yerRozet, on && { backgroundColor: C.isDark ? "rgba(15,22,32,0.18)" : "rgba(255,255,255,0.16)" }]}>
+                    <Text style={{ fontSize: 11.5, fontWeight: "800", color: on ? C.chipOnText : C.faint }}>
+                      {yedek ? `${sl.filled}/${sl.quota}` : `${sl.quota - sl.filled} ${t("yer")}`}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </View>
       )}
-      <Text style={st.sub}>
-        {yedek ? "Yer açılınca sıradaki yedeğe 2 saatlik onay teklifi gider; onaylarsan yerin kesinleşir."
-               : `${ev.org?.name} başvurunu görecek ve seninle birebir sohbet açılacak.`}
-      </Text>
-      <TextInput
-        value={note}
-        onChangeText={setNote}
-        maxLength={200}
-        multiline
-        placeholder={rakip ? "Örn: 7 kişiyiz, saha sizde olur, ücrete varız" : "Örn: Kaleci lazımsa ben varım, 21:00'e yetişirim"}
-        placeholderTextColor={C.placeholder}
-        style={st.textarea}
-      />
-      <TouchableOpacity
-        style={st.cta}
-        onPress={() => {
-          onSend(note.trim() || (rakip ? "Rakip olmak isteriz, detayları konuşalım." : "Merhaba, ben varım! Detayları konuşabilir miyiz?"), hasChoice ? chosen : null);
-          setNote(""); setPosition(null);
-        }}
-      >
-        <Ionicons name={yedek ? "hourglass-outline" : "send"} size={14} color="#fff" />
-        <Text style={st.ctaText}>{yedek ? "Yedek ol" : rakip ? "Teklif gönder" : "Başvuruyu gönder"}</Text>
-      </TouchableOpacity>
+
+      {!yedek && !rakip && (
+        <View style={{ marginTop: 16 }}>
+          <Text style={st.label}>{t("HAZIR CÜMLE")}</Text>
+          <View style={{ gap: 8, alignItems: "flex-start" }}>
+            {cumleler.map((tx, i) => {
+              const on = note === tx;
+              return (
+                <TouchableOpacity key={tx} testID={`basvuru-cumle-${i}`} onPress={() => setNote(on ? "" : tx)}
+                  accessibilityRole="radio" accessibilityState={{ selected: on, checked: on }}
+                  style={[st.cumleChip, on && { backgroundColor: C.kitSoft, borderColor: C.kit }]}>
+                  {on && <Ionicons name="checkmark" size={15} color={C.ink} />}
+                  <Text style={{ fontSize: 13.5, fontWeight: "700", color: C.ink, flexShrink: 1 }}>{t(tx)}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      )}
+
+      {!yedek && (
+        <View style={{ marginTop: 14 }}>
+          <TextInput
+            testID="basvuru-not"
+            value={note}
+            onChangeText={setNote}
+            maxLength={NOT_SINIRI}
+            multiline
+            placeholder={rakip ? t("Örn: 7 kişiyiz, saha sizde olur, ücrete varız") : t("Örn: Kaleci lazımsa ben varım, 21:00'e yetişirim")}
+            placeholderTextColor={C.placeholder}
+            style={[st.textarea, { marginTop: 0, paddingBottom: 26 }]}
+          />
+          <Text style={st.sayac} testID="basvuru-sayac">{note.length}/{NOT_SINIRI}</Text>
+        </View>
+      )}
+
+      <View style={st.bilgiSatir}>
+        <Ionicons name={hizli ? "flash-outline" : "information-circle-outline"} size={16} color={C.faint} style={{ marginTop: 1 }} />
+        <Text testID="basvuru-alt-metin" style={[st.bilgiText, hizli && { color: C.ink, fontWeight: "700" }]}>{bilgi}</Text>
+      </View>
+
+      {!!hataMetni && (
+        <View testID="basvuru-hata" accessibilityLiveRegion="polite" style={st.hataKutu}>
+          <Ionicons name={dolu ? "people-outline" : "cloud-offline-outline"} size={16} color={C.danger} />
+          <Text style={st.hataText}>{hataMetni}</Text>
+        </View>
+      )}
+      </ScrollView>
+
+      {dolu && onYedek ? (
+        <TouchableOpacity testID="basvuru-yedek" accessibilityRole="button" style={[st.cta, st.ctaIkincil]} onPress={() => onYedek(ev)}>
+          <Ionicons name="hourglass-outline" size={16} color={C.ink} />
+          <Text style={[st.ctaText, { color: C.ink }]}>{t("Kadro doldu — yedek listesine gir")}</Text>
+        </TouchableOpacity>
+      ) : (
+        <TouchableOpacity
+          testID="basvuru-gonder"
+          accessibilityRole="button"
+          accessibilityLabel={dugme}
+          accessibilityState={{ busy: sending, disabled: sending }}
+          disabled={sending}
+          style={[st.cta, sending && { opacity: 0.85 }]}
+          onPress={gonder}
+        >
+          {sending ? <ActivityIndicator size="small" color="#fff" />
+            : <Ionicons name={yedek ? "hourglass-outline" : hizli ? "flash" : "send"} size={15} color="#fff" />}
+          <Text style={st.ctaText}>{dugme}</Text>
+        </TouchableOpacity>
+      )}
     </SheetShell>
   );
 }
@@ -147,7 +243,7 @@ const mkSt = () => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(11,26,20,0.55)", justifyContent: "flex-end" },
   sheet: {
     backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    padding: 20, paddingBottom: 34,
+    padding: 20, paddingBottom: 34, maxHeight: "92%",
   },
   headRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   label: { fontSize: 11, fontWeight: "900", letterSpacing: 0.6, color: C.turfText, marginBottom: 8 },
@@ -164,6 +260,25 @@ const mkSt = () => StyleSheet.create({
     gap: 6, paddingVertical: 13,
   },
   ctaText: { color: "#fff", fontWeight: "900", fontSize: 14 },
+  tutamac: { alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: C.line, marginTop: -8, marginBottom: 10 },
+  kapat: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.chalk, alignItems: "center", justifyContent: "center", marginLeft: 8 },
+  ozet: { flexDirection: "row", gap: 12, alignItems: "center", backgroundColor: C.pitchSoft, borderRadius: 12, padding: 10, marginTop: 12 },
+  ozetSaat: { width: 64, minHeight: 58, borderRadius: 10, backgroundColor: C.saatZemin, alignItems: "center", justifyContent: "center", paddingVertical: 6 },
+  ozetSaatText: { fontSize: 18, fontWeight: "900", color: "#fff", letterSpacing: -0.6 },
+  ozetGun: { fontSize: 10.5, fontWeight: "800", color: C.saatEtiket, marginTop: 1 },
+  ozetYer: { fontSize: 14.5, fontWeight: "800", color: C.ink },
+  ozetDetay: { fontSize: 12.5, color: C.faint, marginTop: 2 },
+  eksikRozet: { alignSelf: "flex-start", backgroundColor: C.surface, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginTop: 6 },
+  eksikText: { fontSize: 11.5, fontWeight: "900", color: C.pitch },
+  mevkiChip: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface, borderRadius: 999, paddingLeft: 12, paddingRight: 6, paddingVertical: 6, minHeight: 40 },
+  yerRozet: { backgroundColor: C.chalk, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2 },
+  cumleChip: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, maxWidth: "100%" },
+  sayac: { position: "absolute", right: 12, bottom: 8, fontSize: 11, color: C.faint },
+  bilgiSatir: { flexDirection: "row", gap: 6, alignItems: "flex-start", marginTop: 10 },
+  bilgiText: { flex: 1, fontSize: 12.5, color: C.faint, lineHeight: 17 },
+  hataKutu: { flexDirection: "row", gap: 6, alignItems: "center", marginTop: 10 },
+  hataText: { flex: 1, fontSize: 12.5, fontWeight: "700", color: C.danger },
+  ctaIkincil: { backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.line },
   input: { borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: C.ink, marginTop: 4 },
 });
 let st = mkSt();

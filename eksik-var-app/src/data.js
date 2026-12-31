@@ -1,6 +1,7 @@
 // Eksik Var — örnek veriler + yardımcılar
 import { C } from "./theme";
 import { t } from "./i18n";
+import { ARAMA_AKTIF } from "./config";
 // Not: Supabase bağlantısı yapılana kadar uygulama bu verilerle çalışır.
 
 export const CITIES = ["Ankara", "İstanbul", "İzmir", "Bursa"];
@@ -288,6 +289,11 @@ export function contactRules(other, sharesSquad, applicationChat = false) {
   const c = (other && other.contact) || DEFAULT_CONTACT;
   const first = ((other && other.name) || "Bu kişi").split(" ")[0];
   const r = { canMessage: true, canCall: true, messageReason: null, callReason: null };
+  // Arama kapalıyken "yalnızca arama" seçmiş kişiye de yazılabilir (yoksa kimse ulaşamazdı); arama hiç sunulmaz.
+  if (!ARAMA_AKTIF) {
+    if (c.scope === "kadro" && !sharesSquad && !applicationChat) { r.canMessage = false; r.messageReason = `${first} yalnızca kadrosundakilerden mesaj alıyor`; }
+    return { ...r, canCall: false, callReason: null };
+  }
   if (c.mode === "arama") { r.canMessage = false; r.messageReason = `${first} yalnızca arama kabul ediyor`; }
   if (c.mode === "mesaj") { r.canCall = false; r.callReason = `${first} aramaları kapatmış`; }
   if (c.scope === "kadro" && !sharesSquad) {
@@ -445,7 +451,7 @@ export function buildShareText(ev, user) {
 export function buildInviteText(user) {
   return [
     `Selam! Halı saha / basket / voleybol için kadro tamamlama uygulaması kullanıyorum: Eksik Var.`,
-    `"Bir kişi eksiğiz" mesajı yerine talep açıyorsun, gelenler başvuruyor, çift onayla kadro doluyor; kim güvenilir kim gelmiyor puanla belli.`,
+    `"Bir kişi eksiğiz" mesajı yerine talep açıyorsun, gelenler başvuruyor, organizatör onaylayınca kadro doluyor; kim güvenilir kim gelmiyor puanla belli.`,
     ``,
     `İndir: ${APP_LINK}/d/${user.username}`,
   ].join("\n");
@@ -471,6 +477,7 @@ export const NOTIF_META = {
   doldu:      { icon: "trophy",              color: "turf",    bg: "pitchSoft" },
   mesaj:      { icon: "chatbubble-ellipses", color: "#1D5FBF", bg: "#E8F0FF" },
   hatirlatma: { icon: "alarm",               color: "kit",     bg: "kitSoft" },
+  gun_durumu: { icon: "person-remove",       color: "kit",     bg: "kitSoft" },
   yoklama:    { icon: "clipboard",           color: "kit",     bg: "kitSoft" },
   puanlama:   { icon: "star",                color: "star", bg: "kitSoft" },
   tekrar:     { icon: "repeat",              color: "turf",    bg: "pitchSoft" },
@@ -484,6 +491,7 @@ export const NOTIF_META = {
   itiraz:     { icon: "alert-circle",        color: "kit",     bg: "kitSoft" },
   yedek:      { icon: "hourglass",           color: "kit",     bg: "kitSoft" },
   etkinlik_iptal: { icon: "close-circle",    color: "kit",     bg: "kitSoft" },
+  seri_acilamadi: { icon: "repeat",          color: "kit",     bg: "kitSoft" },
 };
 
 export const SEED_NOTIFS = [
@@ -505,6 +513,18 @@ export const REPORT_REASONS = [
   { label: "Dolandırıcılık / para", id: "dolandiricilik" },
   { label: "Diğer", id: "diger" },
 ];
+// Keşfet gönderisi / yorum şikayeti nedenleri (Apple 1.2)
+export const CONTENT_REPORT_REASONS = [
+  { label: "Spam veya reklam", id: "spam" },
+  { label: "Hakaret veya taciz", id: "hakaret" },
+  { label: "Uygunsuz görsel", id: "uygunsuz_gorsel" },
+  { label: "Diğer", id: "diger" },
+];
+// Engellenen kişilerin içeriğini ayıkla (sunucu kuralı da süzer; eski şema ya da önbellek için istemci güvencesi)
+export const engelliSuz = (rows, blockedIds) => {
+  const set = new Set(blockedIds || []);
+  return set.size ? (rows || []).filter((r) => !set.has(r.userId)) : (rows || []);
+};
 // yeni puanla güncellenen ortalama (ekranda gösterim için)
 export const applyRating = (m, stars) => {
   const count = (m.count || 0) + 1;
@@ -622,6 +642,30 @@ export function positionSlots(ev) {
   return slots;
 }
 export const openPositions = (ev) => positionSlots(ev).filter((s) => s.filled < s.quota);
+/* Hızlı katılım (sunucu: supabase/hizli-katilim.sql — aynı kural): en az 5 maç ve yumuşatılmış güvenilirlik
+   (katıldı + 4) / (toplam + 4) ≥ %85. Yeni oyuncu (<5 maç) normal başvuruya düşer. */
+export const HIZLI_ESIK = 85;
+export function hizliUygun(u) {
+  const j = Number((u && u.joined) || 0), n = Number((u && u.noShow) || 0), total = j + n;
+  return total >= 5 && ((j + 4) * 100) / (total + 4) >= HIZLI_ESIK;
+}
+// Bu oyuncu bu ilana onay beklemeden girer mi? Rakip ilanı, dolu maç ve dolu mevki kotası → hayır.
+// position: seçilen mevki (null = "farketmez"); verilmezse (undefined) herhangi bir açık yer yeter (maç detayı düğmesi).
+export function hizliKatilim(ev, u, position) {
+  if (!ev || !ev.hizli || ev.kind === "rakip" || (ev.status && ev.status !== "acik")) return false;
+  if ((ev.filled || 0) >= (ev.needed || 0) || !hizliUygun(u)) return false;
+  const slots = positionSlots(ev);
+  if (slots.length === 0) return true;
+  // filledPos (v_event_position_fill) mevkisiz katılımcıyı saymaz; sunucu (mevki_yer_var) sayar. Serbest yer doluluğunu
+  // toplam kadrodan kotalı mevkileri düşerek hesapla ki "Katıl · yerim kesin" boş görünen ama dolu yere söz vermesin.
+  const needs = ev.needs || {}, fp = ev.filledPos || {};
+  const kotali = Object.keys(needs).reduce((a, k) => a + Number(fp[k] || 0), 0);
+  const serbestDolu = Math.max(0, (ev.filled || 0) - kotali);
+  const acik = (s) => s.filled < s.quota && (s.id !== "farketmez" || serbestDolu < s.quota);
+  if (position === undefined) return slots.some(acik);
+  const slot = position && needs[position] != null ? position : "farketmez";
+  return slots.some((s) => s.id === slot && acik(s));
+}
 export function needsSummary(ev) {
   const open = openPositions(ev).filter((s) => s.id !== "farketmez");
   return open.length ? open.map((s) => `${s.icon} ${s.quota - s.filled} ${s.label.toLowerCase()}`).join(" · ") : null;
@@ -643,9 +687,65 @@ export const positionAvailable = (ev, pos) => { const s = positionSlots(ev).find
 export const FORMATS = ["5v5", "6v6", "7v7", "8v8", "11v11"];
 export const VENUE_MODES = [["bizde", "Saha bizde"], ["sizde", "Saha sizde"], ["farketmez", "Farketmez"]];
 export const COST_MODES = [["yari_yariya", "Ücret yarı yarıya"], ["biz", "Biz karşılarız"], ["siz", "Siz karşılarsınız"], ["ucretsiz", "Ücretsiz"]];
+// Oyuncu ilanında ücret biçimi: organizatör bilerek seçer (varsayılan yok)
+export const PRICE_MODES = [["ucretsiz", "Ücretsiz"], ["kisi", "Kişi başı ₺"], ["bol", "Toplamı böl"]];
+// Düzenleme/tekrarda mevcut ilandan biçim çıkarılır; yeni ilanda null (seçilmemiş)
+export const priceModeOf = (ev) => {
+  if (!ev) return null;
+  if (Number(ev.totalCost) > 0) return "bol";
+  if (ev.price == null || ev.price === "") return null;   // ücret bilinmiyor (ör. boş saat şablonu) → organizatör seçer
+  return Number(ev.price) > 0 ? "kisi" : "ucretsiz";
+};
+// Ücret eksik mi? Biçim seçilmemiş ya da seçilen biçimin tutarı girilmemiş
+export const priceMissing = (f) => {
+  if (!f || !f.priceMode) return true;
+  if (f.priceMode === "kisi") return !(Number(f.price) > 0);
+  if (f.priceMode === "bol") return !(Number(f.totalCost) > 0);
+  return false;
+};
+// Organizatörün en son açtığı oyuncu ilanının kişi başı ücreti (öneri çipi için); yoksa null
+export const lastOwnPrice = (events) => {
+  const own = (events || []).filter((e) => e && e.mine && (e.kind || "oyuncu") !== "rakip" && e.dateISO);
+  if (!own.length) return null;
+  const last = own.reduce((a, b) => (`${b.dateISO} ${b.time || ""}` > `${a.dateISO} ${a.time || ""}` ? b : a));
+  return Number(last.price) > 0 ? Number(last.price) : null;
+};
 export const venueModeLabel = (m) => t((VENUE_MODES.find(([id]) => id === m) || [null, "Saha konuşulur"])[1]);
 export const costModeLabel = (m) => t((COST_MODES.find(([id]) => id === m) || [null, "Ücret konuşulur"])[1]);
 export const isRakip = (ev) => ev.kind === "rakip";
+
+/* ---------- maç detayı: üst bilgi şeridi ve Saha kartı ---------- */
+// Şerit sütunları [ikon, etiket, metin]; etiket ve içerik aynı dizide durur ki kaymasın.
+// Oyuncu ilanı: TARİH · FORMAT · SEVİYE. Rakip ilanı: TARİH · FORMAT · MASRAF. Ücret Saha kartında.
+export function bilgiSeridi(ev) {
+  const fmt = ev.format ? formatLabel(ev.cat, ev.format) : "";
+  if (ev.kind === "rakip") {
+    return [
+      ["calendar-outline", "TARİH", ev.date || "—"],
+      ["people-outline", "FORMAT", [fmt, ev.level].filter(Boolean).join(" · ") || "—"],
+      ["cash-outline", "MASRAF", costModeLabel(ev.costMode)],
+    ];
+  }
+  return [
+    ["calendar-outline", "TARİH", ev.date || "—"],
+    ["people-outline", "FORMAT", fmt || "—"],
+    ["trophy-outline", "SEVİYE", ev.level || "—"],
+  ];
+}
+// Sahanın haritada iğnesi var mı (Türkiye enlem aralığı; boş ya da 0 koordinat iğnesiz sayılır)
+export const sahaIgneli = (ev) => !!ev && ev.venueLat > 35 && ev.venueLat < 43 && ev.venueLng != null;
+// Saha kartının hali: bos (saha yok) | igneli | ignesiz; pasif: iptal/oynanmış maçta kart soluk, 'Yol tarifi' gizli
+export function sahaKarti(ev) {
+  const bos = !String(ev.venue || "").trim();
+  const pasif = ev.status === "iptal" || ev.status === "tamamlandi" || !!ev.ended;
+  const yer = [ev.district, ev.city].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(", ");
+  const ucret = ev.kind === "rakip" ? costModeLabel(ev.costMode) : Number(ev.price) > 0 ? `${ev.price}₺/${t("kişi")}` : t("Ücretsiz");
+  return {
+    hal: bos ? "bos" : sahaIgneli(ev) ? "igneli" : "ignesiz",
+    pasif, yer, ucret,
+    yolTarifi: !bos && !pasif,
+  };
+}
 export const teamLabel = (who) => (who && (who.teamName || who.name)) || "Takım";
 
 /* ---------- sohbet+: tepkiler ve yanıtlar ---------- */

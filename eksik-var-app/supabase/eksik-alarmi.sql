@@ -12,7 +12,7 @@ language sql stable security definer set search_path = public as $$
     when u.quiet_enabled and (
       (u.quiet_start <= u.quiet_end and (now() at time zone 'Europe/Istanbul')::time between u.quiet_start and u.quiet_end) or
       (u.quiet_start >  u.quiet_end and ((now() at time zone 'Europe/Istanbul')::time >= u.quiet_start or (now() at time zone 'Europe/Istanbul')::time <= u.quiet_end))
-    ) and p_type not in ('arama') then false
+    ) and p_type not in ('arama','etkinlik_iptal') then false
     when p_type in ('basvuru','onay','kabul','davet','teklif') then u.notif_basvuru
     when p_type in ('mesaj') then u.notif_mesaj
     when p_type in ('hatirlatma','odeme','yoklama','puanlama','rate') then u.notif_hatirlatma

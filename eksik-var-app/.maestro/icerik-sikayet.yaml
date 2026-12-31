@@ -1,0 +1,19 @@
+# Keşfet içerik şikayeti (Apple 1.2): başkasının gönderisi → ⋯ → Şikayet et → neden → toast, gönderi akıştan kalkar.
+# Ön koşul: test hesabıyla giriş yapılmış; Keşfet'te en az bir BAŞKA kullanıcının gönderisi var (gizli test şehri 999).
+# Çalıştırma: APP_ID=<bundle id> maestro test .maestro/icerik-sikayet.yaml   (önce: maestro check-syntax)
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "Keşfet"
+- scrollUntilVisible:
+    element:
+      id: "gonderi-menu"
+- tapOn:
+    id: "gonderi-menu"
+# Kendi gönderinde şikayet seçeneği yoktur; başkasınınkinde şikayet ve engelleme vardır
+- assertVisible: "🚩 Şikayet et"
+- assertVisible: "🚫 Kullanıcıyı engelle"
+- tapOn: "🚩 Şikayet et"
+- assertVisible: "Gönderiyi neden şikayet ediyorsun?"
+- tapOn: "Spam veya reklam"
+- assertVisible: "Şikayetin iletildi, içerik senden gizlendi"

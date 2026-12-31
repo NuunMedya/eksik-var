@@ -1,0 +1,20 @@
+# Ayarlar › Bildirimler — "Bildirim durumu" kartı.
+# Ön koşul: canlı kipte oturum açık; cihazda Eksik Var bildirim izni sistem ayarından KAPALI.
+# Ayarlar ekranı açık olmalı (Profil → Ayarlar).
+# Çalıştırma: maestro test maestro/bildirim-durumu.yaml
+appId: com.nuunmedya.eksikvar
+---
+- assertVisible:
+    id: "bildirim-durum-kapali"
+- assertVisible: "Bildirimler kapalı"
+- assertVisible:
+    id: "bildirim-ayarlar"
+- assertVisible: "cihazda kapalı"
+# "Neden önemli?" açıklaması
+- tapOn:
+    id: "bildirim-neden"
+- assertVisible: "Bildirimler neden önemli?"
+- tapOn: "OK"
+# Kart görünürken anahtarlar dokunulamaz; tercih değişmez
+- assertVisible:
+    id: "bildirim-anahtar-basvuru"

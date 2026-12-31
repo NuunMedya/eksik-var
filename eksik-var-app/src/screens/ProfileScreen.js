@@ -2,6 +2,7 @@ import React from "react";
 import { View, Text, TouchableOpacity, ScrollView, Alert, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
+import { ARAMA_AKTIF } from "../config";
 import { C, onThemeChange } from "../theme";
 import { MODE_LABEL, DEFAULT_SETTINGS } from "../data";
 import { badgesFor } from "../badges";
@@ -136,7 +137,7 @@ export default function ProfileScreen({ user, pendingRate, onRate, onLogout, onS
         <View style={{ flex: 1 }}>
           <Text style={{ fontWeight: "800", fontSize: 14, color: C.ink }}>{t("Ayarlar")}</Text>
           <Text style={{ fontSize: 12, color: C.faint, marginTop: 2 }}>
-            {MODE_LABEL[settings.contact.mode]} · {settings.contact.scope === "herkes" ? "herkes ulaşabilir" : "sadece kadrom"}
+            {ARAMA_AKTIF ? MODE_LABEL[settings.contact.mode] : t("Mesajlar açık")} · {settings.contact.scope === "herkes" ? "herkes ulaşabilir" : "sadece kadrom"}
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={C.gray} />

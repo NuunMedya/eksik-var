@@ -5,6 +5,19 @@
 -- bir organizatör "Bu saati al" der → o saat/saha/ücretle maç ilanı açılır, saat "alındı" olur, işletmeye bildirim gider.
 set search_path = public;
 
+-- Ön koşul (KURULUM_SIRASI.txt): eksikse hiçbir şey yazmadan durur.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = 'hesap_turu') then
+    raise exception 'Önce gorev-arayan.sql çalıştırın (users.hesap_turu yok)';
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = 'gorev_hakem') then
+    raise exception 'Önce gorev-arayan.sql çalıştırın (events.gorev_hakem yok)';
+  end if;
+  if to_regprocedure('public.kisa_ad(text)') is null then
+    raise exception 'Önce herkese-acik.sql çalıştırın (kisa_ad yok)';
+  end if;
+end $$;
+
 create table if not exists public.bos_saatler (
   id           bigserial primary key,
   isletme_id   uuid not null references public.users(id) on delete cascade,

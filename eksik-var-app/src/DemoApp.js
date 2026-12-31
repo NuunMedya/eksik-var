@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { C, onThemeChange } from "./theme";
-import { SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, SEED_MARKET, SEED_POSTS, CATEGORIES, MY_COMMENTS } from "./data";
+import { toDateISO, SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, hizliKatilim, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, SEED_MARKET, SEED_POSTS, CATEGORIES, lastOwnPrice, MY_COMMENTS } from "./data";
 import { yanitDurumu, bildirimOlayi } from "./bildirim";
 import { MY_TEAM } from "./team";
 import { DEFAULT_SPONSORS } from "./sponsors";
@@ -46,6 +46,7 @@ import PenaltyScreen from "./screens/PenaltyScreen";
 import KadroDeneScreen from "./screens/KadroDeneScreen";
 import OyunSalonuScreen from "./screens/OyunSalonuScreen";
 import MaclarimScreen from "./screens/MaclarimScreen";
+import { maclarimBolumleri } from "./maclarim";
 import BasketScreen from "./screens/BasketScreen";
 import OffersScreen from "./screens/OffersScreen";
 import ClubBoardScreen from "./screens/ClubBoardScreen";
@@ -63,6 +64,26 @@ import TeamScreen from "./screens/TeamScreen";
 import SummarySheet from "./screens/SummarySheet";
 import { ApplySheet } from "./screens/sheets";
 import { Alert } from "react-native";
+
+// Örnek kip: maç günü durumu (2 saat sonraki iki maç — biri kadrosunda olduğun, biri senin açtığın)
+function macGunuOrnek() {
+  const yap = (saat) => { const d = new Date(Date.now() + saat * 3600000); d.setMinutes(0, 0, 0); return d; };
+  const alan = (d) => { const dateISO = toDateISO(d); const time = `${String(d.getHours()).padStart(2, "0")}:00`;
+    return { dateISO, time, weekday: d.getDay(), date: fmtEventDate(dateISO, time), startsAt: d.toISOString() }; };
+  return [
+    { id: "mg1", title: "Akşam Halı Saha", cat: 1, city: "Ankara", district: "Çankaya", format: "7v7", venue: "Yıldız Halı Saha, Çankaya", price: 150,
+      capacity: 14, needed: 3, filled: 3, level: "Orta", status: "doldu", org: ORGS.zeynep, joined: true, mine: false, ended: false,
+      gunDestek: true, myGunDurumu: null, desc: "Bu akşam · kadro tamam.", ...alan(yap(2)) },
+    { id: "mg2", title: "Gece Maçı", cat: 1, city: "Ankara", district: "Çankaya", format: "6v6", venue: "GoldSaha, Kızılay", price: 120,
+      capacity: 12, needed: 3, filled: 3, level: "Orta", status: "doldu", org: null, joined: false, mine: true, ended: false,
+      gunDestek: true, desc: "Bu gece · kadro tamam.", ...alan(yap(3)),
+      gunKadro: [
+        { id: "ozan", name: "Ozan Demir", durum: "gelemiyor", gecikme: null, yerineAcildi: false },
+        { id: "murat", name: "Murat Şahin", durum: "gec", gecikme: 10, yerineAcildi: false },
+        { id: "zeynep", name: "Zeynep Arslan", durum: "geliyor", gecikme: null, yerineAcildi: false },
+      ] },
+  ];
+}
 
 export default function DemoApp() {
   const [user, setUser] = useState(null);
@@ -88,11 +109,11 @@ export default function DemoApp() {
     else if (k === "kesfet") { setTab("search"); setView({ name: "root" }); }
     else if (k === "vitrin") setView({ name: "editProfile", bolum: "vitrin" });
     else if (k === "sahalar") setVenueHub(true);
-    else showToast(t("Çok yakında 🏗"));
+
   };
 
   const [view, setView] = useState({ name: "root" });
-  const [events, setEvents] = useState(SEED_EVENTS);
+  const [events, setEvents] = useState(() => [...SEED_EVENTS, ...macGunuOrnek()]);
   const [chats, setChats] = useState(SEED_CHATS);
   const [communityVenues, setCommunityVenues] = useState([]);
   const [posts, setPosts] = useState(SEED_POSTS);
@@ -224,7 +245,7 @@ export default function DemoApp() {
   /* --- başvuru akışı (katılımcı tarafı) --- */
   const applyToEvent = (ev, note, position = null) => {
     const appId = "app-" + ev.id;
-    setApps((a) => [...a, { id: appId, eventId: ev.id, who: "me", status: "beklemede", position }]);
+    setApps((a) => [...a.filter((x) => x.id !== appId), { id: appId, eventId: ev.id, who: "me", status: "beklemede", position }]);
     const chatId = "dm-" + ev.id;
     setChats((cs) => [
       {
@@ -235,15 +256,20 @@ export default function DemoApp() {
           { id: uid(), from: "me", text: note, time: nowTime() },
         ],
       },
-      ...cs,
+      ...cs.filter((c) => c.id !== chatId),
     ]);
+    if (hizliKatilim(ev, user, position)) {     // hızlı katılım: onay beklemeden kadroya
+      setView({ name: "event", id: ev.id });
+      later(() => joinRef.current(appId), 300);
+      return;
+    }
     setView({ name: "root" });
     openChat(chatId);
     later(() => pushMsg(chatId, { from: ev.org.id, name: ev.org.name, text: "Selam! Başvurunu gördüm 👋 Hangi mevkide oynuyorsun?" }, true, ev.org.name), 1500);
     later(() => {
-      pushMsg(chatId, { from: ev.org.id, name: ev.org.name, text: "Süper, tam aradığımız profil. Seni onaylıyorum 👍" }, true, ev.org.name);
-      pushMsg(chatId, { from: "approval", appId }, true);
-      addNotif("onay", `${ev.org.name.split(" ")[0]} seni onayladı`, `"${ev.title}" için son onayı sen ver, yerin kesinleşsin`, { chatId }, isViewingChat(chatId));
+      // açık ilan başvurusu tek onaylı: organizatörün onayı yeri kesinleştirir (son onay yalnız davette ve yedek teklifinde)
+      pushMsg(chatId, { from: ev.org.id, name: ev.org.name, text: "Süper, tam aradığımız profil. Seni kadroya aldım 👍" }, true, ev.org.name);
+      joinRef.current(appId);
     }, 4200);
   };
 
@@ -289,6 +315,8 @@ export default function DemoApp() {
     addNotif("kadro", "Kadrodasın! 🎉", `${ev.title} · ${ev.date} · ${ev.venue.split(",")[0]}`, { chatId: gid });
     showToast(full ? "Kadrodasın 🎉 Kontenjan tamamlandı!" : "Kadrodasın 🎉 Grup sohbetine eklendin");
   };
+  const joinRef = useRef(confirmJoin);       // zamanlayıcıdan güncel durumla çağırmak için
+  joinRef.current = confirmJoin;
 
   /* --- başvuru akışı (organizatör tarafı) --- */
   const approveApp = (appId) => {
@@ -296,8 +324,7 @@ export default function DemoApp() {
     if (!app) return;
     const target = events.find((e) => e.id === app.eventId);
     if (target && !positionAvailable(target, app.position)) { showToast(t("{p0} için yer kalmadı", { p0: posLabel(app.position || "farketmez") })); return; }
-    setApps((a) => a.map((x) => (x.id === appId ? { ...x, status: "orgBekliyor" } : x)));
-    showToast(t("Onayladın · {p0}'ın son onayı bekleniyor", { p0: app.who.name.split(" ")[0] }));
+    // açık ilan başvurusu tek onaylı: organizatör onayı doğrudan kadroya alır
     later(() => {
       setApps((a) => a.map((x) => (x.id === appId ? { ...x, status: "onaylandi" } : x)));
       setEvents((es) =>
@@ -326,10 +353,10 @@ export default function DemoApp() {
         setChats((cs) => cs.map((c) => (c.id === "g-" + app.eventId ? { ...c, title: `${target.teamName} 🆚 ${teamLabel(app.who)}` } : c)));
       } else {
         addNotif(willFill ? "doldu" : "kadro", willFill ? "Kadro tamamlandı 🏆" : "Kadroya katılım",
-          `${app.who.name} onayladı ve kadroya eklendi${willFill ? " · kontenjan doldu" : ""}`, { eventId: app.eventId });
+          `${app.who.name} kadroya eklendi${willFill ? " · kontenjan doldu" : ""}`, { eventId: app.eventId });
       }
       showToast(t("{p0} kadroya eklendi 🎉", { p0: app.who.name.split(" ")[0] }));
-    }, 2200);
+    }, 300);
   };
 
   const rejectApp = (appId) =>
@@ -343,6 +370,7 @@ export default function DemoApp() {
       id, title: f.title, cat: Number(f.cat), city: f.city, district: f.district, venue: f.venue,
       dateISO: f.dateISO, time: f.time, weekday: f.weekday, date: fmtEventDate(f.dateISO, f.time),
       recurrence: weekly ? "haftalik" : "yok", seriesId: weekly ? id : null, needs: f.needs || {}, filledPos: {}, offlineRegulars: Number(f.offlineRegulars) || 0,
+      hizli: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
       kind: f.kind || "oyuncu", teamName: f.teamName || null, format: f.format || null, venueMode: f.venueMode || null, costMode: f.costMode || null,
       recurrenceUntil: weekly && f.weeks ? addDays(f.dateISO, f.weeks * 7 - 1) : null,
       price: Number(f.price) || 0, capacity: Number(f.capacity),
@@ -386,7 +414,7 @@ export default function DemoApp() {
     return contactRules(other, sharesSquad(chat.otherId), !!chat.eventId);
   };
 
-  const startCall = () => showToast(t("Sesli arama yakında geliyor — şimdilik mesajlaşabilirsin"));
+  const startCall = () => {}; // arama kapalı (ARAMA_AKTIF)
   const endCall = (seconds) => {
     if (call) {
       const m = Math.floor(seconds / 60), sn = seconds % 60;
@@ -424,7 +452,7 @@ export default function DemoApp() {
     openChat(c.id);
   };
 
-  const callMember = () => showToast(t("Sesli arama yakında geliyor — şimdilik mesaj at"));
+  const callMember = () => {}; // arama kapalı (ARAMA_AKTIF)
 
   const removeMember = (chatId, member) => {
     setChats((cs) => cs.map((c) => {
@@ -731,6 +759,7 @@ export default function DemoApp() {
       ...e, title: f.title, cat: Number(f.cat), city: f.city, district: f.district, venue: f.venue,
       dateISO: f.dateISO, time: f.time, weekday: f.weekday, date, price: Number(f.price) || 0,
       capacity: Number(f.capacity), needed: Number(f.needed), level: f.level, desc: f.desc || e.desc, needs: f.needs || {},
+      hizli: !!f.hizli && e.kind !== "rakip",
       status: e.filled >= Number(f.needed) ? "doldu" : "acik",
     } : e));
     if (gid) pushMsg(gid, { from: "sys", text: `Etkinlik güncellendi: ${date} · ${f.venue}` });
@@ -741,13 +770,13 @@ export default function DemoApp() {
     const ev = events.find((e) => e.id === id); if (!ev) return;
     const h = hoursUntil(ev); const late = h != null && h < 24;
     Alert.alert(t("Etkinliği iptal et"),
-      `${ev.title} iptal edilecek, kadrodakilere bildirim gidecek.${late ? " Maça 24 saatten az kaldığı için geç iptal olarak kaydedilir ve güvenilirliğini etkiler." : ""}`,
+      `${ev.title} iptal edilecek; kadroya, bekleyen başvurulara ve yedeklere bildirim gidecek.${late ? " Maça 24 saatten az kaldığı için geç iptal olarak kaydedilir ve güvenilirliğini etkiler." : ""}`,
       [{ text: t("Vazgeç"), style: "cancel" }, { text: t("İptal et"), style: "destructive", onPress: () => {
         setEvents((es) => es.map((e) => e.id === id ? { ...e, status: "iptal", cancelReason: late ? "geç iptal" : null } : e));
         const gid = (chats.find((c) => c.type === "grup" && c.eventId === id) || {}).id;
         if (gid) pushMsg(gid, { from: "sys", text: `Maç iptal edildi (${ev.date}). Bilgi için organizatöre yazabilirsin.` });
         if (late) setUser((u) => ({ ...u, rel: relAfterNoShow(u.rel) }));
-        showToast(late ? "İptal edildi · geç iptal güvenilirliğine işlendi" : "Etkinlik iptal edildi, kadroya bildirildi");
+        showToast(late ? "İptal edildi · geç iptal güvenilirliğine işlendi" : "Etkinlik iptal edildi, herkese bildirildi");
         setView({ name: "root" });
       } }]);
   };
@@ -916,7 +945,15 @@ export default function DemoApp() {
   const profileUser = view.name === "profile" ? findMember(view.id) : null;
   const activeEvent = view.name === "event" ? events.find((e) => e.id === view.id) : null;
   const applyEvent = view.name === "apply" ? events.find((e) => e.id === view.id) : null;
-  const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me");
+  const myAppFor = (evId) => apps.find((a) => a.eventId === evId && a.who === "me" && a.status !== "iptal");
+  // Başvuruyu geri çek (demo): durum 'iptal' olur, yeniden başvurulabilir
+  const withdrawApp = (ev) => Alert.alert(t("Başvurun silinsin mi?"), t("Yeniden başvurabilirsin."), [
+    { text: t("Vazgeç"), style: "cancel" },
+    { text: t("Geri çek"), style: "destructive", onPress: () => {
+      setApps((a) => a.map((x) => (x.eventId === ev.id && x.who === "me" && x.status !== "onaylandi" ? { ...x, status: "iptal" } : x)));
+      showToast(t("Başvurun geri çekildi"));
+    } },
+  ]);
   const totalUnread = chats.reduce((s, c) => s + (c.unread || 0), 0);
   const hideTabs = ["event", "chat", "create", "settings", "groupInfo", "attendance", "notifications", "rate", "blocked", "profile", "lineup", "editProfile", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name);
   const ustEkran = ["hub", "penalti", "kadroDene", "basket", "voleybol", "tenis", "teklifler", "kulup", "takim", "arena", "oyunlar", "maclarim"].includes(view.name) || !!activeEvent || !!call;
@@ -1004,7 +1041,7 @@ export default function DemoApp() {
           )}
 
           {/* ayarlar kaplama */}
-          {view.name === "hub" && <HubScreen user={user} onGo={hubGo} />}
+          {view.name === "hub" && <HubScreen user={user} onGo={hubGo} rozetler={{ maclarim: maclarimBolumleri(events, apps).bekleyenSayi }} />}
           {view.name === "penalti" && <PenaltyScreen onBack={() => setView({ name: "hub" })} />}
           {view.name === "basket" && <BasketScreen onBack={() => setView({ name: "hub" })} />}
           {view.name === "arena" && <ArenaScreen onBack={() => setView({ name: "hub" })} />}
@@ -1035,7 +1072,8 @@ export default function DemoApp() {
             onCreateTeam={() => showToast(t("Takım kurma canlı modda 🛡"))} />}
           {view.name === "voleybol" && <VolleyScreen onBack={() => setView({ name: "hub" })} />}
           {view.name === "tenis" && <TennisScreen onBack={() => setView({ name: "hub" })} />}
-          {view.name === "maclarim" && <MaclarimScreen events={events} onBack={() => setView({ name: "hub" })} onOpen={(id) => { setTab("home"); setView({ name: "event", id }); }} />}
+          {view.name === "maclarim" && <MaclarimScreen events={events} apps={apps} ratedIds={ratedEvents} onBack={() => setView({ name: "hub" })} onOpen={(id) => { setTab("home"); setView({ name: "event", id }); }}
+            onAcceptInvite={confirmJoin} onDeclineInvite={declineInvite} onBrowse={() => { setHomeKind("oyuncu"); setTab("home"); setView({ name: "root" }); }} onCreate={() => setView({ name: "create" })} />}
           {view.name === "oyunlar" && <OyunSalonuScreen onBack={() => setView({ name: "hub" })} onGo={hubGo} />}
           {view.name === "kadroDene" && <KadroDeneScreen onSearch={async (q) => searchUsers(q)} meName={user.name} onBack={() => setView({ name: "hub" })} />}
           {view.name === "settings" && (
@@ -1074,6 +1112,15 @@ export default function DemoApp() {
           {activeEvent && (
             <View style={StyleSheet.absoluteFill}>
               <EventDetailScreen
+                onSetGunDurumu={async (id, durum, gecikme) => {
+                  setEvents((es) => es.map((e) => (e.id === id ? { ...e, myGunDurumu: { durum, gecikme: gecikme || null } } : e)));
+                  showToast(durum === "gelemiyor" ? "Organizatöre haber verildi — teşekkürler" : "Organizatöre iletildi ✓");
+                }}
+                onYerineBul={async (id, kisi) => {
+                  setEvents((es) => es.map((e) => (e.id === id ? { ...e, needed: e.needed + 1, status: "acik",
+                    gunKadro: (e.gunKadro || []).map((m) => (m.id === kisi.id ? { ...m, yerineAcildi: true } : m)) } : e)));
+                  showToast("Eksik 1 arttı · yakındaki oyunculara alarm gitti ⚡");
+                }}
                 ev={activeEvent}
                 apps={apps}
                 myApp={myAppFor(activeEvent.id)}
@@ -1098,7 +1145,9 @@ export default function DemoApp() {
                 statRoster={rosterWithGuests(activeEvent).filter((m) => (activeEvent.attendance || {})[m.id] !== "gelmedi")} onSetStat={setStat} onShareSummary={shareSummary}
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)}
-                onLeaveWaitlist={leaveWaitlist}
+                onLeaveWaitlist={leaveWaitlist} onWithdraw={withdrawApp}
+                onSwapToWaitlist={(ev2) => { setApps((a) => a.map((x) => (x.eventId === ev2.id && x.who === "me" && x.status !== "onaylandi" ? { ...x, status: "iptal" } : x))); setWaitEvent(ev2); }}
+                onSimilar={() => { setTab("home"); setView({ name: "root" }); }}
                 onBack={() => setView({ name: "root" })}
                 onApply={() => setView({ name: "apply", id: activeEvent.id })}
                 onApprove={approveApp}
@@ -1113,6 +1162,7 @@ export default function DemoApp() {
             <View style={StyleSheet.absoluteFill}>
               <CreateScreen
                 user={user}
+                lastPrice={view.id ? null : lastOwnPrice(events)}
                 preset={view.preset || null}
                 initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => setView(view.id ? { name: "event", id: view.id } : { name: "root" })}
@@ -1362,6 +1412,8 @@ export default function DemoApp() {
             ev={applyEvent}
             onClose={() => applyEvent && setView({ name: "event", id: applyEvent.id })}
             myPositions={user.positions || []}
+            me={user}
+            onYedek={(ev) => { setView({ name: "event", id: ev.id }); setWaitEvent(ev); }}
             onSend={(note, position) => applyEvent && applyToEvent(applyEvent, note, position)}
           />
 

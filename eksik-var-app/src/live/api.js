@@ -85,7 +85,7 @@ export function mapEvent(e, ctx) {
     venueLat: e.venue_lat ?? null, venueLng: e.venue_lng ?? null,
     availability: ctx.availability && ctx.availability[e.id] ? ctx.availability[e.id] : null,
     waitlistCount: (ctx.waitCount && ctx.waitCount[e.id]) || 0, myWaitlist: !!(ctx.myWait && ctx.myWait[e.id]),
-    myWaitPos: ctx.myWait ? ctx.myWait[e.id] || null : null, waitlist: (ctx.waitlists && ctx.waitlists[e.id]) || [],
+    myWaitPos: ctx.myWait ? ctx.myWait[e.id] || null : null, myWaitRank: (ctx.myWaitRank && ctx.myWaitRank[e.id]) || null, waitlist: (ctx.waitlists && ctx.waitlists[e.id]) || [],
     recurrenceUntil: e.recurrence_until, desc: e.description || "Detaylar için mesaj atabilirsin.",
     attendance: null, myAttendance: ctx.attendance ? ctx.attendance[e.id] || null : null, checkedIn: !!(ctx.checked && ctx.checked[e.id]),
     checkedIns: (ctx.checkedIns && ctx.checkedIns[e.id]) || [],
@@ -94,6 +94,11 @@ export function mapEvent(e, ctx) {
     // Organizatör yoklama kodu açtıysa (6 saat geçerli) "Sahadayım" yalnız kodla; kodun kendisi istemciye inmez
     kodAcik: !!e.checkin_opened_at && Date.now() - new Date(e.checkin_opened_at).getTime() < 6 * 3600000,
     gorev: { hakem: !!e.gorev_hakem, medya: !!e.gorev_medya },
+    hizli: !!e.hizli_katilim,
+    startsAt: e.event_date,
+    myGunDurumu: (ctx.gunDurum && ctx.gunDurum[e.id]) || null,
+    gunDestek: !!ctx.gunDestek,   // mac-gunu.sql kurulu mu (değilse maç günü çipleri gizli)
+    gunKadro: mine && ctx.gunKadro ? ctx.gunKadro[e.id] || [] : [],
     hakem: e.hakem ? { id: e.hakem.id, name: e.hakem.full_name, username: e.hakem.username, avatar: e.hakem.avatar_url } : null,
     medya: e.medya ? { id: e.medya.id, name: e.medya.full_name, username: e.medya.username, avatar: e.medya.avatar_url } : null,
   };
@@ -101,7 +106,8 @@ export function mapEvent(e, ctx) {
 
 function mapApplicationStatus(a) {
   if (a.status === "onaylandi") return "onaylandi";
-  if (a.status === "reddedildi" || a.status === "iptal") return "reddedildi";
+  if (a.status === "reddedildi") return "reddedildi";
+  if (a.status === "iptal") return "iptal";          // oyuncu geri çekti ya da yedek teklifinin süresi doldu
   if (a.organizer_approved && !a.applicant_approved) return "orgBekliyor";
   return "beklemede";
 }
@@ -149,7 +155,7 @@ export function mapChat(c, ctx) {
     };
   });
   const other = c.type === "birebir" ? members.find((m) => m.id !== "me") : null;
-  // başvuru sohbeti: organizatör onayladı, son onay bende → onay kartı
+  // başvuru sohbeti: davet / yedek teklifi — organizatör onayladı, son onay bende → onay kartı
   const app = ctx.myApps.find((a) => a.conversationId === c.id);
   if (app && (app.status === "orgBekliyor" || app.status === "onaylandi")) {
     msgs.push({ id: "approval-" + app.id, from: "approval", appId: app.id, time: "" });
@@ -316,36 +322,45 @@ export async function deleteAccount() {
 
 /* ---------- etkinlikler ---------- */
 // "*" değil: yoklama kodu gibi istemciye inmemesi gereken sütunlar yanlışlıkla çekilmesin (checkin_code bilerek yok)
-const EVENT_BASE_COLS = "id, organizer_id, category_id, city_id, district_id, title, description, venue_name, event_date, total_capacity, needed_count, filled_count, price_per_person, total_cost, skill_level, status, recurrence, recurrence_until, series_id, needed_positions, kind, team_name, format, venue_mode, venue_lat, venue_lng, cost_mode, offline_regulars, availability_asked_at, availability_poll_id, score_home, score_away, score_label, mvp_user_id, mvp_finalized_at, checkin_opened_at, completed_at, cancelled_reason, created_at, gorev_hakem, gorev_medya, hakem_id, medya_id";
+const EVENT_BASE_COLS = "id, organizer_id, category_id, city_id, district_id, title, description, venue_name, event_date, total_capacity, needed_count, filled_count, price_per_person, total_cost, skill_level, status, recurrence, recurrence_until, series_id, needed_positions, kind, team_name, format, venue_mode, venue_lat, venue_lng, cost_mode, offline_regulars, availability_asked_at, availability_poll_id, score_home, score_away, score_label, mvp_user_id, mvp_finalized_at, checkin_opened_at, completed_at, cancelled_reason, created_at, gorev_hakem, gorev_medya, hakem_id, medya_id, hizli_katilim";
 const EVENT_COLS = EVENT_BASE_COLS + ", organizer:users!organizer_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, kurucu, odeme_pct, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end), hakem:users!events_hakem_id_fkey(id, full_name, username, avatar_url), medya:users!events_medya_id_fkey(id, full_name, username, avatar_url), district:districts(name), city:cities(name)";
 
 export async function listEvents(meId, cityId) {
   const since = new Date(Date.now() - 3 * 86400000).toISOString();
-  const [feed, mine, part] = await Promise.all([
+  const [feed, mine, part, iptal] = await Promise.all([
     supabase.from("events").select(EVENT_COLS).eq("city_id", cityId).in("status", ["acik", "doldu"]).gte("event_date", since).order("event_date"),
     supabase.from("events").select(EVENT_COLS).eq("organizer_id", meId).gte("event_date", since).order("event_date"),
     supabase.from("participants").select("event_id, attendance, checked_in_at, events(" + EVENT_COLS + ")").eq("user_id", meId),
+    // Başvurduğum ama kadroya girmediğim iptal maçlar: iptal bildirimine dokununca detay ve "Maç iptal edildi" kartı açılsın
+    supabase.from("applications").select("event_id, events!inner(" + EVENT_COLS + ")").eq("applicant_id", meId)
+      .eq("events.status", "iptal").gte("events.event_date", since),
   ]);
   for (const r of [feed, mine, part]) if (r.error) throw r.error;
+  const iptalBasvuru = iptal.error ? [] : (iptal.data || []).map((a) => a.events).filter(Boolean);   // ek bilgi: hata akışı bozmaz
   const joinedIds = new Set(part.data.map((p) => p.event_id));
   const attendance = {};
   const checked = {};
   part.data.forEach((p) => { attendance[p.event_id] = p.attendance === "bekleniyor" ? null : p.attendance; checked[p.event_id] = !!p.checked_in_at; });
   const byId = new Map();
-  [...feed.data, ...mine.data, ...part.data.map((p) => p.events).filter(Boolean)].forEach((e) => byId.set(e.id, e));
+  [...iptalBasvuru, ...feed.data, ...mine.data, ...part.data.map((p) => p.events).filter(Boolean)].forEach((e) => byId.set(e.id, e));
   const fill = {};
   const ids = [...byId.keys()];
   if (ids.length) {
     const { data: fr } = await supabase.from("v_event_position_fill").select("event_id, position, filled").in("event_id", ids);
     (fr || []).forEach((r) => { (fill[r.event_id] = fill[r.event_id] || {})[r.position] = r.filled; });
   }
-  const waitCount = {}, myWait = {}, waitlists = {};
+  const waitCount = {}, myWait = {}, waitlists = {}, myWaitRank = {};
   if (ids.length) {
-    const [wc, mw] = await Promise.all([
+    // Yedek listesi kişi adıyla yalnız organizatöre; oyuncu yalnız kendi satırını ve sırasını alır (gizlilik-sunucu.sql)
+    const orgIds = [...byId.values()].filter((e) => e.organizer_id === meId).map((e) => e.id);
+    const [wc, mw, rk] = await Promise.all([
       supabase.from("v_event_waitlist_count").select("event_id, waiting").in("event_id", ids),
-      supabase.from("waitlist").select("event_id, user_id, position, created_at, users(full_name, username)").in("event_id", ids).order("created_at"),
+      supabase.from("waitlist").select("event_id, user_id, position, created_at, users(full_name, username)").in("event_id", ids)
+        .or(`user_id.eq.${meId}` + (orgIds.length ? `,event_id.in.(${orgIds.join(",")})` : "")).order("created_at"),
+      supabase.rpc("my_waitlist_rank"),
     ]);
     (wc.data || []).forEach((r) => { waitCount[r.event_id] = r.waiting; });
+    if (!rk.error) (rk.data || []).forEach((r) => { myWaitRank[r.event_id] = { sira: r.sira, toplam: r.toplam }; });   // göç yoksa sessiz
     (mw.data || []).forEach((r) => {
       if (r.user_id === meId) myWait[r.event_id] = r.position || "farketmez";
       (waitlists[r.event_id] = waitlists[r.event_id] || []).push({ id: r.user_id, name: r.users ? r.users.full_name : "Kullanıcı", position: r.position });
@@ -389,7 +404,22 @@ export async function listEvents(meId, cityId) {
   (gs || []).forEach((g) => { (guests[g.event_id] = guests[g.event_id] || []).push({ id: g.guest_id, name: g.name, position: g.position || null, available: g.available, attendance: g.attendance, payment: g.payment_status, amount: Number(g.amount) }); });
   // misafir ödemeleri organizatörün ödeme listesine eklenir
   Object.keys(guests).forEach((eid) => { guests[eid].forEach((g) => { if (g.amount > 0) (payments[eid] = payments[eid] || []).push({ id: "g:" + g.id, name: g.name, amount: g.amount, status: g.payment, guest: true }); }); });
-  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, availability, mvp, payments, guests, checked, checkedIns, checkedInsKodsuz, checkedInsKodlu, stats };
+  // Maç günü durumu (supabase/mac-gunu.sql): yalnız yakın maçlar; göç kurulmamışsa sütun yok → sessizce atlanır
+  const gunDurum = {}, gunKadro = {}; let gunDestek = false;
+  const simdi = Date.now();
+  const yakin = [...byId.values()].filter((e) => (e.status === "acik" || e.status === "doldu") && (e.organizer_id === meId || joinedIds.has(e.id))
+    && new Date(e.event_date).getTime() > simdi - 3600000 && new Date(e.event_date).getTime() < simdi + 8 * 3600000).map((e) => e.id);
+  if (yakin.length) {
+    const { data: gd, error: gdErr } = await supabase.from("participants")
+      .select("event_id, user_id, gun_durumu, gun_gecikme_dk, gun_yerine_acildi, users(full_name)").in("event_id", yakin);
+    gunDestek = !gdErr;
+    if (!gdErr) (gd || []).forEach((r) => {
+      const satir = { id: r.user_id, name: r.users ? r.users.full_name : "Oyuncu", durum: r.gun_durumu || null, gecikme: r.gun_gecikme_dk ?? null, yerineAcildi: !!r.gun_yerine_acildi };
+      if (r.user_id === meId) gunDurum[r.event_id] = r.gun_durumu ? { durum: r.gun_durumu, gecikme: r.gun_gecikme_dk ?? null } : null;
+      else (gunKadro[r.event_id] = gunKadro[r.event_id] || []).push(satir);
+    });
+  }
+  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, myWaitRank, availability, mvp, payments, guests, checked, checkedIns, checkedInsKodsuz, checkedInsKodlu, stats, gunDurum, gunKadro, gunDestek };
   return [...byId.values()].map((e) => mapEvent(e, ctx)).sort((a, b) => (a.dateISO + a.time).localeCompare(b.dateISO + b.time));
 }
 
@@ -410,6 +440,7 @@ export async function createEvent(meId, f) {
     offline_regulars: Number(f.offlineRegulars) || 0,
     venue_lat: f.venueLat ?? null, venue_lng: f.venueLng ?? null,
     gorev_hakem: !!f.gorevHakem, gorev_medya: !!f.gorevMedya,
+    hizli_katilim: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
   }).select("id").single();
   if (error) throw error;
   if (f.kind === "rakip" && f.teamName) await supabase.from("users").update({ team_name: f.teamName }).eq("id", meId);
@@ -424,9 +455,14 @@ export async function listApplications(meId) {
   return data.map((a) => mapApplication(a, meId));
 }
 export async function applyToEvent(meId, eventId, note, position = null) {
-  const { data, error } = await supabase.from("applications").insert({ event_id: eventId, applicant_id: meId, message: note, position }).select("id, conversation_id").single();
+  const { data, error } = await supabase.from("applications").insert({ event_id: eventId, applicant_id: meId, message: note, position }).select("id, conversation_id, status").single();
   if (error) throw error;
   return data;
+}
+// Oyuncu kadroya girmemiş başvurusunu geri çeker (28-basvuru-geri-cek.sql); yeniden başvurabilir
+export async function withdrawApplication(eventId) {
+  const { error } = await supabase.rpc("withdraw_application", { p_event: eventId });
+  if (error) throw error;
 }
 export async function setApplication(appId, patch) {
   const { error } = await supabase.from("applications").update(patch).eq("id", appId);
@@ -497,8 +533,21 @@ export async function removeTeamMember(teamId, userId) {
   const { error } = await supabase.from("team_members").delete().eq("team_id", teamId).eq("user_id", userId);
   if (error) throw error;
 }
+/* ---------- maç günü durumu (supabase/mac-gunu.sql) ---------- */
+export async function setMatchDayStatus(eventId, durum, gecikme = null) {
+  const { data, error } = await supabase.rpc("set_match_day_status", { p_event: eventId, p_durum: durum, p_gecikme: gecikme });
+  if (error) throw error;
+  return data;
+}
+export async function findReplacement(eventId, userId) {
+  const { data, error } = await supabase.rpc("yerine_birini_bul", { p_event: eventId, p_user: userId });
+  if (error) throw error;
+  return data || {};
+}
 export async function createOffer(meId, { kind, toUser, teamId = null, message = "" }) {
   const { error } = await supabase.from("offers").insert({ kind, from_user: meId, to_user: toUser, team_id: teamId, message: message || null });
+  // teklif-koruma.sql: takım daveti yalnız takımın sahibinden (satır kuralı 42501 döner)
+  if (error && kind === "takim" && (error.code === "42501" || /row-level security/.test(error.message || ""))) throw new Error("teklif_takim_yetki");
   if (error) throw error;
 }
 export async function myOffers(meId) {
@@ -583,7 +632,7 @@ export async function userExtras(userId) {
   const [{ data: ls }, { data: ps }] = await Promise.all([
     supabase.from("player_listings").select("category_id, positions, bio").eq("user_id", userId).eq("active", true).maybeSingle(),
     supabase.from("posts").select("id, caption, image_url, video_url, created_at, post_likes(user_id)")
-      .eq("user_id", userId).order("created_at", { ascending: false }).limit(3),
+      .eq("user_id", userId).eq("archived", false).order("created_at", { ascending: false }).limit(3),
   ]);
   return {
     listing: ls ? { cat: ls.category_id, positions: ls.positions || [], bio: ls.bio || "" } : null,
@@ -831,7 +880,11 @@ export async function setChatFlags(meId, convId, patch) {
 export async function createGroupChat(name, memberIds) {
   const { data, error } = await supabase.rpc("rpc_create_group", { p_name: name, p_members: memberIds });
   if (error) throw error;
-  return data;
+  // Sunucu engel / 'Sadece kadromdakiler' nedeniyle eklemediklerini atlar; kaç kişinin eklenemediğini üyelikten bul
+  let eklenemeyen = 0;
+  const { data: uyeler, error: e2 } = await supabase.from("conversation_members").select("user_id").eq("conversation_id", data);
+  if (!e2) { const var_ = new Set((uyeler || []).map((m) => m.user_id)); eklenemeyen = memberIds.filter((id) => !var_.has(id)).length; }
+  return { id: data, eklenemeyen };
 }
 export async function openDirectChat(meId, otherId) {
   // Var olan birebir sohbeti bul; yoksa oluştur (RLS: created_by = ben; üyeler = ben + karşı taraf)
@@ -841,6 +894,8 @@ export async function openDirectChat(meId, otherId) {
   const { data: c, error } = await supabase.from("conversations").insert({ type: "birebir", created_by: meId }).select("id").single();
   if (error) throw error;
   const { error: e2 } = await supabase.from("conversation_members").insert([{ conversation_id: c.id, user_id: meId }, { conversation_id: c.id, user_id: otherId }]);
+  // gizlilik-sunucu.sql: engel ya da 'Sadece kadromdakiler' → satır kuralı (42501)
+  if (e2 && (e2.code === "42501" || /row-level security/.test(e2.message || ""))) throw new Error("iletisim_kapali");
   if (e2) throw e2;
   return c.id;
 }
@@ -867,6 +922,12 @@ export async function saveAttendance(eventId, marks) {
   const { data, error } = await supabase.rpc("complete_event", { p_event: eventId });
   if (error) throw error;
   return Array.isArray(data) ? data[0] : data;
+}
+// "İlanı aç" (seri_acilamadi): aynı seriyi sunucuda sürdürür (series_id istemciye yazdırılmaz); yeni maçın kimliği döner
+export async function seriDevamAc(eventId) {
+  const { data, error } = await supabase.rpc("seri_devam_ac", { p_event: eventId });
+  if (error) throw error;
+  return data;
 }
 export async function disputeAttendance(meId, eventId, organizerId) {
   const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: organizerId, event_id: eventId, reason: "yoklama_itiraz", description: "Gelmedi işaretine itiraz" });
@@ -915,7 +976,7 @@ export function subscribe({ onMessage, onChange, onChangeCalls = null }) {
     .on("postgres_changes", { event: "*", schema: "public", table: "applications" }, () => onChange("applications"))
     .on("postgres_changes", { event: "*", schema: "public", table: "events" }, () => onChange("events"))
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "conversation_members" }, () => onChange("chats"))
-    .on("postgres_changes", { event: "*", schema: "public", table: "notifications" }, () => onChange("notifications"))
+    .on("postgres_changes", { event: "*", schema: "public", table: "notifications" }, (p) => onChange("notifications", p))
     .on("postgres_changes", { event: "*", schema: "public", table: "poll_votes" }, () => onChange("chats"))
     .on("postgres_changes", { event: "*", schema: "public", table: "message_reactions" }, () => onChange("chats"))
     .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, () => onChange("posts"))
@@ -946,6 +1007,13 @@ export async function reportUser(meId, otherId, reason, description = null, even
   const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: otherId, reason, description, event_id: eventId });
   if (error) throw error;
 }
+// Keşfet içerik şikayeti: gönderi ya da yorum. Şikayet edilen kişi sunucuda içeriğin sahibinden alınır;
+// içerik şikayet edene hemen gizlenir (RLS).
+export async function reportContent(meId, { postId = null, commentId = null, authorId }, reason) {
+  const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: authorId, reason,
+    post_id: postId, comment_id: commentId });
+  if (error) throw error;
+}
 export async function rateTeammates(meId, eventId, ratings) {
   const rows = Object.entries(ratings).filter(([, r]) => r.stars > 0)
     .map(([ratedId, r]) => ({ event_id: eventId, rater_id: meId, rated_id: ratedId, score: r.stars, comment: (r.comment || "").trim() || null }));
@@ -970,6 +1038,7 @@ export async function updateEvent(eventId, f) {
     team_name: f.teamName || null, format: f.format || null, venue_mode: f.venueMode || null, cost_mode: f.costMode || null,
     offline_regulars: Number(f.offlineRegulars) || 0,
     gorev_hakem: !!f.gorevHakem, gorev_medya: !!f.gorevMedya,
+    hizli_katilim: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
   }).eq("id", eventId);
   if (error) throw error;
   await supabase.rpc("event_updated_notice", { p_event: eventId });

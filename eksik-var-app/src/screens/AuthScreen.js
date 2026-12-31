@@ -94,9 +94,9 @@ function Onay({ value, onToggle, renk }) {
         {value ? <Ionicons name="checkmark" size={13} color="#fff" /> : null}
       </View>
       <Text style={st.onayYazi}>
-        <Text style={[st.link, { color: renk }]} onPress={() => open(`${SITE}/gizlilik.html`)}>KVKK Aydınlatma Metni</Text>
+        <Text style={[st.link, { color: renk }]} onPress={() => open(`${SITE}/kvkk.html`)}>KVKK Aydınlatma Metni</Text>
         {", "}
-        <Text style={[st.link, { color: renk }]} onPress={() => open(`${SITE}/gizlilik.html`)}>Kullanım Koşulları</Text>
+        <Text style={[st.link, { color: renk }]} onPress={() => open(`${SITE}/kullanim-sartlari.html`)}>Kullanım Koşulları</Text>
         {" ve "}
         <Text style={[st.link, { color: renk }]} onPress={() => open(`${SITE}/gizlilik.html`)}>Gizlilik Politikası</Text>
         {"'nı okudum ve kabul ediyorum."}

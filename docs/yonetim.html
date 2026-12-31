@@ -280,16 +280,23 @@ async function loadStats(){
 
 /* ---------- ŞİKÂYETLER ---------- */
 let onlyPending = true;
+const BEKLEYEN = ["bekliyor", "yeni"];
 function repFilter(p){ onlyPending = p;
   $("f-bekleyen").classList.toggle("on", p); $("f-tumu").classList.toggle("on", !p); loadReports(); }
 async function loadReports(){
   $("repList").innerHTML = '<div class="empty">Yükleniyor…</div>';
-  let q = db.from("v_report_queue").select("*").order("created_at", { ascending:false }).limit(100);
-  if (onlyPending) q = q.eq("status", "bekliyor");
-  const { data, error } = await q;
+  // Bekleyen: yönetici şemasında "bekliyor", uygulama şemasında (supabase/setup.sql) "yeni"
+  const sorgu = (durumlar) => { let q = db.from("v_report_queue").select("*").order("created_at", { ascending:false }).limit(100);
+    return onlyPending ? q.in("status", durumlar) : q; };
+  let { data, error } = await sorgu(BEKLEYEN);
+  if (error && onlyPending) ({ data, error } = await sorgu(["bekliyor"]));   // enum durum: "yeni" değeri yoksa
   if (error) return $("repList").innerHTML = `<div class="empty">Hata: ${esc(error.message)}</div>`;
   if (!data.length) return $("repList").innerHTML = '<div class="empty">🎉 Kutu temiz — şikâyet yok.</div>';
-  $("repList").innerHTML = data.map(r => `
+  // Keşfet gönderi/yorum şikayetleri: içerik önizlemesi (icerik-sikayet.sql kurulu değilse sessizce atlanır)
+  const ic = {};
+  const ir = await db.rpc("admin_icerik_sikayetleri");
+  if (!ir.error) (ir.data || []).forEach(x => { ic[x.report_id] = x; });
+  $("repList").innerHTML = data.map(r => { const c = ic[r.id]; return `
     <div class="item">
       <h4>🚩 ${esc(r.reason)} ${badge(r.status)} <span class="meta">· ${fmtD(r.created_at)}</span></h4>
       <div class="meta">Şikâyet eden: <b>${esc(r.reporter_name||"?")}</b> (@${esc(r.reporter_username||"-")})
@@ -298,16 +305,22 @@ async function loadReports(){
         ${r.total_reports>1 ? `· toplam ${r.total_reports} şikâyet` : ""}</div>
       ${r.event_title ? `<div class="meta">Maç: ${esc(r.event_title)} · ${fmtD(r.event_date)}</div>` : ""}
       ${r.description ? `<div class="desc">${esc(r.description)}</div>` : ""}
+      ${c ? `<div class="desc">${c.comment_id ? "💬 Yorum: " + esc(c.comment_body || "(silinmiş)") + `<div class="meta">Gönderi: ${esc(c.caption || "—")}</div>`
+            : "📝 Gönderi: " + esc(c.caption || "(metin yok)")}
+          ${c.image_url ? `<div class="meta"><a href="${esc(c.image_url)}" target="_blank" rel="noopener">🖼 Görseli aç</a></div>` : ""}
+          ${c.video_url ? `<div class="meta"><a href="${esc(c.video_url)}" target="_blank" rel="noopener">🎬 Videoyu aç</a></div>` : ""}
+          ${c.post_id && c.archived ? '<span class="badge s-kapatildi">kaldırıldı</span>' : ""}</div>` : ""}
       ${r.admin_note ? `<div class="meta">🗒 Not: ${esc(r.admin_note)}</div>` : ""}
-      ${r.status==="bekliyor" ? `<div class="row">
+      ${BEKLEYEN.includes(r.status) ? `<div class="row">
         ${r.reason==="yoklama_itiraz" && r.event_id ? `<button class="b-tur" onclick="actRevert('${r.event_id}','${r.reporter_id}',${r.id})">✅ İtirazı kabul et</button>` : ""}
+        ${c && ((c.post_id && !c.archived) || (c.comment_id && c.comment_body)) ? `<button class="b-kir" onclick="actRemoveContent(${r.id})">🗑 İçeriği kaldır</button>` : ""}
         <button class="b-gri" onclick="actResolve(${r.id},'incelendi')">İncelendi</button>
         <button class="b-gri" onclick="actResolve(${r.id},'kapatildi')">Kapat (işlem yok)</button>
         ${r.reported_user_id ? `
           <button class="b-sar" onclick="actSuspend('${r.reported_user_id}','${esc(r.reported_name||"")}')">⏸ Askıya al</button>
           <button class="b-kir" onclick="actBan('${r.reported_user_id}','${esc(r.reported_name||"")}')">⛔ Banla</button>` : ""}
       </div>` : ""}
-    </div>`).join("");
+    </div>`; }).join("");
 }
 
 /* ---------- KULLANICILAR ---------- */
@@ -506,6 +519,10 @@ function actRevert(eventId, userId, reportId){
 function actCancelEvent(id, title){
   if (!confirm(`🛑 "${title}" maçı iptal edilsin mi?`)) return;
   run("admin_cancel_event", { p_event: id }, "Maç iptal edildi.", loadContent);
+}
+function actRemoveContent(reportId){
+  if (!confirm("Şikâyet edilen içerik herkesten kaldırılsın mı? (gönderi arşivlenir, yorum silinir; şikâyet 'incelendi' olur)")) return;
+  run("admin_icerik_kaldir", { p_report: reportId }, "İçerik kaldırıldı.", loadReports);
 }
 function actArchivePost(id){
   if (!confirm("Gönderi akıştan kaldırılsın mı?")) return;

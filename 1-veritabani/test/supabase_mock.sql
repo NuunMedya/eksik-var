@@ -9,4 +9,6 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
 END $$;
+-- Supabase'de oturumlu/oturumsuz roller auth şemasını kullanabilir (auth.uid() çağrısı için)
+GRANT USAGE ON SCHEMA auth TO anon, authenticated;
 CREATE PUBLICATION supabase_realtime;

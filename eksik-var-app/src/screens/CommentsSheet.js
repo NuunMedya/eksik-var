@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, TextInput, FlatList, Modal, KeyboardAvoidingView, Platform, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, TextInput, FlatList, Modal, KeyboardAvoidingView, Platform, StyleSheet, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
@@ -7,9 +7,18 @@ import { Avatar } from "../components";
 import { timeAgo } from "../data";
 
 /* Yorumlar sayfası — Instagram usulü alt kaplama.
-   props: post, rows, meId, busy, onSend(body), onDelete(id), onClose */
-export default function CommentsSheet({ post, rows = [], meId, busy = false, onSend, onDelete, onClose }) {
+   props: post, rows, meId, busy, onSend(body), onDelete(id), onReport(row), onBlock(row), onClose
+   Başkasının yorumuna uzun basınca: Şikayet et / Kullanıcıyı engelle. */
+export default function CommentsSheet({ post, rows = [], meId, busy = false, onSend, onDelete, onReport = null, onBlock = null, onClose }) {
   const [yazi, setYazi] = useState("");
+  const menu = (item) => {
+    if (item.userId === meId || (!onReport && !onBlock)) return;
+    const sec = [];
+    if (onReport) sec.push({ text: "🚩 " + t("Şikayet et"), style: "destructive", onPress: () => onReport(item) });
+    if (onBlock) sec.push({ text: "🚫 " + t("Kullanıcıyı engelle"), style: "destructive", onPress: () => onBlock(item) });
+    sec.push({ text: t("Vazgeç"), style: "cancel" });
+    Alert.alert(t("Yorum"), item.name, sec);
+  };
   const gonder = () => { const b = yazi.trim(); if (b.length < 1 || busy) return; onSend(b); setYazi(""); };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -22,7 +31,10 @@ export default function CommentsSheet({ post, rows = [], meId, busy = false, onS
             style={{ maxHeight: 380 }} contentContainerStyle={{ paddingBottom: 8 }}
             ListEmptyComponent={<Text style={{ textAlign: "center", color: C.faint, fontSize: 13, marginTop: 24 }}>{t("İlk yorumu sen yaz 💬")}</Text>}
             renderItem={({ item }) => (
-              <View style={st.satir}>
+              <TouchableOpacity testID={"yorum-" + item.id} activeOpacity={1} onLongPress={() => menu(item)} delayLongPress={350}
+                accessibilityHint={item.userId !== meId && (onReport || onBlock) ? t("Şikayet etmek ya da engellemek için basılı tut") : undefined}
+                accessibilityActions={item.userId !== meId && (onReport || onBlock) ? [{ name: "longpress", label: t("Şikayet et / engelle") }] : undefined}
+                onAccessibilityAction={() => menu(item)} style={st.satir}>
                 <Avatar name={item.name} uri={item.avatar} size={30} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 13, color: C.ink, lineHeight: 18 }}>
@@ -35,7 +47,7 @@ export default function CommentsSheet({ post, rows = [], meId, busy = false, onS
                     <Ionicons name="close" size={14} color={C.faint} />
                   </TouchableOpacity>
                 )}
-              </View>
+              </TouchableOpacity>
             )} />
           <View style={st.girisSatir}>
             <TextInput value={yazi} onChangeText={setYazi} maxLength={200} placeholder={t("Yorum yaz…")}

@@ -6,6 +6,9 @@ import { Chip, BACK_ICON, IconButton } from "../components";
 import { isValidIban, formatIban } from "../data";
 import { t } from "../i18n";
 import { getThemeMode } from "../theme";
+import { ARAMA_AKTIF } from "../config";
+import { BildirimKarti } from "./BildirimDurumu";
+import { anahtarlarSoluk } from "../bildirimIzni";
 
 const MODES = [
   { id: "ikisi", title: "Mesaj ve arama", desc: "Sana hem yazılabilir hem de uygulama içinden aranabilirsin.", icons: ["chatbubble-outline", "call-outline"] },
@@ -53,16 +56,23 @@ function Option({ selected, title, desc, icons, onPress }) {
   );
 }
 
-function Row({ icon, title, desc, value, onChange }) {
+// soluk: cihazda bildirim izni yok → anahtar %45 soluk ve dokunulamaz; kayıtlı tercih değişmez, yalnız gösterim
+function Row({ icon, title, desc, value, onChange, soluk = false, testID }) {
   return (
-    <View style={st.row}>
-      <Ionicons name={icon} size={18} color={C.turfText} style={{ width: 26 }} />
-      <View style={{ flex: 1 }}>
-        <Text style={{ fontWeight: "700", fontSize: 14, color: C.ink }}>{title}</Text>
-        {desc ? <Text style={{ fontSize: 12, color: C.faint, marginTop: 1 }}>{desc}</Text> : null}
+    <View style={st.row} testID={testID}>
+      <View style={[{ flexDirection: "row", alignItems: "center", flex: 1 }, soluk && { opacity: 0.45 }]}>
+        <Ionicons name={icon} size={18} color={C.turfText} style={{ width: 26 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontWeight: "700", fontSize: 14, color: C.ink }}>{title}</Text>
+          {desc ? <Text style={{ fontSize: 12, color: C.faint, marginTop: 1 }}>{desc}</Text> : null}
+        </View>
       </View>
+      {soluk ? <Text style={st.cihazdaKapali}>{t("cihazda kapalı")}</Text> : null}
       <Switch
-        value={value}
+        style={soluk ? { opacity: 0.45 } : null}
+        disabled={soluk}
+        accessibilityState={{ disabled: soluk }}
+        value={soluk ? false : value}
         onValueChange={onChange}
         trackColor={{ false: C.line, true: C.pitch }}
         thumbColor="#fff"
@@ -164,7 +174,9 @@ function GuvenlikBolumu({ authEmail, pendingEmail, onChangePassword, onChangeEma
   );
 }
 
-export default function SettingsScreen({ settings, onChange, onBack, onDeleteAccount, blockedCount = 0, onBlocked, paymentDetails = null, onSaveIban = () => {}, onTheme = () => {}, onLang = () => {}, authEmail = null, pendingEmail = null, onChangePassword = null, onChangeEmail = null, onVerifyEmail = null, onDeletePreview = null, pushKapali = false }) {
+export default function SettingsScreen({ settings, onChange, onBack, onDeleteAccount, blockedCount = 0, onBlocked, paymentDetails = null, onSaveIban = () => {}, onTheme = () => {}, onLang = () => {}, authEmail = null, pendingEmail = null, onChangePassword = null, onChangeEmail = null, onVerifyEmail = null, onDeletePreview = null,
+  bildirimDurumu = null, bildirimCanAskAgain = true, onBildirimSor = () => {}, onBildirimAyarlari = () => {}, onBildirimTekrar = () => {}, onBildirimDeneme = null }) {
+  const soluk = anahtarlarSoluk(bildirimDurumu);
   const themeMode = getThemeMode(); const [iban, setIban] = React.useState(paymentDetails ? paymentDetails.iban : "");
   const [holder, setHolder] = React.useState(paymentDetails ? paymentDetails.holder : "");
   const ibanOk = isValidIban(iban);
@@ -200,77 +212,14 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 60 }}>
-        <Text style={st.section}>{t("SANA NASIL ULAŞILSIN?")}</Text>
-        <View style={st.card}>
-          {MODES.map((m) => (
-            <Option
-              key={m.id}
-              selected={contact.mode === m.id}
-              title={m.title}
-              desc={m.desc}
-              icons={m.icons}
-              onPress={() => setContact({ mode: m.id })}
-            />
-          ))}
-          <Text style={st.note}>
-            {t("Grup sohbetleri bu ayardan etkilenmez — kadro koordinasyonu her zaman açık.")}
-          </Text>
-        </View>
-
-        <Text style={st.section}>{t("KİMLER ULAŞABİLİR?")}</Text>
-        <View style={st.card}>
-          {SCOPES.map((s) => (
-            <Option
-              key={s.id}
-              selected={contact.scope === s.id}
-              title={s.title}
-              desc={s.desc}
-              icons={[s.id === "herkes" ? "globe-outline" : "people-outline"]}
-              onPress={() => setContact({ scope: s.id })}
-            />
-          ))}
-        </View>
-
-        <Text style={st.section}>{t("SESSİZ SAATLER")}</Text>
-        <View style={st.card}>
-          <Row
-            icon="moon-outline"
-            title={t("Sessiz saatleri aç")}
-            desc={t("Bu aralıkta arama alma; mesajlar sessizce gelir.")}
-            value={contact.quiet.enabled}
-            onChange={(v) => setQuiet({ enabled: v })}
-          />
-          {contact.quiet.enabled && (
-            <View style={{ paddingTop: 10 }}>
-              <Text style={st.label}>{t("Başlangıç")}</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8, marginBottom: 10 }}>
-                {STARTS.map((tm) => (
-                  <Chip key={tm} label={tm} active={contact.quiet.start === tm} onPress={() => setQuiet({ start: tm })} />
-                ))}
-              </View>
-              <Text style={st.label}>{t("Bitiş")}</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
-                {ENDS.map((tm) => (
-                  <Chip key={tm} label={tm} active={contact.quiet.end === tm} onPress={() => setQuiet({ end: tm })} />
-                ))}
-              </View>
-            </View>
-          )}
-        </View>
-
         <Text style={st.section}>{t("settings.notifications")}</Text>
+        <BildirimKarti durum={bildirimDurumu} canAskAgain={bildirimCanAskAgain} onSor={onBildirimSor} onAyarlar={onBildirimAyarlari} onTekrar={onBildirimTekrar} onDeneme={onBildirimDeneme} />
         <View style={st.card}>
-          {pushKapali && (
-            <View testID="push-kapali" style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingTop: 12 }}>
-              <Ionicons name="notifications-off-outline" size={16} color={C.danger} />
-              <Text style={{ flex: 1, fontSize: 13, color: C.danger }}>{t("Bildirimler bu cihazda kapalı — cihaz kaydedilemedi. Uygulamayı yeniden açınca tekrar denenir.")}</Text>
-            </View>
-          )}
-          <Row icon="person-add-outline" title={t("Başvurular")} desc={t("Etkinliğine biri başvurunca")} value={notif.basvuru} onChange={(v) => setNotif({ basvuru: v })} />
-          <Row icon="chatbubble-ellipses-outline" title={t("Mesajlar")} desc={t("Birebir ve grup mesajları")} value={notif.mesaj} onChange={(v) => setNotif({ mesaj: v })} />
-          <Row icon="alarm-outline" title={t("Maç hatırlatmaları")} desc={t("Etkinlikten 2 saat önce")} value={notif.hatirlatma} onChange={(v) => setNotif({ hatirlatma: v })} />
-          <Row icon="flash-outline" title={t("Eksik Alarmı")} desc={t("İlçende, branşına ve mevkine uygun ilan açılınca anında haber ver (günde en fazla 2)")} value={notif.yakin !== false} onChange={(v) => setNotif({ yakin: v })} />
-          {notif.yakin !== false && (() => {
+          <Row icon="person-add-outline" title={t("Başvurular")} desc={t("Etkinliğine biri başvurunca")} value={notif.basvuru} onChange={(v) => setNotif({ basvuru: v })} soluk={soluk} testID="bildirim-anahtar-basvuru" />
+          <Row icon="chatbubble-ellipses-outline" title={t("Mesajlar")} desc={t("Birebir ve grup mesajları")} value={notif.mesaj} onChange={(v) => setNotif({ mesaj: v })} soluk={soluk} testID="bildirim-anahtar-mesaj" />
+          <Row icon="alarm-outline" title={t("Maç hatırlatmaları")} desc={t("Etkinlikten 2 saat önce")} value={notif.hatirlatma} onChange={(v) => setNotif({ hatirlatma: v })} soluk={soluk} testID="bildirim-anahtar-hatirlatma" />
+          <Row icon="flash-outline" title={t("Eksik Alarmı")} desc={t("İlçende, branşına ve mevkine uygun ilan açılınca anında haber ver (günde en fazla 2)")} value={notif.yakin !== false} onChange={(v) => setNotif({ yakin: v })} soluk={soluk} testID="bildirim-anahtar-yakin" />
+          {notif.yakin !== false && !soluk && (() => {
             const al = notif.alarm || { gunler: [0, 1, 2, 3, 4, 5, 6], bas: 17, bit: 24, tumIl: false };
             const setAl = (patch) => setNotif({ alarm: { ...al, ...patch } });
             const GUN = [[1, "Pzt"], [2, "Sal"], [3, "Çar"], [4, "Per"], [5, "Cum"], [6, "Cmt"], [0, "Paz"]];
@@ -296,6 +245,66 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
               </View>
             );
           })()}
+        </View>
+
+        {ARAMA_AKTIF && (<>
+        <Text style={st.section}>{t("SANA NASIL ULAŞILSIN?")}</Text>
+        <View style={st.card}>
+          {MODES.map((m) => (
+            <Option
+              key={m.id}
+              selected={contact.mode === m.id}
+              title={m.title}
+              desc={m.desc}
+              icons={m.icons}
+              onPress={() => setContact({ mode: m.id })}
+            />
+          ))}
+          <Text style={st.note}>
+            {t("Grup sohbetleri bu ayardan etkilenmez — kadro koordinasyonu her zaman açık.")}
+          </Text>
+        </View>
+        </>)}
+
+        <Text style={st.section}>{t("KİMLER ULAŞABİLİR?")}</Text>
+        <View style={st.card}>
+          {SCOPES.map((s) => (
+            <Option
+              key={s.id}
+              selected={contact.scope === s.id}
+              title={s.title}
+              desc={s.desc}
+              icons={[s.id === "herkes" ? "globe-outline" : "people-outline"]}
+              onPress={() => setContact({ scope: s.id })}
+            />
+          ))}
+        </View>
+
+        <Text style={st.section}>{t("SESSİZ SAATLER")}</Text>
+        <View style={st.card}>
+          <Row
+            icon="moon-outline"
+            title={t("Sessiz saatleri aç")}
+            desc={ARAMA_AKTIF ? t("Bu aralıkta arama alma; mesajlar sessizce gelir.") : t("Bu aralıkta mesajlar sessizce gelir.")}
+            value={contact.quiet.enabled}
+            onChange={(v) => setQuiet({ enabled: v })}
+          />
+          {contact.quiet.enabled && (
+            <View style={{ paddingTop: 10 }}>
+              <Text style={st.label}>{t("Başlangıç")}</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8, marginBottom: 10 }}>
+                {STARTS.map((tm) => (
+                  <Chip key={tm} label={tm} active={contact.quiet.start === tm} onPress={() => setQuiet({ start: tm })} />
+                ))}
+              </View>
+              <Text style={st.label}>{t("Bitiş")}</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
+                {ENDS.map((tm) => (
+                  <Chip key={tm} label={tm} active={contact.quiet.end === tm} onPress={() => setQuiet({ end: tm })} />
+                ))}
+              </View>
+            </View>
+          )}
         </View>
 
         <Text style={st.section}>{t("GİZLİLİK")}</Text>
@@ -328,11 +337,6 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
               <Chip key={id} label={label} active={themeMode === id} onPress={() => onTheme(id)} />
             ))}
           </View>
-          <Text style={{ fontSize: 12, fontWeight: "800", color: C.faint, marginTop: 12, marginBottom: 6 }}>{t("settings.language")}</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
-            <Text style={{ fontSize: 13, color: C.faint }}>Türkçe · İngilizce yakında 🌐</Text>
-          </View>
-          <Text style={{ fontSize: 11, color: C.faint, marginTop: 8 }}>İngilizce çeviri tamamlanınca burada seçilebilir olacak.</Text>
         </View>
 
         <Text style={st.section}>{t("settings.payment")}</Text>
@@ -352,7 +356,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
 
         <Text style={st.section}>{t("settings.legal")}</Text>
         <View style={st.card}>
-          {[["Gizlilik Politikası", "https://eksikvarapp.com/gizlilik.html"], ["KVKK Aydınlatma Metni", "https://eksikvarapp.com/gizlilik.html"], ["Hesap silme", "https://eksikvarapp.com/hesap-silme.html"]].map(([ad, u]) => (
+          {[["Gizlilik Politikası", "https://eksikvarapp.com/gizlilik.html"], ["KVKK Aydınlatma Metni", "https://eksikvarapp.com/kvkk.html"], ["Kullanım Koşulları", "https://eksikvarapp.com/kullanim-sartlari.html"], ["Hesap silme", "https://eksikvarapp.com/hesap-silme.html"]].map(([ad, u]) => (
             <TouchableOpacity key={ad} onPress={() => open(u)} style={st.row}>
               <Ionicons name="document-text-outline" size={18} color={C.turfText} style={{ width: 26 }} />
               <Text style={{ flex: 1, fontWeight: "700", fontSize: 14, color: C.ink }}>{ad}</Text>
@@ -400,6 +404,7 @@ const mkSt = () => StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 4 },
   label: { fontSize: 11, fontWeight: "800", letterSpacing: 0.6, color: C.faint, marginBottom: 6 },
   note: { fontSize: 11, color: C.faint, marginTop: 4, marginHorizontal: 8, marginBottom: 4, lineHeight: 16 },
+  cihazdaKapali: { fontSize: 11, fontWeight: "800", color: C.danger, backgroundColor: C.danger + "1A", borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, overflow: "hidden" },
   deleteError: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6, paddingVertical: 9, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: C.danger, backgroundColor: C.surface },
 });
 let st = mkSt();

@@ -2,6 +2,16 @@
 -- eksikvarapp.com/d/<kullaniciadi> linkiyle gelen kişi kayıt olunca davet eden sayılır; davetçiye bildirim + rozet.
 set search_path = public;
 
+-- Ön koşul (KURULUM_SIRASI.txt): eksikse hiçbir şey yazmadan durur.
+do $$ begin
+  if to_regprocedure('public.kisa_ad(text)') is null then
+    raise exception 'Önce herkese-acik.sql çalıştırın (kisa_ad yok)';
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = 'guven_puani') then
+    raise exception 'Önce guven-vitrini.sql çalıştırın (users.guven_puani yok)';
+  end if;
+end $$;
+
 alter table public.users add column if not exists davet_eden  uuid references public.users(id) on delete set null;
 alter table public.users add column if not exists davet_sayisi int not null default 0;
 
