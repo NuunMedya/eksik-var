@@ -691,4 +691,27 @@ t("başvuru gönderim sonucu: başarıda not temizlenir, hatada korunur", () => 
   assert.equal(bv.gonderimSonucu("hata").temizle, false);
   assert.deepEqual(bv.gonderimSonucu("mesgul"), { temizle: false, hata: null });
 });
+t("maç detayı şeridi: etiket ve içerik eşleşir (oyuncu ve rakip ilanı)", () => {
+  const oy = d.bilgiSeridi({ cat: 1, date: "Per 2 Oca · 21:00", format: "7v7", level: "Orta", price: 150 });
+  assert.deepEqual(oy.map((x) => x[1]), ["TARİH", "FORMAT", "SEVİYE"]);
+  assert.deepEqual(oy.map((x) => x[2]), ["Per 2 Oca · 21:00", "7v7", "Orta"]);
+  assert.ok(!oy.some((x) => /₺/.test(x[2])), "ücret şeritte değil, Saha kartında");
+  const rk = d.bilgiSeridi({ kind: "rakip", cat: 1, date: "Cmt · 20:00", format: "7v7", level: "Orta", costMode: "yari_yariya" });
+  assert.deepEqual(rk.map((x) => x[1]), ["TARİH", "FORMAT", "MASRAF"]);
+  assert.equal(rk[1][2], "7v7 · Orta"); assert.equal(rk[2][2], "Ücret yarı yarıya");   // eskiden 'ÜCRET' altında format, 'SEVİYE' altında masraf yazıyordu
+  assert.equal(d.bilgiSeridi({ cat: 1, date: "Cmt", level: "" })[1][2], "—");
+});
+t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () => {
+  const ev = { venue: "Çayyolu Arena", district: "Çankaya", city: "Ankara", venueLat: 39.89, venueLng: 32.69, price: 150, status: "acik" };
+  const k = d.sahaKarti(ev);
+  assert.equal(k.hal, "igneli"); assert.equal(k.yolTarifi, true); assert.equal(k.yer, "Çankaya, Ankara"); assert.equal(k.ucret, "150₺/kişi");
+  assert.equal(d.sahaKarti({ ...ev, venueLat: null, venueLng: null }).hal, "ignesiz");
+  assert.equal(d.sahaKarti({ ...ev, venueLat: 0, venueLng: 0 }).hal, "ignesiz");
+  const bos = d.sahaKarti({ ...ev, venue: " " }); assert.equal(bos.hal, "bos"); assert.equal(bos.yolTarifi, false);
+  assert.equal(d.sahaKarti({ ...ev, status: "iptal" }).yolTarifi, false);
+  assert.equal(d.sahaKarti({ ...ev, ended: true }).pasif, true);
+  assert.equal(d.sahaKarti({ ...ev, price: 0 }).ucret, "Ücretsiz");
+  assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
+  assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
+});
 console.log(`\n${n} test geçti`);
