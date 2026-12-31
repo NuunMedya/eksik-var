@@ -691,6 +691,45 @@ t("başvuru gönderim sonucu: başarıda not temizlenir, hatada korunur", () => 
   assert.equal(bv.gonderimSonucu("hata").temizle, false);
   assert.deepEqual(bv.gonderimSonucu("mesgul"), { temizle: false, hata: null });
 });
+const mg = await import("../src/macGunu.js");
+t("maç günü: çip satırı yalnız kadrodaki oyuncuya, maçtan 6 saat önce → maç saati", () => {
+  const simdi = Date.parse("2026-12-31T15:00:00Z");
+  const ev = { joined: true, mine: false, status: "acik", startsAt: "2026-12-31T17:00:00Z" };
+  assert.equal(mg.gunDurumuAcik(ev, simdi), true);
+  assert.equal(mg.gunDurumuAcik({ ...ev, startsAt: "2026-12-31T22:00:00Z" }, simdi), false);   // 7 sa sonra
+  assert.equal(mg.gunDurumuAcik({ ...ev, startsAt: "2026-12-31T14:00:00Z" }, simdi), false);   // geçti
+  assert.equal(mg.gunDurumuAcik({ ...ev, mine: true }, simdi), false);
+  assert.equal(mg.gunDurumuAcik({ ...ev, joined: false }, simdi), false);
+  assert.equal(mg.gunDurumuAcik({ ...ev, status: "iptal" }, simdi), false);
+  assert.equal(mg.gunDurumuAcik({ ...ev, checkedIn: true }, simdi), false);
+  assert.equal(mg.orgGunKartiAcik({ ...ev, mine: true }, simdi), true);
+  assert.equal(mg.orgGunKartiAcik({ ...ev, mine: true, status: "iptal" }, simdi), false);
+});
+t("maç günü: kadro durum özeti, gelemiyor en üstte, misafir sayılmaz", () => {
+  const k = mg.kadroDurumlari([{ id: "a", name: "Ali" }, { id: "b", name: "Can" }, { id: "c", name: "Ece" }, { id: "g:1", name: "Misafir" }],
+    { a: { durum: "geliyor" }, c: { durum: "gelemiyor", yerineAcildi: true } });
+  assert.deepEqual(k.satirlar.map((x) => x.id), ["c", "a", "b"]);
+  assert.equal(k.geliyor, 1); assert.equal(k.gelemiyor, 1); assert.equal(k.bildirmeyen, 1);
+  assert.equal(k.satirlar[0].yerineAcildi, true);
+  assert.equal(mg.durumEtiketi("gec", 10), "+10 dk geç"); assert.equal(mg.durumEtiketi("gelemiyor"), "Gelemiyorum");
+});
+t("maç günü: bildirim düğmesi → durum; dokunma ve bilinmeyen eylem yok sayılır", () => {
+  assert.equal(mg.eylemDurumu("geliyorum"), "geliyor");
+  assert.equal(mg.eylemDurumu("gelemiyorum"), "gelemiyor");
+  assert.equal(mg.eylemDurumu("expo.modules.notifications.actions.DEFAULT"), null);
+  assert.equal(mg.eylemDurumu("toString"), null);
+});
+t("bildirim: maç günü hatırlatmasında Geliyorum/Gelemiyorum durumu", () => {
+  const n = { type: "hatirlatma", data: { eventId: "e1", kategori: "mac_gunu" } };
+  const ev = { id: "e1", status: "acik", joined: true, mine: false };
+  assert.equal(bil.yanitlanabilir({ type: "hatirlatma", data: { eventId: "e1" } }), false);   // organizatör hatırlatması: hap yok
+  assert.deepEqual(bil.yanitDurumu(n, { ev }), { durum: "bekliyor" });
+  assert.deepEqual(bil.yanitDurumu(n, { ev: { ...ev, myGunDurumu: { durum: "gec", gecikme: 10 } } }), { durum: "varim" });
+  assert.deepEqual(bil.yanitDurumu(n, { ev: { ...ev, myGunDurumu: { durum: "gelemiyor" } } }), { durum: "yokum" });
+  assert.equal(bil.yanitDurumu(n, { ev: { ...ev, status: "iptal" } }).durum, "kapali");
+  assert.equal(bil.yanitDurumu(n, { ev: { ...ev, ended: true } }).neden, "Maç oynandı");
+  assert.equal(bil.yanitDurumu(n, { ev: { ...ev, joined: false } }), null);
+});
 t("maç detayı şeridi: etiket ve içerik eşleşir (oyuncu ve rakip ilanı)", () => {
   const oy = d.bilgiSeridi({ cat: 1, date: "Per 2 Oca · 21:00", format: "7v7", level: "Orta", price: 150 });
   assert.deepEqual(oy.map((x) => x[1]), ["TARİH", "FORMAT", "SEVİYE"]);

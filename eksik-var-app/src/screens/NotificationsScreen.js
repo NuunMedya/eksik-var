@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
 import { NOTIF_META } from "../data";
-import { bildirimBolumleri, GRUP_BASLIK } from "../bildirim";
+import { bildirimBolumleri, GRUP_BASLIK, macGunuHatirlatma } from "../bildirim";
 import { BildirimSeridi } from "./BildirimDurumu";
 import { seritGoster } from "../bildirimIzni";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -70,6 +70,7 @@ export default function NotificationsScreen({
   const renderAnswer = (n) => {
     const live = answerFor(n);
     if (!live) return null;
+    const mg = macGunuHatirlatma(n);   // maç günü hatırlatması: "Geliyorum / Gelemiyorum"
     const mine = optimistic[n.id];
     const durum = live.durum === "bekliyor" && mine ? mine : live.durum;
     if (durum === "kapali") {
@@ -78,7 +79,7 @@ export default function NotificationsScreen({
     if (durum === "varim" || durum === "yokum") {
       return (
         <Text style={{ fontSize: 13, fontWeight: "900", color: durum === "varim" ? C.pitch : C.faint, marginTop: 8 }} testID={"bildirim-yanit-" + n.id}>
-          {durum === "varim" ? t("Varım ✓") : t("Yokum")} · {t("Organizatöre iletildi")}
+          {mg ? (durum === "varim" ? t("Geliyorum ✓") : t("Gelemiyorum")) : (durum === "varim" ? t("Varım ✓") : t("Yokum"))} · {t("Organizatöre iletildi")}
         </Text>
       );
     }
@@ -86,10 +87,10 @@ export default function NotificationsScreen({
     return (
       <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
         <TouchableOpacity onPress={() => respond(n, "varim")} style={[st.pill, st.pillOn]} accessibilityRole="button" testID={"bildirim-varim-" + n.id}>
-          <Text style={{ color: onAccent(), fontWeight: "900", fontSize: 14 }}>{t("Varım")}</Text>
+          <Text style={{ color: onAccent(), fontWeight: "900", fontSize: 14 }}>{mg ? t("Geliyorum") : t("Varım")}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => respond(n, "yokum")} style={[st.pill, st.pillOff]} accessibilityRole="button" testID={"bildirim-yokum-" + n.id}>
-          <Text style={{ color: C.ink, fontWeight: "900", fontSize: 14 }}>{t("Yokum")}</Text>
+          <Text style={{ color: C.ink, fontWeight: "900", fontSize: 14 }}>{mg ? t("Gelemiyorum") : t("Yokum")}</Text>
         </TouchableOpacity>
       </View>
     );
