@@ -254,7 +254,7 @@ alter table public.conversation_members add column if not exists hidden_at times
 drop policy if exists p_cm_self_update on public.conversation_members;
 create policy p_cm_self_update on public.conversation_members for update to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
-grant update (is_muted, archived, hidden_at) on public.conversation_members to authenticated;
+grant update (is_muted, archived, hidden_at, last_read_message_id) on public.conversation_members to authenticated;
 
 create or replace function public.rpc_create_group(p_name text, p_members uuid[])
 returns bigint language plpgsql security definer set search_path = public as $$
@@ -1412,6 +1412,11 @@ begin
                   where conversation_id = p_conversation and user_id = auth.uid() and role = 'yonetici') then
     perform public.hata('yetki_yok');
   end if;
+  -- sohbet-rol-kilit.sql: yalnız bu sohbetin mesajı sabitlenir (null = sabitlemeyi kaldır)
+  if p_message is not null and not exists (select 1 from public.messages
+                  where id = p_message and conversation_id = p_conversation) then
+    perform public.hata('gecersiz');
+  end if;
   update public.conversations set pinned_message_id = p_message where id = p_conversation;
 end $$;
 
@@ -1731,6 +1736,12 @@ grant select, insert, update, delete on
   public.guests, public.guest_records, public.match_stats, public.payment_details,
   public.saved_venues, public.calls
 to authenticated;
+-- conversation_members: tablo düzeyinde INSERT/UPDATE yok (sohbet-rol-kilit.sql). Üye kendi satırında role'ü
+-- 'yonetici' yapıp pin_message ile sahte "IBAN'a yatırın" mesajı sabitleyebiliyordu. İstemci yalnız birebir sohbette
+-- (conversation_id, user_id) ekler ve kendi satırında bu dört sütunu günceller (src/live/api.js).
+revoke insert, update on public.conversation_members from authenticated;
+grant insert (conversation_id, user_id) on public.conversation_members to authenticated;
+grant update (is_muted, archived, hidden_at, last_read_message_id) on public.conversation_members to authenticated;
 grant select on public.v_event_position_fill, public.v_event_waitlist_count, public.v_event_payments,
   public.v_event_mvp, public.v_event_guests, public.v_event_availability to authenticated;
 -- sahibinin yetkisiyle çalışan iki görünümde RLS yok: girişsize açıkça kapalı

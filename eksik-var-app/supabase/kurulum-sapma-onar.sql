@@ -87,6 +87,12 @@ begin
   end loop;
 end $$;
 
+-- ---------- 3b) Sohbet üyeliği: role/conversation_id/joined_at istemciden yazılamaz (sohbet-rol-kilit.sql) ----------
+-- Eski bir setup.sql yeniden çalıştırılırsa tablo düzeyinde INSERT/UPDATE geri gelir; burada yeniden daraltılır.
+revoke insert, update on public.conversation_members from authenticated;
+grant insert (conversation_id, user_id) on public.conversation_members to authenticated;
+grant update (is_muted, archived, hidden_at, last_read_message_id) on public.conversation_members to authenticated;
+
 -- ---------- 4) Tek seferlik: herkesin puanını yeniden hesapla (500'lük partiler) ----------
 -- Tetikleyici geri döndüğü dönemde ücretsiz maçlarda kalan NULL puanlar düzelir. Büyük tabloda gece çalıştırın.
 -- (SQL Editor tek işlemde çalıştırır: tablo kilidi alınmaz, güncellenen satırlar işlem bitene dek kilitli kalır.)
