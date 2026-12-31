@@ -36,14 +36,16 @@ Bu türlerin hiçbiri izleme (tracking) ya da reklam amaçlı değil. `NSPrivacy
 | Fotoğraf veya video | Evet | Uygulama işlevi | Profil fotoğrafı, ilan görseli, dekont (expo-image-picker) |
 | Ses verisi (Audio Data) | Evet | Uygulama işlevi | Sohbette sesli mesaj (expo-audio) |
 | Hassas konum (Precise Location) | Evet | Uygulama işlevi | Sohbette "konum gönder" (expo-location), saha seçimi |
-| Diğer kullanıcı içeriği | Evet | Uygulama işlevi | Mesajlar, yorumlar, puanlar, şikayetler |
+| E-posta veya metin mesajları | Evet | Uygulama işlevi | Uygulama içi grup ve birebir sohbet mesajları (`src/live/api.js`) |
+| Diğer kullanıcı içeriği | Evet | Uygulama işlevi | Yorumlar, puanlar, şikayetler |
 | Ürün etkileşimi | Evet | Analitik | PostHog olayları (`olay()`) |
 | Çökme verisi | Evet | Uygulama işlevi | Sentry (`sendDefaultPii:false`) |
 | Performans verisi | Evet | Uygulama işlevi | Sentry `tracesSampleRate 0.1` |
+| Cihaz kimliği | Evet | Uygulama işlevi | Hesaba kaydedilen Expo push belirteci (`src/push.js`, `claim_push_token`) |
 
 Notlar:
 - Sentry ve PostHog anahtarları boşsa veri gitmez (`src/config.js`). Etikette ikisi yine de beyan edilir, çünkü az beyan ret nedenidir, fazla beyan değildir. İkisi canlıda hiç açılmayacaksa bu üç satır (Ürün etkileşimi, Çökme, Performans) ve User ID'deki "Analitik" amacı çıkarılır. Test de buna göre güncellenir.
-- Push belirteci Apple'ın etiket tanımında ayrı bir veri türü değildir; KVKK metninde zaten "işlem güvenliği" altında geçiyor.
+- Push belirteci hesaba bağlı saklandığı için temkinli davranılıp "Cihaz kimliği" olarak beyan edildi. KVKK metninde "işlem güvenliği" altında zaten geçiyor.
 - Takvim: uygulama yalnız etkinlik yazar ve takvimden veri okumaz, bu yüzden toplanan veri değildir. İzin metni açık PR #35'te.
 
 ## Uyumsuzluklar: Gaye ve hukuk danışmanı karar verecek
