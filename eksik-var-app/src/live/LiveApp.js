@@ -742,6 +742,7 @@ export default function LiveApp() {
       // açık ilan başvurusu tek onaylı: organizatör onayı kadroya alır; yalnız eski/davetli satırda karşı taraf beklenir
       if (!app || app.status === "onaylandi") { await refreshEvents(); showToast(t("Kadroya alındı ✓")); }
       else showToast(t("Onayladın · karşı tarafın cevabı bekleniyor"));
+      return true;
     }
     catch (e) {
       // Eşzamanlı onayda son yer az önce dolduysa sunucu 'kadro_dolu' döner (supabase/kadro-kilit.sql):
@@ -749,12 +750,38 @@ export default function LiveApp() {
       if (((e && e.message) || "").trim() === "kadro_dolu") {
         showToast(t("Kadro az önce doldu — bu başvuru onaylanamadı"));
         try { await Promise.all([refreshApps(), refreshEvents()]); } catch { /* sessiz */ }
-        return;
+        return false;
       }
       fail(e);
+      return false;
     }
   };
-  const rejectApp = async (appId) => { try { await api.setApplication(appId, { status: "reddedildi" }); await refreshApps(); } catch (e) { fail(e); } };
+  // Toplu onay: her başvuru tek tek onaylanır (kadro kilidi sunucuda, kadro-kilit.sql); hata olan satır ekranda işaretlenir
+  const approveMany = async (ids) => {
+    const basarisiz = [];
+    for (const id of ids) {
+      try { await api.setApplication(id, { organizer_approved: true }); }
+      catch (e) { basarisiz.push(id); if (((e && e.message) || "").trim() === "kadro_dolu") { basarisiz.push(...ids.slice(ids.indexOf(id) + 1)); break; } }
+    }
+    try { await Promise.all([refreshApps(), refreshEvents()]); } catch { /* sessiz */ }
+    const tamam = ids.length - basarisiz.length;
+    if (tamam > 0 && !basarisiz.length) showToast(t("{p0} kişi kadroya alındı ✓", { p0: tamam }));
+    else if (tamam > 0) showToast(t("{p0} kişi kadroya alındı · {p1} başvuru alınamadı", { p0: tamam, p1: basarisiz.length }));
+    else showToast(t("Kadroya alınamadı · Tekrar dene"));
+    return basarisiz;
+  };
+  // Ret geri alınamaz (basvuru-koruma.sql); ekran 5 sn 'Geri al' süresinden sonra çağırır.
+  // Hazır gerekçe seçildiyse başvurunun sohbetine kısa bir mesaj olarak yazılır (oyuncuya bildirim gider).
+  const rejectApp = async (appId, sebep = null) => {
+    try {
+      await api.setApplication(appId, { status: "reddedildi" });
+      const app = apps.find((x) => x.id === appId);
+      if (sebep && app && app.conversationId) {
+        try { await api.sendMessage(meId, app.conversationId, t("Başvurun bu kez olmadı · {p0}", { p0: t(sebep) })); } catch { /* gerekçe yazılamazsa ret yine geçerli */ }
+      }
+      await refreshApps();
+    } catch (e) { fail(e); }
+  };
   const creatingRef = useRef(false);          // çift dokunuş kilidi
   const createEvent = async (f) => {
     const baslik = (f.title || "").trim();
@@ -1485,7 +1512,7 @@ export default function LiveApp() {
                   setView({ name: "root" });
                 }}
                 onBack={() => setView({ name: "root" })} onApply={() => setView({ name: "apply", id: activeEvent.id })}
-                onApprove={approveApp} onReject={rejectApp} onGoChat={(id) => { if (chats.some((c) => c.id === id)) { openChat(id); return; } const g = groupFor(activeEvent); openChat(g ? g.id : id); }} />
+                onApprove={approveApp} onApproveMany={approveMany} onReject={rejectApp} onGoChat={(id) => { if (chats.some((c) => c.id === id)) { openChat(id); return; } const g = groupFor(activeEvent); openChat(g ? g.id : id); }} />
             </View>
           )}
           {view.name === "create" && (
