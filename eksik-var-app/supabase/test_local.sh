@@ -69,5 +69,9 @@ run test/icerik_sikayet_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Katılım gizliliği: participants satır + sütun kuralı (iki kez: yeniden çalıştırılabilir olmalı)
 run katilim-gizlilik.sql > /dev/null 2>&1 && run katilim-gizlilik.sql > /dev/null 2>&1 && echo "✓ katilim-gizlilik.sql iki kez sorunsuz" || run katilim-gizlilik.sql
 run test/katilim_gizlilik_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Teklif koruması: takım daveti yalnız sahibinden, yalnız status güncellenir (iki kez) → setup.sql yeniden (ezilmemeli) → testler
+run teklif-koruma.sql > /dev/null 2>&1 && run teklif-koruma.sql > /dev/null 2>&1 && echo "✓ teklif-koruma.sql iki kez sorunsuz" || run teklif-koruma.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/teklif_koruma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh

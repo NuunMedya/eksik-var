@@ -1840,18 +1840,43 @@ drop policy if exists p_of_read on public.offers;
 create policy p_of_read on public.offers for select to authenticated
   using (from_user = auth.uid() or to_user = auth.uid());
 drop policy if exists p_of_ins on public.offers;
-create policy p_of_ins on public.offers for insert to authenticated with check (from_user = auth.uid());
+-- Teklif koruması (teklif-koruma.sql ile aynı): takım daveti yalnız takım sahibinden, kulüp başvurusu yalnız
+-- takım sahibine; oyuncu teklifinde takım yok; engelli kişiler arasında teklif yok; yeni teklif hep 'bekliyor'.
+create policy p_of_ins on public.offers for insert to authenticated with check (
+  from_user = auth.uid()
+  and status = 'bekliyor' and decided_at is null
+  and not public.engel_var(from_user, to_user)
+  and case kind
+        when 'takim'  then team_id is not null and exists (select 1 from public.teams t where t.id = team_id and t.owner_id = auth.uid())
+        when 'kulup'  then team_id is not null and exists (select 1 from public.teams t where t.id = team_id and t.owner_id = to_user)
+        when 'oyuncu' then team_id is null
+        else false
+      end);
 drop policy if exists p_of_upd on public.offers;
 create policy p_of_upd on public.offers for update to authenticated
-  using (to_user = auth.uid() or from_user = auth.uid());
-grant select, insert, update on public.offers to authenticated;
+  using (to_user = auth.uid() or from_user = auth.uid())
+  with check (to_user = auth.uid() or from_user = auth.uid());
+revoke update on public.offers from authenticated;
+grant select, insert on public.offers to authenticated;
+grant update (status) on public.offers to authenticated;   -- yalnız karar; kind/team_id/taraflar değişmez
 
 create or replace function public.offer_karari() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if old.status <> 'bekliyor' then raise exception 'teklif_kapali'; end if;
+  -- teklifin kimliği değişmez (sütun yetkisi yalnız status'a açık; bu satır yönetici/eski kurulum için de korur)
+  if (new.kind, new.team_id, new.from_user, new.to_user, new.created_at)
+     is distinct from (old.kind, old.team_id, old.from_user, old.to_user, old.created_at) then
+    raise exception 'yetki_yok';
+  end if;
   if new.status in ('kabul','ret') and auth.uid() <> old.to_user then raise exception 'yetki_yok'; end if;
   if new.status = 'iptal' and auth.uid() <> old.from_user then raise exception 'yetki_yok'; end if;
+  -- kabul anında takım sahipliği yeniden denetlenir (kural öncesi yazılmış ya da sahibi değişmiş teklifler)
+  if new.status = 'kabul' and new.kind in ('takim','kulup') and not exists (
+       select 1 from public.teams t where t.id = new.team_id
+          and t.owner_id = case when new.kind = 'takim' then new.from_user else new.to_user end) then
+    raise exception 'yetki_yok';
+  end if;
   new.decided_at := now();
   if new.status = 'kabul' and new.team_id is not null and new.kind in ('takim','kulup') then
     insert into public.team_members (team_id, user_id)

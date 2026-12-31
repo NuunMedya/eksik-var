@@ -511,6 +511,8 @@ export async function removeTeamMember(teamId, userId) {
 }
 export async function createOffer(meId, { kind, toUser, teamId = null, message = "" }) {
   const { error } = await supabase.from("offers").insert({ kind, from_user: meId, to_user: toUser, team_id: teamId, message: message || null });
+  // teklif-koruma.sql: takım daveti yalnız takımın sahibinden (satır kuralı 42501 döner)
+  if (error && kind === "takim" && (error.code === "42501" || /row-level security/.test(error.message || ""))) throw new Error("teklif_takim_yetki");
   if (error) throw error;
 }
 export async function myOffers(meId) {

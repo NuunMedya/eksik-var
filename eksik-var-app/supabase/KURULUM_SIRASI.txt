@@ -56,3 +56,4 @@ kadro-kilit.sql
 hizli-katilim.sql
 seri-devam.sql
 iptal-bildirim.sql
+teklif-koruma.sql
