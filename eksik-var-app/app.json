@@ -219,6 +219,12 @@
       ],
       "@sentry/react-native"
     ],
-    "scheme": "eksikvar"
+    "scheme": "eksikvar",
+    "owner": "nuunmedya",
+    "extra": {
+      "eas": {
+        "projectId": "ccf74a1f-86ed-47eb-ac47-63e209124377"
+      }
+    }
   }
 }
