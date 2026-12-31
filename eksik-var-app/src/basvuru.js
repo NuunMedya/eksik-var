@@ -4,12 +4,13 @@ import { saatBlogu } from "./zaman.js";
 export const NOT_SINIRI = 200;
 
 // Maç özeti şeridi: saat bloğu + saha/ilçe + ücret/format/seviye + "N eksik".
-// formatLabel dışarıdan verilir (data.js i18n/tema içe aktarır; testte yalın kimlik yeter).
-export function basvuruOzeti(ev, { formatLabel = (_c, f) => f || "", now = new Date() } = {}) {
+// formatLabel / costModeLabel dışarıdan verilir (data.js i18n/tema içe aktarır; testte yalın kimlik yeter).
+// Rakip ilanında kişi başı ücret girilmez (CreateScreen costMode toplar, price varsayılanda kalır) → ücret paylaşımı gösterilir.
+export function basvuruOzeti(ev, { formatLabel = (_c, f) => f || "", costModeLabel = (m) => m || "Ücret konuşulur", now = new Date() } = {}) {
   if (!ev) return null;
   const b = saatBlogu(ev, now);
   const yer = [ev.venue || ev.title || "", ev.district || ev.city || ""].filter(Boolean).join(" · ");
-  const fiyat = ev.price > 0 ? `${ev.price}₺/kişi` : "Ücretsiz";
+  const fiyat = ev.kind === "rakip" ? costModeLabel(ev.costMode) : ev.price > 0 ? `${ev.price}₺/kişi` : "Ücretsiz";
   const format = ev.format ? formatLabel(ev.cat, ev.format) : "";
   const seviye = ev.level ? (/seviye/i.test(ev.level) ? ev.level : `${ev.level} seviye`) : "";
   const eksik = Math.max(0, Number(ev.needed || 0) - Number(ev.filled || 0));

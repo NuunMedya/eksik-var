@@ -638,6 +638,10 @@ t("başvuru özeti: saat, gün, saha · ilçe, ücret · format · seviye, eksik
   const u = bv.basvuruOzeti({ dateISO: "2026-12-17", time: "21:00", title: "Cuma maçı", price: 0, needed: 2, filled: 2 }, { now });
   assert.equal(u.detay, "Ücretsiz"); assert.equal(u.eksik, 0); assert.equal(u.yer, "Cuma maçı");
   assert.equal(bv.basvuruOzeti(null), null);
+  // Rakip ilanı: varsayılan price (150) değil ücret paylaşımı gösterilir (Codex bulgusu)
+  const r = bv.basvuruOzeti({ kind: "rakip", dateISO: "2026-12-17", time: "21:00", venue: "X", price: 150, costMode: "biz", needed: 1, filled: 0 },
+    { now, costModeLabel: (m) => (m === "biz" ? "Biz karşılarız" : "Ücret konuşulur") });
+  assert.equal(r.detay, "Biz karşılarız");
 });
 t("başvuru: organizatör ilk adı ve kaleciye göre hazır cümle", () => {
   assert.equal(bv.orgIlkAd({ org: { name: "Ahmet Yılmaz" } }), "Ahmet");

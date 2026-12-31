@@ -6,7 +6,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "./../theme";
-import { openPositions, positionSlots, POLL_TEMPLATES, hizliKatilim, formatLabel } from "../data";
+import { openPositions, positionSlots, POLL_TEMPLATES, hizliKatilim, formatLabel, costModeLabel } from "../data";
 import { basvuruOzeti, orgIlkAd, hazirCumleler, gonderimSonucu, NOT_SINIRI } from "../basvuru";
 
 function SheetShell({ visible, onClose, children }) {
@@ -44,7 +44,7 @@ export function ApplySheet({ visible, ev, onClose, onSend, onYedek = null, myPos
   // Hızlı katılım: ilan açık + oyuncu %85+ + seçilen mevkide yer → onay beklemeden kadroya girer (sunucu aynı kuralı uygular)
   const hizliAcik = !yedek && !rakip && !!ev.hizli;
   const hizli = hizliAcik && hizliKatilim(ev, me, hasChoice ? chosen : null);
-  const ozet = basvuruOzeti(ev, { formatLabel });
+  const ozet = basvuruOzeti(ev, { formatLabel, costModeLabel });
   const ad = orgIlkAd(ev);
   const cumleler = hazirCumleler(chosen);
   const bilgi = yedek ? t("Yer açılınca sıradaki yedeğe 2 saatlik onay teklifi gider; onaylarsan yerin kesinleşir.")
