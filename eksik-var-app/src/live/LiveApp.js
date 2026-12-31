@@ -1338,7 +1338,7 @@ export default function LiveApp() {
               sponsors={sponsors} leagues={leagues} onLeagueApply={ligBasvur} onLeagueOpen={ligAc} onLeagueSeen={ligGoruldu} slots={slots} onTakeSlot={bosSaatAl}
               onSponsor={(sp) => { api.sponsorClick(sp.id).catch(() => {}); Linking.openURL(sp.url).catch(() => showToast(t("Bağlantı açılamadı"))); }}
               market={market} onOpenPlayer={(p) => p.userId === "me" ? setTab("profile") : openProfile({ id: p.userId, name: p.name })}
-              onEditListing={() => setView({ name: "editProfile" })}
+              onEditListing={() => setView({ name: "editProfile" })} onEditProfile={() => setView({ name: "editProfile", bolum: "kimlik" })}
               key={homeKind} initialKind={homeKind} onMatches={() => setView({ name: "maclarim" })} onOpenShowcase={() => { setTab("search"); vitrinAtolyeAc(); }}
               onOfferPlayer={teklifGonder} />
           )}
