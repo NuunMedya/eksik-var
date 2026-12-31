@@ -35,7 +35,9 @@ export function bildirimBolumleri(notifs, now = new Date()) {
 }
 
 // Satırdan yanıt verilebilen bildirim türleri
-export const yanitlanabilir = (n) => !!n && (n.type === "varmisin" || n.type === "davet");
+// Maç günü hatırlatması (supabase/mac-gunu.sql: data.kategori = "mac_gunu") → "Geliyorum / Gelemiyorum"
+export const macGunuHatirlatma = (n) => !!n && n.type === "hatirlatma" && !!n.data && n.data.kategori === "mac_gunu";
+export const yanitlanabilir = (n) => !!n && (n.type === "varmisin" || n.type === "davet" || macGunuHatirlatma(n));
 
 const olayId = (n) => { const d = (n && n.data) || {}; return d.event_id || d.eventId || null; };
 export const bildirimOlayi = olayId;
@@ -51,6 +53,15 @@ export function yanitDurumu(n, { ev = null, myAnswer = null, pollClosed = false,
   if (!yanitlanabilir(n) || !ev) return null;
   if (n.type === "davet" && !app) return null;
   if (ev.status === "iptal") return { durum: "kapali", neden: "Maç iptal edildi" };
+  if (macGunuHatirlatma(n)) {
+    // ev.myGunDurumu: { durum: "geliyor"|"gec"|"gelemiyor" } (yalnız kadrodaysam); geç kalan da "geliyor" sayılır
+    if (!ev.joined || ev.mine) return null;
+    const dm = ev.myGunDurumu && ev.myGunDurumu.durum;
+    if (dm === "geliyor" || dm === "gec") return { durum: "varim" };
+    if (dm === "gelemiyor") return { durum: "yokum" };
+    if (ev.ended || ev.status === "tamamlandi") return { durum: "kapali", neden: "Maç oynandı" };
+    return { durum: "bekliyor" };
+  }
   if (n.type === "davet") {
     if (app.status === "onaylandi") return { durum: "varim" };
     if (app.status === "reddedildi" || app.status === "iptal") return { durum: "yokum" };

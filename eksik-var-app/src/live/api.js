@@ -95,6 +95,10 @@ export function mapEvent(e, ctx) {
     kodAcik: !!e.checkin_opened_at && Date.now() - new Date(e.checkin_opened_at).getTime() < 6 * 3600000,
     gorev: { hakem: !!e.gorev_hakem, medya: !!e.gorev_medya },
     hizli: !!e.hizli_katilim,
+    startsAt: e.event_date,
+    myGunDurumu: (ctx.gunDurum && ctx.gunDurum[e.id]) || null,
+    gunDestek: !!ctx.gunDestek,   // mac-gunu.sql kurulu mu (değilse maç günü çipleri gizli)
+    gunKadro: mine && ctx.gunKadro ? ctx.gunKadro[e.id] || [] : [],
     hakem: e.hakem ? { id: e.hakem.id, name: e.hakem.full_name, username: e.hakem.username, avatar: e.hakem.avatar_url } : null,
     medya: e.medya ? { id: e.medya.id, name: e.medya.full_name, username: e.medya.username, avatar: e.medya.avatar_url } : null,
   };
@@ -395,7 +399,22 @@ export async function listEvents(meId, cityId) {
   (gs || []).forEach((g) => { (guests[g.event_id] = guests[g.event_id] || []).push({ id: g.guest_id, name: g.name, position: g.position || null, available: g.available, attendance: g.attendance, payment: g.payment_status, amount: Number(g.amount) }); });
   // misafir ödemeleri organizatörün ödeme listesine eklenir
   Object.keys(guests).forEach((eid) => { guests[eid].forEach((g) => { if (g.amount > 0) (payments[eid] = payments[eid] || []).push({ id: "g:" + g.id, name: g.name, amount: g.amount, status: g.payment, guest: true }); }); });
-  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, availability, mvp, payments, guests, checked, checkedIns, checkedInsKodsuz, checkedInsKodlu, stats };
+  // Maç günü durumu (supabase/mac-gunu.sql): yalnız yakın maçlar; göç kurulmamışsa sütun yok → sessizce atlanır
+  const gunDurum = {}, gunKadro = {}; let gunDestek = false;
+  const simdi = Date.now();
+  const yakin = [...byId.values()].filter((e) => (e.status === "acik" || e.status === "doldu") && (e.organizer_id === meId || joinedIds.has(e.id))
+    && new Date(e.event_date).getTime() > simdi - 3600000 && new Date(e.event_date).getTime() < simdi + 8 * 3600000).map((e) => e.id);
+  if (yakin.length) {
+    const { data: gd, error: gdErr } = await supabase.from("participants")
+      .select("event_id, user_id, gun_durumu, gun_gecikme_dk, gun_yerine_acildi, users(full_name)").in("event_id", yakin);
+    gunDestek = !gdErr;
+    if (!gdErr) (gd || []).forEach((r) => {
+      const satir = { id: r.user_id, name: r.users ? r.users.full_name : "Oyuncu", durum: r.gun_durumu || null, gecikme: r.gun_gecikme_dk ?? null, yerineAcildi: !!r.gun_yerine_acildi };
+      if (r.user_id === meId) gunDurum[r.event_id] = r.gun_durumu ? { durum: r.gun_durumu, gecikme: r.gun_gecikme_dk ?? null } : null;
+      else (gunKadro[r.event_id] = gunKadro[r.event_id] || []).push(satir);
+    });
+  }
+  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, availability, mvp, payments, guests, checked, checkedIns, checkedInsKodsuz, checkedInsKodlu, stats, gunDurum, gunKadro, gunDestek };
   return [...byId.values()].map((e) => mapEvent(e, ctx)).sort((a, b) => (a.dateISO + a.time).localeCompare(b.dateISO + b.time));
 }
 
@@ -508,6 +527,17 @@ export async function updateTeam(teamId, fields) {
 export async function removeTeamMember(teamId, userId) {
   const { error } = await supabase.from("team_members").delete().eq("team_id", teamId).eq("user_id", userId);
   if (error) throw error;
+}
+/* ---------- maç günü durumu (supabase/mac-gunu.sql) ---------- */
+export async function setMatchDayStatus(eventId, durum, gecikme = null) {
+  const { data, error } = await supabase.rpc("set_match_day_status", { p_event: eventId, p_durum: durum, p_gecikme: gecikme });
+  if (error) throw error;
+  return data;
+}
+export async function findReplacement(eventId, userId) {
+  const { data, error } = await supabase.rpc("yerine_birini_bul", { p_event: eventId, p_user: userId });
+  if (error) throw error;
+  return data || {};
 }
 export async function createOffer(meId, { kind, toUser, teamId = null, message = "" }) {
   const { error } = await supabase.from("offers").insert({ kind, from_user: meId, to_user: toUser, team_id: teamId, message: message || null });

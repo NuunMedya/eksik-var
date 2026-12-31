@@ -9,6 +9,7 @@ import { journeySteps, primaryActionFor, nextStepFor, applicationCardFor, yonelm
 import { Avatar, Stars, SquadDots, EksikBadge, BACK_ICON } from "../components";
 import { usePrompt } from "../components/TextPromptModal";
 import PositionChips from "../components/PositionChips";
+import { gunDurumuAcik, orgGunKartiAcik, kadroDurumlari, durumEtiketi, GECIKME_DK } from "../macGunu";
 
 export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = null, onUpdateNeeds = null, onStopSeries = null, paymentDetails = null, onSaveIban = null,
   ev, apps, myApp, roster, onBack, onApply, onApprove, onReject, onGoChat, onAttendance, onDispute, onShare,
@@ -22,8 +23,27 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   statRoster = [], onSetStat = () => {}, onShareSummary = () => {}, checkinCode = null, onOpenCode = () => {}, onCheckInWithCode = () => {},
   me = null, onGorevAl = () => {}, onGorevBirak = () => {}, onOpenUser = () => {},
   onConfirmJoin = null, onWithdraw = () => {}, onSwapToWaitlist = () => {}, similarEvents = [], onSimilar = () => {},
+  onSetGunDurumu = null, onYerineBul = null,
 }) {
   const kadroRef = useRef(null);
+  // Maç günü durumu: seçim sunucu yanıtına kadar iyimser; hata satırı "Tekrar dene" ile aynı cevabı yeniden yollar
+  const [gunSecim, setGunSecim] = React.useState(null);
+  const [gunGonderilen, setGunGonderilen] = React.useState(null);
+  const [gunHata, setGunHata] = React.useState(null);
+  const [yerineAcilan, setYerineAcilan] = React.useState(null);
+  React.useEffect(() => { setGunSecim(null); setGunHata(null); }, [ev.id, ev.myGunDurumu && ev.myGunDurumu.durum]);
+  const gunGonder = async (durum) => {
+    if (!onSetGunDurumu || gunGonderilen) return;
+    setGunGonderilen(durum); setGunHata(null);
+    try { await onSetGunDurumu(ev.id, durum, durum === "gec" ? GECIKME_DK : null); setGunSecim(durum); }
+    catch { setGunHata(durum); }
+    finally { setGunGonderilen(null); }
+  };
+  const yerineBul = async (kisi) => {
+    if (!onYerineBul || yerineAcilan) return;
+    setYerineAcilan(kisi.id);
+    try { await onYerineBul(ev.id, kisi); } catch { /* hata toast'u LiveApp'te */ } finally { setYerineAcilan(null); }
+  };
   const scrollRef = useRef(null);
   const codeY = useRef(null);
   const [codeInput, setCodeInput] = React.useState("");
@@ -534,6 +554,76 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
           </View>
         )}
 
+        {onSetGunDurumu && ev.gunDestek && gunDurumuAcik(ev) && (() => {
+          const secili = gunSecim || (ev.myGunDurumu && ev.myGunDurumu.durum) || null;
+          const secenek = [["geliyor", t("Geliyorum"), "checkmark"], ["gec", t("+{p0} dk geç", { p0: GECIKME_DK }), "time-outline"], ["gelemiyor", t("Gelemiyorum"), "close"]];
+          return (
+            <View style={[st.card, { marginTop: 10 }]} testID="mac-gunu-kart">
+              <Text style={st.cardTitle}>{t("MAÇ GÜNÜ · GELİYOR MUSUN?")}</Text>
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                {secenek.map(([k, etiket, ikon]) => {
+                  const on = secili === k; const yukleniyor = gunGonderilen === k;
+                  return (
+                    <TouchableOpacity key={k} testID={"gun-" + k} onPress={() => gunGonder(k)} disabled={!!gunGonderilen}
+                      accessibilityRole="button" accessibilityLabel={etiket} accessibilityState={{ selected: on, disabled: !!gunGonderilen }}
+                      style={[st.gunChip, on && st.gunChipOn]}>
+                      {yukleniyor ? <ActivityIndicator size="small" color={on ? C.chipOnText : C.ink} /> : (
+                        <>
+                          <Ionicons name={ikon} size={15} color={on ? C.chipOnText : C.faint} />
+                          <Text style={[st.gunChipText, on && { color: C.chipOnText }]} numberOfLines={1}>{etiket}</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              {gunHata ? (
+                <TouchableOpacity onPress={() => gunGonder(gunHata)} hitSlop={8} testID="gun-tekrar" accessibilityRole="button">
+                  <Text accessibilityLiveRegion="polite" style={{ fontSize: 12.5, fontWeight: "800", color: C.danger, marginTop: 8 }}>{t("Gönderilemedi · Tekrar dene")}</Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={{ fontSize: 12, color: C.faint, marginTop: 8 }}>
+                  {secili ? t("Organizatöre iletildi · istersen değiştirebilirsin") : t("Organizatör kimin geleceğini maçtan önce görsün")}
+                </Text>
+              )}
+            </View>
+          );
+        })()}
+        {ev.gunDestek && orgGunKartiAcik(ev) && Array.isArray(ev.gunKadro) && (() => {
+          const k = kadroDurumlari(ev.gunKadro, Object.fromEntries(ev.gunKadro.map((m) => [m.id, m.durum ? { durum: m.durum, gecikme: m.gecikme, yerineAcildi: m.yerineAcildi } : null]).filter(([, v]) => v)));
+          if (!k.satirlar.length) return null;
+          const ozet = [k.geliyor && t("{p0} geliyor", { p0: k.geliyor }), k.gec && t("{p0} geç", { p0: k.gec }), k.gelemiyor && t("{p0} gelemiyor", { p0: k.gelemiyor })].filter(Boolean).join(" · ");
+          return (
+            <View style={[st.card, { marginTop: 10 }, k.gelemiyor > 0 && { borderWidth: 1.5, borderColor: C.kit }]} testID="mac-gunu-org">
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text style={st.cardTitle}>{t("MAÇ GÜNÜ DURUMU")}</Text>
+                {ozet ? <Text style={{ fontSize: 12, fontWeight: "800", color: C.faint }}>{ozet}</Text> : null}
+              </View>
+              {k.bildirmeyen === k.satirlar.length ? (
+                <Text style={{ fontSize: 12.5, color: C.faint, marginTop: 8 }}>{t("Henüz kimse durum bildirmedi")}</Text>
+              ) : null}
+              {k.satirlar.filter((m) => m.durum).map((m) => (
+                <View key={m.id} style={st.gunSatir} testID={"gun-satir-" + m.id}>
+                  <Ionicons name={m.durum === "geliyor" ? "checkmark-circle" : m.durum === "gec" ? "time" : "close-circle"} size={18}
+                    color={m.durum === "geliyor" ? C.pitch : m.durum === "gec" ? C.faint : C.kit} />
+                  <Text style={{ flex: 1, fontSize: 13.5, fontWeight: "800", color: C.ink }} numberOfLines={1}>{m.name}</Text>
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint }}>{t(durumEtiketi(m.durum, m.gecikme))}</Text>
+                  {m.durum === "gelemiyor" && onYerineBul && (
+                    m.yerineAcildi ? (
+                      <Text style={{ fontSize: 12, fontWeight: "800", color: C.pitch, marginLeft: 8 }}>{t("İlan açıldı ✓")}</Text>
+                    ) : (
+                      <TouchableOpacity onPress={() => yerineBul(m)} disabled={!!yerineAcilan} testID={"yerine-bul-" + m.id}
+                        accessibilityRole="button" accessibilityLabel={t("{p0} yerine birini bul", { p0: m.name })}
+                        style={[st.yerineBtn, yerineAcilan && { opacity: 0.5 }]}>
+                        {yerineAcilan === m.id ? <ActivityIndicator size="small" color="#fff" /> : <Text style={{ color: "#fff", fontSize: 12, fontWeight: "900" }}>{t("Yerine birini bul")}</Text>}
+                      </TouchableOpacity>
+                    )
+                  )}
+                </View>
+              ))}
+            </View>
+          );
+        })()}
         {ev.joined && !ev.mine && (phase === "bugun" || phase === "oynandi") && ev.status !== "tamamlandi" && (
           ev.checkedIn ? (
             <View style={[st.cta, { backgroundColor: C.pitchSoft, marginTop: 10, flexDirection: "row", justifyContent: "center", gap: 8 }]}>
@@ -1237,6 +1327,11 @@ const mkSt = () => StyleSheet.create({
   },
   card: { backgroundColor: C.surface, borderRadius: 20, padding: 16, marginTop: 12, borderWidth: 1, borderColor: C.line },
   cardTitle: { fontSize: 10.5, fontWeight: "900", letterSpacing: 1.2, color: C.faint },
+  gunChip: { flex: 1, minHeight: 44, borderRadius: 14, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 6 },
+  gunChipOn: { backgroundColor: C.chipOn, borderColor: C.chipOn },
+  gunChipText: { fontSize: 13, fontWeight: "900", color: C.ink },
+  gunSatir: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.line, marginTop: 6 },
+  yerineBtn: { marginLeft: 8, backgroundColor: C.pitch, borderRadius: 12, paddingHorizontal: 10, minHeight: 32, alignItems: "center", justifyContent: "center" },
   legend: { flexDirection: "row", alignItems: "center", gap: 4 },
   legendText: { fontSize: 11, fontWeight: "600", color: C.faint },
   dot: { width: 10, height: 10, borderRadius: 5 },

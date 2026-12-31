@@ -477,6 +477,7 @@ export const NOTIF_META = {
   doldu:      { icon: "trophy",              color: "turf",    bg: "pitchSoft" },
   mesaj:      { icon: "chatbubble-ellipses", color: "#1D5FBF", bg: "#E8F0FF" },
   hatirlatma: { icon: "alarm",               color: "kit",     bg: "kitSoft" },
+  gun_durumu: { icon: "person-remove",       color: "kit",     bg: "kitSoft" },
   yoklama:    { icon: "clipboard",           color: "kit",     bg: "kitSoft" },
   puanlama:   { icon: "star",                color: "star", bg: "kitSoft" },
   tekrar:     { icon: "repeat",              color: "turf",    bg: "pitchSoft" },

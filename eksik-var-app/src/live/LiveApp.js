@@ -26,7 +26,7 @@ import { Alert } from "react-native";
 import * as api from "./api";
 import { DEFAULT_SPONSORS } from "../sponsors";
 import { cloneForRepeat, CATEGORIES, lastOwnPrice, POSITIONS, GUNLER, LEVELS } from "../data";
-import { yanitDurumu, bildirimOlayi } from "../bildirim";
+import { yanitDurumu, bildirimOlayi, macGunuHatirlatma } from "../bildirim";
 import * as ImagePicker from "expo-image-picker";
 import { ilceleri } from "../trIlIlce";
 import PostComposer from "../screens/PostComposer";
@@ -47,7 +47,8 @@ import CommentsSheet from "../screens/CommentsSheet";
 import NewChatModal from "../screens/NewChatModal";
 import VolleyScreen from "../screens/VolleyScreen";
 import TennisScreen from "../screens/TennisScreen";
-import { registerForPush, onNotificationTap, denemeBildirimi } from "../push";
+import { registerForPush, onNotificationTap, denemeBildirimi, bildirimKategorileriniKur } from "../push";
+import { eylemDurumu } from "../macGunu";
 import { kartDurumu } from "../bildirimIzni";
 import AuthScreen from "../screens/AuthScreen";
 import HomeScreen from "../screens/HomeScreen";
@@ -108,6 +109,9 @@ const HATA_MESAJI = {
   gecersiz_dekont:      "Dekont yüklenemedi, fotoğrafı yeniden seçip tekrar dene",
   misafir_yetki_yok:    "Bu maça yalnız organizatör misafir ekleyebilir",
   basvuru_geri_cekilemez: "Bu başvuru artık geri çekilemez",
+  gun_erken:            "Maç günü durumu maçtan 6 saat önce açılır",
+  gun_gecti:            "Maç saati geçti — durum değiştirilemez",
+  yerine_acilamaz:      "Kapasite dolu — eksik sayısı artırılamaz",
   BASVURU_YOK:          "Başvurun bulunamadı",
   teklif_takim_yetki:   "Bu takım adına teklif gönderemezsin",
 };
@@ -574,12 +578,17 @@ export default function LiveApp() {
     // Kullanıcı Ayarlar'dan dönünce izin yeniden okunur; kart kendiliğinden yeşile döner ve belirteç kaydedilir
     const sub = AppState.addEventListener("change", (s) => { if (s === "active") pushYenile(); });
     const off = onNotificationTap((data) => setPushTap({ ...data, t: Date.now() }));
+    bildirimKategorileriniKur();   // "Geliyorum / Gelemiyorum" düğmeleri (maç günü hatırlatması)
     return () => { sub.remove(); off(); };
   }, [meId]);
   const bildirimDurumu = kartDurumu(pushIzin);
   useEffect(() => { if (!pushIzin.yukleniyor) olay("bildirim_durumu", { durum: bildirimDurumu }); }, [bildirimDurumu]);
   useEffect(() => {
     if (!pushTap || !meId) return;
+    // Maç günü hatırlatmasındaki düğme: cevabı gönder, maçı aç (gönderim hatası toast'la görünür)
+    const durum = pushTap._eylem ? eylemDurumu(pushTap._eylem) : null;
+    const evId = pushTap.event_id || pushTap.eventId;
+    if (durum && evId) gunDurumuYaz(evId, durum).catch(() => {});
     openNotif({ id: "push", type: pushTap.type, data: pushTap });
     setPushTap(null);
   }, [pushTap, meId, chats, events]);  
@@ -1120,6 +1129,7 @@ export default function LiveApp() {
     if ((n.type === "gorev" || n.type === "bos_saat") && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
     if (n.type === "puanlama" && evId) { setTab("home"); setView({ name: "rate", id: evId }); return; }
     if (n.type === "seri_acilamadi") { seriAc(n); return; }
+    if (n.type === "gun_durumu" && evId && events.some((e) => e.id === evId)) { setTab("home"); setView({ name: "event", id: evId }); return; }
     if (chId && chats.some((c) => c.id === chId)) { openChat(chId); return; }
     if (evId && events.some((e) => e.id === evId)) { setTab("home"); setView({ name: "event", id: evId }); return; }
     setView({ name: "root" });
@@ -1138,11 +1148,30 @@ export default function LiveApp() {
     if (n.type === "varmisin") { const av = ev ? availabilityFor(ev) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null, pollClosed: !!(av && av.pollClosed) }); }
     return yanitDurumu(n, { ev, app: inviteAppFor(n) });
   };
+  // Maç günü durumu (supabase/mac-gunu.sql): oyuncu cevabı ve organizatörün "Yerine birini bul"u
+  const gunDurumuYaz = async (evId, durum, gecikme = null) => {
+    try {
+      await api.setMatchDayStatus(evId, durum, gecikme);
+      await refreshEvents();
+      showToast(durum === "gelemiyor" ? t("Organizatöre haber verildi — teşekkürler, yerine biri aranabilir")
+        : durum === "gec" ? t("Geç kalacağın organizatöre iletildi ⏱") : t("Geliyorum olarak işaretlendin ✓"));
+    } catch (e) { fail(e); throw e; }
+  };
+  const yerineBirini = async (evId, kisi) => {
+    try {
+      const r = await api.findReplacement(evId, kisi.id);
+      await refreshEvents();
+      showToast(r.zaten ? t("Bu oyuncu için ilan zaten açıldı")
+        : r.alarm > 0 ? t("Eksik 1 arttı · yakındaki {p0} oyuncuya alarm gitti ⚡", { p0: r.alarm }) : t("Eksik 1 arttı · ilan yeniden açık"));
+    } catch (e) { fail(e); throw e; }
+  };
   const respondNotif = async (n, answer) => {
     setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
     if (n.dbId) api.markNotifRead(n.dbId);
     try {
-      if (n.type === "varmisin") {
+      if (macGunuHatirlatma(n)) {
+        await gunDurumuYaz(bildirimOlayi(n), answer === "varim" ? "geliyor" : "gelemiyor");
+      } else if (n.type === "varmisin") {
         const ev = events.find((e) => e.id === bildirimOlayi(n)); const av = ev ? availabilityFor(ev) : null;
         const pollId = (n.data && n.data.poll_id) || (av && av.pollId);
         if (!pollId) throw new Error("Anket bulunamadı");
@@ -1362,6 +1391,7 @@ export default function LiveApp() {
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)} onLeaveWaitlist={leaveWaitlist}
                 onConfirmJoin={(appId) => confirmJoin(appId, { inline: true })} onWithdraw={(ev2) => withdrawApp(ev2)}
+                onSetGunDurumu={gunDurumuYaz} onYerineBul={yerineBirini}
                 onSwapToWaitlist={(ev2) => withdrawApp(ev2, { baslik: "Yer doldu", mesaj: "Başvurun geri çekilip yedek listesine yazılacaksın. Yer açılınca 2 saatlik onay teklifi gelir.", dugme: "Yedek ol", sonra: () => setWaitEvent(ev2) })}
                 similarEvents={benzerMaclar(activeEvent, events)} onSimilar={(ev2) => {
                   // İlçe varsa Arama ilçe + branşla açılır; ilçesiz maçta şehir adı metin aramasında eşleşmez → şehrin maç akışı (Ana sayfa)
