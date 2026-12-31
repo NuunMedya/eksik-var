@@ -1,0 +1,4 @@
+ARŞİV — bu klasör artık yayınlanmıyor.
+Canlı site: depo kökündeki docs/ (GitHub Pages, CNAME eksikvarapp.com).
+site/ ise Cloudflare/Netlify'a taşınırsa kullanılacak yedek kopyadır.
+Buradaki .well-known dosyaları eskidir (app.eksikvar.mobile); güncel olanlar docs/.well-known/ içinde.

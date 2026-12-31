@@ -78,9 +78,10 @@ article blockquote{margin:16px 0;padding:12px 16px;background:#FFF6EE;border-lef
 <script>
 (function(){
   var m = location.pathname.match(/\/e\/([A-Za-z0-9-]+)/); var id = m ? m[1] : null;
-  var q = new URLSearchParams(location.search); var by = q.get('d');
+  var dv = location.pathname.match(/\/d\/([A-Za-z0-9_]+)/);
+  var q = new URLSearchParams(location.search); var by = q.get('d') || (dv ? dv[1] : null);
   if (by) document.getElementById('d').textContent = '@' + by + ' seni kadroya davet etti. Uygulama yüklüyse açıyoruz; değilse aşağıdan indir.';
-  var app = 'eksikvar://e/' + (id || '');
+  var app = id ? 'eksikvar://e/' + id : (dv ? 'eksikvar://d/' + dv[1] : 'eksikvar://');
   document.getElementById('open').href = app;
   if (id) { setTimeout(function(){ location.href = app; }, 400); }
 })();
