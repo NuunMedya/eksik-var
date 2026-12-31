@@ -1304,6 +1304,17 @@ export async function updateProfileInfo(uid, f) {
 }
 
 /* ---------- misafir (uygulamasız) oyuncular ---------- */
+/* Uygulamasız "Varım" (web-varim.sql): organizatörün listesi ve kararı */
+export async function webVarimListesi(eventId) {
+  const { data, error } = await supabase.rpc("web_varim_listesi", { p_event: eventId });
+  if (error) { if (/web_varim_listesi/.test(error.message || "") || error.code === "PGRST202") return []; throw error; }   // göç kurulmadıysa kart görünmez
+  return (data || []).map((r) => ({ id: r.id, ad: r.ad, tel: r.tel, mevki: r.mevki, durum: r.durum, uygulamada: !!r.uygulamada, createdAt: r.created_at }));
+}
+export async function webVarimKarar(id, karar) {
+  const { data, error } = await supabase.rpc("web_varim_karar", { p_id: id, p_karar: karar });
+  if (error) throw error;
+  return data;
+}
 export async function addGuest(meId, ev, name, position = null) {
   const row = ev.seriesId ? { owner_id: meId, series_id: ev.seriesId, name, position } : { owner_id: meId, event_id: ev.id, name, position };
   const { error } = await supabase.from("guests").insert(row);

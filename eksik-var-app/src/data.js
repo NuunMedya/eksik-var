@@ -472,6 +472,9 @@ export function sortDistricts(districts, counts) {
 /* ---------- bildirimler ---------- */
 export const NOTIF_META = {
   basvuru:    { icon: "person-add",          color: "kit",     bg: "kitSoft" },
+  web_varim:  { icon: "hand-left",           color: "pitch",   bg: "pitchSoft" },
+  web_varim_alindi: { icon: "checkmark-circle", color: "pitch", bg: "pitchSoft" },
+  web_varim_bagli:  { icon: "football",      color: "pitch",   bg: "pitchSoft" },
   onay:       { icon: "checkmark-circle",    color: "pitch",   bg: "pitchSoft" },
   kadro:      { icon: "people",              color: "pitch",   bg: "pitchSoft" },
   doldu:      { icon: "trophy",              color: "turf",    bg: "pitchSoft" },

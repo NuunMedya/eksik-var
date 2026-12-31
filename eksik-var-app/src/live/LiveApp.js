@@ -1161,7 +1161,7 @@ export default function LiveApp() {
     if (n.type === "teklif") { refreshOffers(); setView({ name: "teklifler" }); return; }
     if (n.type === "yoklama" && evId) { setTab("home"); setView({ name: "attendance", id: evId }); return; }
     if (n.type === "alarm" && evId) { olay("alarm_acildi"); setTab("home"); setView({ name: "event", id: evId }); return; }
-    if ((n.type === "gorev" || n.type === "bos_saat") && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
+    if ((n.type === "gorev" || n.type === "bos_saat" || String(n.type || "").startsWith("web_varim")) && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
     if (n.type === "puanlama" && evId) { setTab("home"); setView({ name: "rate", id: evId }); return; }
     if (n.type === "seri_acilamadi") { seriAc(n); return; }
     if (n.type === "gun_durumu" && evId) {
@@ -1441,6 +1441,8 @@ export default function LiveApp() {
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)} onLeaveWaitlist={leaveWaitlist}
                 onConfirmJoin={(appId) => confirmJoin(appId, { inline: true })} onWithdraw={(ev2) => withdrawApp(ev2)}
                 onSetGunDurumu={gunDurumuYaz} onYerineBul={yerineBirini}
+                onWebVarimListe={api.webVarimListesi}
+                onWebVarimKarar={async (id, k) => { try { await api.webVarimKarar(id, k); if (k === "al") { olay("web_varim_alindi"); showToast(t("Kadroya misafir olarak eklendi")); } await refreshEvents(); } catch (e) { fail(e); throw e; } }}
                 onSwapToWaitlist={(ev2) => withdrawApp(ev2, { baslik: "Yer doldu", mesaj: "Başvurun geri çekilip yedek listesine yazılacaksın. Yer açılınca 2 saatlik onay teklifi gelir.", dugme: "Yedek ol", sonra: () => setWaitEvent(ev2) })}
                 similarEvents={benzerMaclar(activeEvent, events)} onSimilar={(ev2) => {
                   // İlçe varsa Arama ilçe + branşla açılır; ilçesiz maçta şehir adı metin aramasında eşleşmez → şehrin maç akışı (Ana sayfa)
