@@ -441,7 +441,8 @@ export function buildShareText(ev, user) {
     ev.recurrence === "haftalik" ? `🔁 Her ${GUNLER_UZUN[ev.weekday]}` : null,
     ``,
     remaining > 0 ? `👥 ${remaining} EKSİK VAR! Kadro ${ev.capacity} kişi, ${ev.capacity - remaining} hazır.` : `👥 Kadro tamam.`,
-    `Başvurmak için: ${APP_LINK}/e/${ev.id}?d=${user.username}`,
+    remaining > 0 ? `🙋 Gelecek misin? Linke dokun, "Varım" de (uygulama gerekmez):` : `Maça göz at:`,
+    `${APP_LINK}/e/${ev.id}?d=${user.username}`,
     ``,
     `Eksik Var · kadron eksik kalmasın`,
   ];
@@ -1063,6 +1064,29 @@ export function buildMatchSummary(ev, { stats = [], mine = false } = {}) {
   return lines.join("\n");
 }
 export const statsFor = (ev) => ev.stats || [];
+
+/* Maç sonu paylaşım kartı (MacSonuKart): görsele girecek her şey tek yerde, saf veri.
+   Skor yoksa "Maç oynandı", MVP oylama sürüyorsa "önde" etiketi; adlar kısaltılır (Ali Y.). */
+const kisaAd = (ad) => { const p = String(ad || "").trim().split(/\s+/).filter(Boolean); return p.length >= 2 ? `${p[0]} ${p[p.length - 1][0]}.` : (p[0] || ""); };
+export function macSonuKarti(ev, { stats = [], roster = [] } = {}) {
+  const cat = CATEGORIES.find((c) => c.id === ev.cat);
+  const goller = stats.filter((x) => x.goals > 0).sort((a, b) => b.goals - a.goals).slice(0, 6).map((x) => ({ ad: kisaAd(x.name), n: x.goals }));
+  const asistler = stats.filter((x) => x.assists > 0).sort((a, b) => b.assists - a.assists).slice(0, 4).map((x) => ({ ad: kisaAd(x.name), n: x.assists }));
+  const etiket = (ev.score && ev.score.label) || "";
+  const [solE, sagE] = etiket.includes(" – ") ? etiket.split(" – ") : etiket.includes(" - ") ? etiket.split(" - ") : [ev.kind === "rakip" ? (ev.teamName || "Biz") : "Yelekliler", ev.kind === "rakip" ? "Rakip" : "Yeleksizler"];
+  return {
+    ikon: cat ? cat.icon : "⚽",
+    baslik: ev.title || "Maç",
+    tarih: ev.date || "",
+    yer: [ev.venue, ev.district || ev.city].filter(Boolean).join(" · "),
+    skor: ev.score ? { sol: ev.score.home, sag: ev.score.away, solEtiket: solE || "", sagEtiket: sagE || "" } : null,
+    mvp: ev.mvp ? { ad: kisaAd(ev.mvp.name), oy: ev.mvp.votes, kesin: !!ev.mvp.final } : null,
+    goller, asistler,
+    kadroSayi: roster.length || null,
+    kadro: roster.slice(0, 14).map((m) => kisaAd(m.name).replace(/ /g, "\u00a0")),   // satır sonunda ad bölünmesin
+    alt: "Eksik Var ile organize edildi · eksikvarapp.com",
+  };
+}
 
 /* ---------- sohbet dosyaları (gizli 'chat' kovası) ----------
    Mesajda dosya, kova içi YOL olarak saklanır ("<uid>/resim-<sohbet>-<zaman>.jpg").

@@ -243,7 +243,7 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
               <TouchableOpacity key={k3} onPress={() => segSec(k3)} testID={"segment-" + k3}
                 accessibilityRole="button" accessibilityState={{ selected: seg === k3 }}
                 style={[st.segBtn, seg === k3 && { backgroundColor: C.pitch }]}>
-                <Text style={[st.segText, seg === k3 && { color: "#fff" }]} numberOfLines={1}>
+                <Text style={[st.segText, seg === k3 && { color: "#fff" }, seg !== k3 && k3 !== "tumu" && !segSay[k3] && { opacity: 0.5 }]} numberOfLines={1}>
                   {t(SEG_AD[k3])}{k3 !== "tumu" ? ` · ${segSay[k3]}` : ""}
                 </Text>
               </TouchableOpacity>

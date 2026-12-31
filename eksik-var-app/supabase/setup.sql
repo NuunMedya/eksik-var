@@ -254,7 +254,7 @@ alter table public.conversation_members add column if not exists hidden_at times
 drop policy if exists p_cm_self_update on public.conversation_members;
 create policy p_cm_self_update on public.conversation_members for update to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
-grant update (is_muted, archived, hidden_at) on public.conversation_members to authenticated;
+grant update (is_muted, archived, hidden_at, last_read_message_id) on public.conversation_members to authenticated;
 
 create or replace function public.rpc_create_group(p_name text, p_members uuid[])
 returns bigint language plpgsql security definer set search_path = public as $$
@@ -1027,8 +1027,16 @@ create or replace function public.complete_event(p_event uuid)
 returns table (attended int, noshow int) language plpgsql security definer set search_path = public as $$
 declare e record; v_next uuid; v_next_date timestamptz; v_hata text;
 begin
-  select * into e from public.events where id = p_event;
+  select * into e from public.events where id = p_event for update;            -- çift dokunuş / ağ tekrarı sırayla işlenir
   if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e.status = 'tamamlandi' then                                               -- tekrar çağrı: bildirim/ilan üretmez (idempotent)
+    return query
+      select count(*) filter (where p.attendance = 'katildi')::int,
+             count(*) filter (where p.attendance = 'gelmedi')::int
+        from public.participants p where p.event_id = p_event;
+    return;
+  end if;
+  if e.status not in ('acik','doldu') then perform public.hata('kapali_ilan'); end if;   -- iptal maç tamamlanamaz
   if e.event_date > now() then perform public.hata('mac_oynanmadi'); end if;
   update public.participants set attendance = 'katildi'
    where event_id = p_event and attendance = 'bekleniyor';                      -- işaretlenmeyen katıldı sayılır
@@ -1053,6 +1061,12 @@ begin
       end;
     end if;
   end if;
+  -- fırsatçı MVP kesinleştirme (asıl iş pg_cron 'eksikvar-mvp'); hata tamamlamayı geri almaz
+  begin
+    perform public.finalize_due_mvps();
+  exception when others then
+    raise warning 'finalize_due_mvps çalışmadı: %', sqlerrm;
+  end;
   return query
     select count(*) filter (where p.attendance = 'katildi')::int,
            count(*) filter (where p.attendance = 'gelmedi')::int
@@ -1412,25 +1426,36 @@ begin
                   where conversation_id = p_conversation and user_id = auth.uid() and role = 'yonetici') then
     perform public.hata('yetki_yok');
   end if;
+  -- sohbet-rol-kilit.sql: yalnız bu sohbetin mesajı sabitlenir (null = sabitlemeyi kaldır)
+  if p_message is not null and not exists (select 1 from public.messages
+                  where id = p_message and conversation_id = p_conversation) then
+    perform public.hata('gecersiz');
+  end if;
   update public.conversations set pinned_message_id = p_message where id = p_conversation;
 end $$;
 
 -- MVP kesinleştirme: maçtan 48 saat sonra en çok oyu alan (beraberlikte erken oy önde).
--- Supabase'te zamanlanmış görev (cron) ile günde bir çağırın; complete_event de fırsatçı çağırır.
+-- pg_cron 'eksikvar-mvp' saat başı :45'te çağırır (bu dosyanın sonu / tamamla-koruma.sql); complete_event de fırsatçı çağırır.
+-- 30 günden eski maçlar bildirimsiz kesinleşir (ilk cron turunda toplu bildirim yağmasın).
 create or replace function public.finalize_due_mvps()
 returns int language plpgsql security definer set search_path = public as $$
 declare n int := 0; r record;
 begin
   for r in
-    select e.id, w.voted_id from public.events e
+    select e.id, e.event_date, w.voted_id from public.events e
     join lateral (select voted_id from public.mvp_votes v where v.event_id = e.id
                    group by voted_id order by count(*) desc, min(created_at) limit 1) w on true
     where e.status = 'tamamlandi' and e.mvp_finalized_at is null and e.event_date < now() - interval '48 hours'
+    for update of e skip locked                                                 -- cron ile complete_event aynı anda: bir maç bir kez
   loop
-    update public.events set mvp_user_id = r.voted_id, mvp_finalized_at = now() where id = r.id;
+    update public.events set mvp_user_id = r.voted_id, mvp_finalized_at = now()
+     where id = r.id and mvp_finalized_at is null;
+    continue when not found;
     update public.users set mvp_count = mvp_count + 1 where id = r.voted_id;
-    insert into public.notifications (user_id, type, title, body, data)
-    values (r.voted_id, 'mvp', 'MVP seçildin 🏆', 'Takım arkadaşların seni maçın oyuncusu seçti', jsonb_build_object('eventId', r.id));
+    if r.event_date >= now() - interval '30 days' then                          -- eski birikmiş maçlar bildirimsiz kesinleşir
+      insert into public.notifications (user_id, type, title, body, data)
+      values (r.voted_id, 'mvp', 'MVP seçildin 🏆', 'Takım arkadaşların seni maçın oyuncusu seçti', jsonb_build_object('eventId', r.id));
+    end if;
     n := n + 1;
   end loop;
   return n;
@@ -1731,6 +1756,12 @@ grant select, insert, update, delete on
   public.guests, public.guest_records, public.match_stats, public.payment_details,
   public.saved_venues, public.calls
 to authenticated;
+-- conversation_members: tablo düzeyinde INSERT/UPDATE yok (sohbet-rol-kilit.sql). Üye kendi satırında role'ü
+-- 'yonetici' yapıp pin_message ile sahte "IBAN'a yatırın" mesajı sabitleyebiliyordu. İstemci yalnız birebir sohbette
+-- (conversation_id, user_id) ekler ve kendi satırında bu dört sütunu günceller (src/live/api.js).
+revoke insert, update on public.conversation_members from authenticated;
+grant insert (conversation_id, user_id) on public.conversation_members to authenticated;
+grant update (is_muted, archived, hidden_at, last_read_message_id) on public.conversation_members to authenticated;
 grant select on public.v_event_position_fill, public.v_event_waitlist_count, public.v_event_payments,
   public.v_event_mvp, public.v_event_guests, public.v_event_availability to authenticated;
 -- sahibinin yetkisiyle çalışan iki görünümde RLS yok: girişsize açıkça kapalı
@@ -2685,6 +2716,15 @@ do $$ begin
     perform cron.schedule('eksikvar-hatirlatma', '15 * * * *', 'select public.send_event_reminders()');
   else
     raise warning 'pg_cron kurulu değil: maç hatırlatmaları GİTMEZ. Supabase → Database → Extensions → pg_cron''u açıp bu dosyayı yeniden çalıştırın (kontrol: select * from cron.job where jobname = ''eksikvar-hatirlatma'').';
+  end if;
+end $$;
+
+-- MVP kesinleştirme zamanlayıcısı (tamamla-koruma.sql ile aynı)
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('eksikvar-mvp', '45 * * * *', 'select public.finalize_due_mvps()');
+  else
+    raise warning 'pg_cron kurulu değil: MVP oyları yalnız organizatör bir maçı tamamladığında kesinleşir. Supabase → Database → Extensions → pg_cron''u açıp bu dosyayı yeniden çalıştırın (kontrol: select * from cron.job where jobname = ''eksikvar-mvp'').';
   end if;
 end $$;
 

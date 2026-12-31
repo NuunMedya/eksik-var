@@ -18,6 +18,8 @@
 --      yazdırılmaz (sütun izni yok), bu yüzden devam sunucuda açılır.
 --   İç yardımcı _seri_ilan_ac istemciye kapalıdır (EXECUTE yalnız tanımlayan).
 -- setup.sql aynı tanımla güncellendi (yeniden çalışınca bu yama ezilmez).
+-- Not: complete_event'in buradaki gövdesi tamamla-koruma.sql ile birebir aynıdır (iptal koruması, idempotent tekrar,
+-- fırsatçı MVP); bu dosya yeniden çalışınca koruma geri alınmaz. test_local.sh üç dosyanın aynı olduğunu denetler.
 --
 -- TEK SEFERLİK DÜZELTME (elle, isteğe bağlı): canlıda zaten şişmiş, gelecekte açık ve henüz kimsenin başvurmadığı
 -- seri ilanları. Önce önizle, sonra güncelle. Referans: serinin bir önceki haftası (o da şişmişse zincir boyunca
@@ -71,8 +73,16 @@ create or replace function public.complete_event(p_event uuid)
 returns table (attended int, noshow int) language plpgsql security definer set search_path = public as $$
 declare e record; v_next uuid; v_next_date timestamptz; v_hata text;
 begin
-  select * into e from public.events where id = p_event;
+  select * into e from public.events where id = p_event for update;            -- çift dokunuş / ağ tekrarı sırayla işlenir
   if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
+  if e.status = 'tamamlandi' then                                               -- tekrar çağrı: bildirim/ilan üretmez (idempotent)
+    return query
+      select count(*) filter (where p.attendance = 'katildi')::int,
+             count(*) filter (where p.attendance = 'gelmedi')::int
+        from public.participants p where p.event_id = p_event;
+    return;
+  end if;
+  if e.status not in ('acik','doldu') then perform public.hata('kapali_ilan'); end if;   -- iptal maç tamamlanamaz
   if e.event_date > now() then perform public.hata('mac_oynanmadi'); end if;
   update public.participants set attendance = 'katildi'
    where event_id = p_event and attendance = 'bekleniyor';                      -- işaretlenmeyen katıldı sayılır
@@ -97,6 +107,12 @@ begin
       end;
     end if;
   end if;
+  -- fırsatçı MVP kesinleştirme (asıl iş pg_cron 'eksikvar-mvp'); hata tamamlamayı geri almaz
+  begin
+    perform public.finalize_due_mvps();
+  exception when others then
+    raise warning 'finalize_due_mvps çalışmadı: %', sqlerrm;
+  end;
   return query
     select count(*) filter (where p.attendance = 'katildi')::int,
            count(*) filter (where p.attendance = 'gelmedi')::int

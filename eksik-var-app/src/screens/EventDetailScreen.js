@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, StyleSheet,
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, basvuruGuven, seviyeUyumu, kalanYer, basvuruGruplari, onerilenBasvurular, timeAgo, bilgiSeridi, guestPositionOptions, hizliKatilim } from "../data";
+import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, macSonuKarti, basvuruGuven, seviyeUyumu, kalanYer, basvuruGruplari, onerilenBasvurular, timeAgo, bilgiSeridi, guestPositionOptions, hizliKatilim } from "../data";
 import { parseRoster } from "../roster";
 import { journeySteps, primaryActionFor, nextStepFor, applicationCardFor, yonelmeEki } from "../journey";
 import { Avatar, Stars, SquadDots, EksikBadge, BACK_ICON } from "../components";
@@ -13,6 +13,14 @@ import { gunDurumuAcik, orgGunKartiAcik, kadroDurumlari, durumEtiketi, GECIKME_D
 import SahaKart from "../components/SahaKart";
 import { sonCagriSeridi } from "../sonCagri";
 import WebVarimKart from "../components/WebVarimKart";
+import MacSonuKart from "../components/MacSonuKart";
+
+// Başlıktaki konum: saha adı zaten ilçeyi içeriyorsa ("Yıldız Halı Saha, Çankaya") ilçe tekrar yazılmaz
+export function konumSatiri(ev) {
+  const saha = (ev.venue || "").trim();
+  const ilce = ev.district && !saha.toLocaleLowerCase("tr-TR").includes(ev.district.toLocaleLowerCase("tr-TR")) ? ev.district : null;
+  return [saha, [ilce, ev.city].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+}
 
 export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = null, onUpdateNeeds = null, onStopSeries = null, paymentDetails = null, onSaveIban = null,
   ev, apps, myApp, roster, onBack, onApply, onApprove, onApproveMany = null, onReject, onGoChat, onAttendance, onDispute, onShare,
@@ -30,6 +38,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   onWebVarimListe = null, onWebVarimKarar = null,
 }) {
   const kadroRef = useRef(null);
+  const macSonuRef = useRef(null);   // maç sonu paylaşım kartı (ekran dışında çizilir)
   // Maç günü durumu: seçim sunucu yanıtına kadar iyimser; hata satırı "Tekrar dene" ile aynı cevabı yeniden yollar
   const [gunSecim, setGunSecim] = React.useState(null);
   const [gunGonderilen, setGunGonderilen] = React.useState(null);
@@ -226,6 +235,20 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
     { text: "📝 " + t("Metin"), onPress: () => onShare(ev) },
     { text: t("Vazgeç"), style: "cancel" },
   ]);
+  // Maç sonu: görsel kart (skor, MVP, goller, kadro) ya da metin özet
+  const ozetPaylas = () => Alert.alert(t("Maç özetini paylaş"), t("Gruba nasıl gitsin?"), [
+    { text: "🖼 " + t("Görsel kart"), onPress: async () => {
+      try {
+        const vs = require("react-native-view-shot");
+        const uri = await vs.captureRef(macSonuRef, { format: "png", quality: 1, width: 1080, height: 1350 });
+        await Share.share(Platform.OS === "ios" ? { url: uri } : { message: uri });
+      } catch {
+        onShareSummary(ev);   // görsel yakalanamazsa metin özetine düş
+      }
+    } },
+    { text: "📝 " + t("Metin"), onPress: () => onShareSummary(ev) },
+    { text: t("Vazgeç"), style: "cancel" },
+  ]);
   // Başvuran: başvurunun birebir sohbeti (organizatörle); kadrodaysa grup
   const chatId = myApp && !ev.joined && !ev.mine ? (myApp.conversationId || "dm-" + ev.id) : "g-" + ev.id;
   const doAction = () => {
@@ -257,6 +280,11 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
 
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
+      {(phase === "oynandi" || phase === "tamamlandi") && (
+        <View pointerEvents="none" style={{ position: "absolute", left: -3000, top: 0 }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          <MacSonuKart ref={macSonuRef} k={macSonuKarti(ev, { stats, roster: statRoster })} />
+        </View>
+      )}
       <View style={st.header}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
           <TouchableOpacity onPress={onBack} style={st.back} hitSlop={12} accessibilityRole="button" accessibilityLabel={t("Geri")}>
@@ -276,7 +304,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
               <Ionicons name="location-outline" size={12} color={C.mist} />
               <Text style={{ color: C.mist, fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>
-                {ev.venue} · {ev.district ? `${ev.district}, ` : ""}{ev.city}
+                {konumSatiri(ev)}
               </Text>
             </View>
           </View>
@@ -480,7 +508,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
           <View style={{ marginTop: 10 }}>
             <SquadDots capacity={ev.capacity} needed={ev.needed} filled={ev.filled} size={13} />
             <View style={{ height: 6, backgroundColor: C.chalk, borderRadius: 3, marginTop: 10, overflow: "hidden" }}>
-              <View style={{ height: 6, width: `${Math.min(100, Math.round((ev.filled / Math.max(1, ev.capacity)) * 100))}%`, backgroundColor: ev.filled >= ev.capacity ? C.pitch : C.kit, borderRadius: 3 }} />
+              <View style={{ height: 6, width: `${Math.min(100, Math.max(0, Math.round(((ev.capacity - remaining) / Math.max(1, ev.capacity)) * 100)))}%`, backgroundColor: (ev.capacity - remaining) / Math.max(1, ev.capacity) >= 0.85 ? C.pitch : C.kit, borderRadius: 3 }} />
             </View>
             {ev.mine && onUpdateNeeds && (POSITIONS[ev.cat] || []).length > 0 && (
               <View style={{ marginTop: 10 }}>
@@ -1027,7 +1055,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
                   <Text style={[st.btnText, { color: C.turfText }]}>{openStats ? "Gol/asist girişini kapat" : "Gol / asist gir"}</Text>
                 </TouchableOpacity>
               )}
-              <TouchableOpacity onPress={() => onShareSummary(ev)} style={[st.btn, { flex: 1, backgroundColor: "#25D366", paddingVertical: 9, flexDirection: "row", gap: 6 }]}>
+              <TouchableOpacity onPress={ozetPaylas} testID="mac-sonu-paylas" style={[st.btn, { flex: 1, backgroundColor: "#25D366", paddingVertical: 9, flexDirection: "row", gap: 6 }]}>
                 <Ionicons name="logo-whatsapp" size={16} color="#fff" /><Text style={[st.btnText, { color: "#fff" }]}>{t("Özeti gruba at")}</Text>
               </TouchableOpacity>
             </View>

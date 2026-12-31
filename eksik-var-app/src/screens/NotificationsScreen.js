@@ -19,6 +19,7 @@ export default function NotificationsScreen({
   notifications, onBack, onOpen, onReadAll, onSettings, attendance = [], onAttendance = () => {},
   answerFor = () => null, onRespond = null, onRefresh = null, loading = false, error = null, onRetry = null, onFindMatch = null, onSeriAc = null,
   bildirimDurumu = null, bildirimCanAskAgain = true, onBildirimSor = () => {}, onBildirimAyarlari = () => {},
+  kapaliMi = () => false,   // maçı iptal edilmiş ya da artık bulunamayan satır: soluk "Kapandı" çipi
 }) {
   // İzin kapalıyken üstte ince şerit; kapatılırsa 7 gün sonra yeniden çıkar
   const [seritKapatildi, setSeritKapatildi] = useState(undefined);   // undefined: henüz okunmadı
@@ -113,6 +114,12 @@ export default function NotificationsScreen({
           <Text style={{ fontSize: 13, color: n.read ? C.faint : C.ink, marginTop: 2, lineHeight: 18 }} numberOfLines={2}>
             {n.body}
           </Text>
+          {kapaliMi(n) && (
+            <View style={st.kapaliCip} testID={"bildirim-kapandi-" + n.id} accessibilityLabel={t("Maç kapandı")}>
+              <Ionicons name="lock-closed-outline" size={11} color={C.faint} />
+              <Text style={{ color: C.faint, fontSize: 11, fontWeight: "800" }}>{t("Kapandı")}</Text>
+            </View>
+          )}
           {renderAnswer(n)}
           {n.type === "seri_acilamadi" && onSeriAc && (
             <TouchableOpacity onPress={() => onSeriAc(n)} style={st.taskBtn} accessibilityRole="button" testID={"bildirim-seri-ac-" + n.id}>
@@ -199,6 +206,7 @@ export default function NotificationsScreen({
 }
 
 const mkSt = () => StyleSheet.create({
+  kapaliCip: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", marginTop: 6, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: C.line, opacity: 0.85 },
   header: { backgroundColor: C.turf, flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 12 },
   readAll: {
     flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,255,255,0.15)",

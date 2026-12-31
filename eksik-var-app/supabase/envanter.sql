@@ -5,7 +5,7 @@
 -- Not: bazı eski düzeltmeler (yetki-anon, koruma-duzelt, guven-duzelt) sonradan setup.sql / guven-vitrini.sql'e
 -- katıldı; izleri o dosyalarla birlikte "var" görünür — bu doğrudur, ayrıca çalıştırmak gerekmez. Aynı nedenle
 -- setup.sql'in güncel hâli yeniden çalıştırılmış bir projede yetki-anon, yoklama-kodu, basvuru-koruma, katilim-gizlilik,
--- kadro-kilit, seri-devam, iptal-bildirim, teklif-koruma, gizlilik-sunucu, mac-gunu, duzenleme-bildirim ve kullanici-gizli-alanlar da "var" görünür (setup.sql bu düzeltmeleri içerir).
+-- kadro-kilit, seri-devam, iptal-bildirim, teklif-koruma, gizlilik-sunucu, mac-gunu, duzenleme-bildirim, kullanici-gizli-alanlar, sohbet-rol-kilit ve tamamla-koruma da "var" görünür (setup.sql bu düzeltmeleri içerir).
 
 -- 1) Üç kritik nesne (güven puanı ve kısaltılmış organizatör adı bunlara bağlı)
 select
@@ -129,7 +129,30 @@ iz(sira, dosya, var_mi, aciklama) as (values
   (44, 'alarm-hafta-sonu.sql',   exists (select 1 from kol where ad = 'users.alarm_hs_bas')
                                  and exists (select 1 from fn where proname = 'alarm_son_cagri')
                                  and exists (select 1 from fn where proname = 'alarm_alicilari' and def like '%alarm_pencerede%'),
-                                                                                                 'users.alarm_hs_bas + alarm_son_cagri() + hafta sonu penceresi')
+                                                                                                 'users.alarm_hs_bas + alarm_son_cagri() + hafta sonu penceresi'),
+  (45, 'sohbet-rol-kilit.sql',   not has_column_privilege('authenticated', 'public.conversation_members', 'role', 'UPDATE')
+                                 and not has_column_privilege('authenticated', 'public.conversation_members', 'conversation_id', 'UPDATE')
+                                 and not has_column_privilege('authenticated', 'public.conversation_members', 'role', 'INSERT')
+                                 and has_column_privilege('authenticated', 'public.conversation_members', 'last_read_message_id', 'UPDATE')
+                                 and exists (select 1 from fn where proname = 'pin_message' and def like '%gecersiz%'),
+                                                                                                 'conversation_members role/conversation_id kilitli + pin_message aynı sohbet denetimi'),
+  (46, 'lansman-paneli.sql',     exists (select 1 from fn where proname = 'admin_lansman'),
+                                                                                                 'admin_lansman() (yönetim → Özet: lansman paneli)'),
+  (47, 'tamamla-koruma.sql',     exists (select 1 from fn where proname = 'complete_event' and def like '%kapali_ilan%' and def like '%finalize_due_mvps%')
+                                 and exists (select 1 from fn where proname = 'finalize_due_mvps' and def like '%skip locked%'),
+                                                                                                 'complete_event idempotent + iptal koruması + fırsatçı MVP')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;
+
+-- 3) MVP zamanlayıcısı (pg_cron): 'eksikvar-mvp' satırı finalize_due_mvps() çağırmalı. Satır yoksa ya da pg_cron kurulu
+--    değilse MVP yalnız organizatör bir maçı tamamladığında kesinleşir (tamamla-koruma.sql'i pg_cron açıkken yeniden çalıştırın).
+do $$ begin
+  if not exists (select 1 from pg_extension where extname = 'pg_cron') then
+    raise notice 'MVP cron: pg_cron kurulu değil';
+  elsif exists (select 1 from cron.job where jobname = 'eksikvar-mvp' and command ilike '%finalize_due_mvps%') then
+    raise notice 'MVP cron: var (eksikvar-mvp)';
+  else
+    raise notice 'MVP cron: EKSİK — tamamla-koruma.sql çalıştırın (select * from cron.job where command ilike ''%%mvp%%'')';
+  end if;
+end $$;

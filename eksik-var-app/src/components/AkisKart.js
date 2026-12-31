@@ -70,6 +70,21 @@ export function UygunlukSatiri({ ev, u }) {
   );
 }
 
+// Kartta ince kadro çubuğu: "kaç kişi oldu" ilk bakışta okunur (13/14 → neredeyse tamam)
+export function KadroCizgi({ ev }) {
+  const kap = ev.capacity || 0;
+  if (!kap || ev.status === "doldu" || ev.status === "iptal") return null;
+  const var_ = Math.max(0, Math.min(kap, kap - ((ev.needed || 0) - (ev.filled || 0))));
+  const oran = var_ / kap;
+  const renk = oran >= 0.85 ? C.pitch : C.kit;
+  return (
+    <View style={st.kadroSatir} testID="kart-kadro" accessibilityLabel={`${var_}/${kap} ${t("kişi")}`}>
+      <View style={st.kadroRay}><View style={[st.kadroDolu, { width: `${Math.round(oran * 100)}%`, backgroundColor: renk }]} /></View>
+      <Text style={st.kadroYazi}>{var_}/{kap}</Text>
+    </View>
+  );
+}
+
 export function EventCard({ ev, onOpen, me, testID = "akis-kart" }) {
   const done = ev.status === "doldu";
   const u = akisUygunluk(ev, me);
@@ -113,6 +128,7 @@ export function EventCard({ ev, onOpen, me, testID = "akis-kart" }) {
           {ev.gorev && ev.gorev.hakem && !ev.hakem && <View style={[st.pill, { backgroundColor: C.roleSoft }]}><Text style={[st.pillText, { color: C.role }]}>🟣 {t("Hakem aranıyor")}</Text></View>}
           {ev.gorev && ev.gorev.medya && !ev.medya && <View style={[st.pill, { backgroundColor: C.roleSoft }]}><Text style={[st.pillText, { color: C.role }]}>🎥 {t("Kameraman aranıyor")}</Text></View>}
         </View>
+        <KadroCizgi ev={ev} />
         <UygunlukSatiri ev={ev} u={u} />
         {ev.status === "doldu" && !ev.joined && (
           <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 7 }}>
@@ -155,7 +171,7 @@ const mkSt = () => StyleSheet.create({
     backgroundColor: C.surface, borderRadius: 18, padding: 14, marginBottom: 12,
     borderWidth: 1, borderColor: C.line,
   },
-  title: { fontWeight: "800", fontSize: 15, color: C.ink },
+  title: { fontWeight: "800", fontSize: 15.5, color: C.ink, letterSpacing: -0.2 },
   cardSatir: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
   saatBlok: { width: 72, minHeight: 72, borderRadius: 14, backgroundColor: C.saatZemin, alignItems: "center", justifyContent: "center", paddingVertical: 8, paddingHorizontal: 2 },
   saatUst: { fontSize: 10.5, fontWeight: "800", color: C.saatEtiket },
@@ -167,9 +183,13 @@ const mkSt = () => StyleSheet.create({
   meta: { flexDirection: "row", alignItems: "center", gap: 4 },
   metaText: { fontSize: 12, fontWeight: "600", color: C.faint },
   teamBox: { width: 44, height: 44, borderRadius: 12, backgroundColor: C.kitSoft, alignItems: "center", justifyContent: "center" },
-  pill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  pill: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3.5 },
   pillText: { fontSize: 11, fontWeight: "800", color: C.ink },
   uygunHap: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, maxWidth: "100%" },
+  kadroSatir: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 9 },
+  kadroRay: { flex: 1, height: 5, borderRadius: 3, backgroundColor: C.chalk, overflow: "hidden" },
+  kadroDolu: { height: 5, borderRadius: 3 },
+  kadroYazi: { fontSize: 11, fontWeight: "800", color: C.faint, minWidth: 34, textAlign: "right" },
   uygunText: { fontSize: 11, fontWeight: "800", flexShrink: 1 },
 });
 let st = mkSt();

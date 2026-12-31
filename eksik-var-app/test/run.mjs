@@ -1151,4 +1151,60 @@ t("taslak: yayın hata metni", () => {
   assert.equal(tsl.yayinHataMetni("Bu işlem için yetkin yok"), "Yayınlanamadı · Bu işlem için yetkin yok");
   assert.equal(tsl.yayinHataMetni(""), "Yayınlanamadı · Bir sorun oldu");
 });
+const md = await import("../src/macDurum.js");
+t("macKarti: listede olmayan maç — yükleniyor, hata, bulunamadı", () => {
+  assert.equal(md.macKarti({ hedef: "event" }).tip, "yukleniyor");                       // soğuk açılış: henüz çekilmedi
+  assert.equal(md.macKarti({ yukleme: { durum: "yukleniyor" } }).tip, "yukleniyor");
+  assert.equal(md.macKarti({ yukleme: { durum: "hata" } }).tip, "hata");
+  assert.equal(md.macKarti({ yukleme: { durum: "tamam", ev: null } }).tip, "yok");
+  assert.equal(md.macKarti({ yukleme: { durum: "tamam", ev: { status: "taslak" } } }).tip, "yok");
+});
+t("macKarti: iptal maç her bildirim türünde durum kartı", () => {
+  for (const hedef of ["event", "attendance", "rate"]) assert.equal(md.macKarti({ hedef, yukleme: { durum: "tamam", ev: { status: "iptal", mine: true } } }).tip, "iptal");
+});
+t("macKarti: puanlama hatırlatması (48 sa) tamamlanmış maçı açar; puanlandıysa detaya, kadro yoksa 'doldu'", () => {
+  const ev = { status: "tamamlandi", joined: true, city: "Ankara" };
+  assert.deepEqual(md.macKarti({ hedef: "rate", yukleme: { durum: "tamam", ev } }), { tip: "ac", hedef: "rate" });
+  assert.deepEqual(md.macKarti({ hedef: "rate", yukleme: { durum: "tamam", ev }, puanladim: true }), { tip: "ac", hedef: "event" });
+  assert.equal(md.macKarti({ hedef: "rate", yukleme: { durum: "tamam", ev }, puanlanacakVar: false }).tip, "doldu");
+  assert.deepEqual(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev } }), { tip: "ac", hedef: "event" });
+});
+t("macKarti: açık maçta yoklama/puanlama detaya düşer; başka şehir kartı, görevli ve 'yine de aç'", () => {
+  const ac = { status: "acik", city: "İzmir", ended: false };
+  assert.deepEqual(md.macKarti({ hedef: "rate", yukleme: { durum: "tamam", ev: { ...ac, joined: true } }, sehir: "Ankara" }), { tip: "ac", hedef: "event" });
+  assert.deepEqual(md.macKarti({ hedef: "attendance", yukleme: { durum: "tamam", ev: { ...ac, mine: true, ended: true } } }), { tip: "ac", hedef: "attendance" });
+  assert.equal(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev: ac }, sehir: "Ankara" }).tip, "sehir");
+  assert.equal(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev: ac }, sehir: "Ankara", tur: "gorev" }).tip, "ac");
+  assert.equal(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev: ac }, sehir: "Ankara", zorla: true }).tip, "ac");
+  assert.equal(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev: ac }, sehir: "İzmir" }).tip, "ac");
+});
+t("bildirimKapali: iptal ya da bulunamayan maçın bildirim satırı 'Kapandı'", () => {
+  const events = [{ id: "a", status: "acik" }, { id: "b", status: "iptal" }];
+  assert.equal(md.bildirimKapali("a", events, {}), false);
+  assert.equal(md.bildirimKapali("b", events, {}), true);
+  assert.equal(md.bildirimKapali("c", events, { c: { durum: "tamam", ev: null } }), true);
+  assert.equal(md.bildirimKapali("c", events, { c: { durum: "hata", ev: null } }), false);
+  assert.equal(md.bildirimKapali(null, events, {}), false);
+  assert.equal(md.bildirimEvId({ data: { eventId: "x" } }), "x");
+  assert.equal(md.bildirimEvId({ data: { event_id: "y" } }), "y");
+});
+
+t("buildShareText: eksik varken 'Varım' çağrısı ve link; kadro tamamsa çağrı yok", () => {
+  const ev = { id: "e1", cat: 1, title: "Perşembe", venue: "Yıldız", city: "Ankara", date: "Yarın · 21:00", price: 150, needed: 3, filled: 1, capacity: 14, kind: "oyuncu" };
+  const x = d.buildShareText(ev, { username: "gaye" });
+  assert.match(x, /Varım/); assert.match(x, /uygulama gerekmez/); assert.match(x, /https:\/\/eksikvarapp\.com\/e\/e1\?d=gaye/);
+  const y = d.buildShareText({ ...ev, filled: 3 }, { username: "gaye" });
+  assert.doesNotMatch(y, /Varım/); assert.match(y, /Kadro tamam/);
+});
+t("macSonuKarti: skor etiketleri, MVP, gol/asist sırası, kısaltılmış adlar, kadro", () => {
+  const ev = { cat: 1, title: "Perşembe Maçı", date: "Per 31 Ara · 21:00", venue: "Yıldız", district: "Çankaya", score: { home: 7, away: 5, label: "Yelekliler – Yeleksizler" }, mvp: { name: "Emre Kaya", votes: 6, final: true } };
+  const k = d.macSonuKarti(ev, { stats: [{ name: "Ali Yıldız", goals: 2, assists: 1 }, { name: "Emre Kaya", goals: 3, assists: 0 }, { name: "Can", goals: 0, assists: 2 }], roster: [{ name: "Emre Kaya" }, { name: "Ali Yıldız" }, { name: "Can" }] });
+  assert.deepEqual(k.skor, { sol: 7, sag: 5, solEtiket: "Yelekliler", sagEtiket: "Yeleksizler" });
+  assert.deepEqual(k.mvp, { ad: "Emre K.", oy: 6, kesin: true });
+  assert.deepEqual(k.goller.map((g) => g.ad), ["Emre K.", "Ali Y."]); assert.deepEqual(k.asistler.map((g) => g.ad), ["Can", "Ali Y."]);
+  assert.equal(k.kadroSayi, 3); assert.equal(k.kadro[0], "Emre\u00a0K."); assert.equal(k.yer, "Yıldız · Çankaya"); assert.match(k.alt, /eksikvarapp\.com/);
+  const r = d.macSonuKarti({ ...ev, kind: "rakip", teamName: "Kartallar", score: { home: 2, away: 1, label: "Kartallar – Rakip" }, mvp: null }, {});
+  assert.equal(r.skor.solEtiket, "Kartallar"); assert.equal(r.mvp, null); assert.equal(r.kadroSayi, null);
+  assert.equal(d.macSonuKarti({ ...ev, score: null }, {}).skor, null);
+});
 console.log(`\n${n} test geçti`);
