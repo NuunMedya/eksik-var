@@ -4,12 +4,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { ARAMA_AKTIF } from "../config";
 import { C, onThemeChange } from "../theme";
-import { Avatar, Stars, BACK_ICON, IconButton, RolRozeti, GuvenRozeti } from "../components";
+import { Avatar, Stars, BACK_ICON, IconButton, RolRozeti, GuvenRozeti, YorumMenu } from "../components";
 import { posLabel, relInfo, guvenInfo, CATEGORIES, timeAgo } from "../data";
 import { earnedBadges } from "../badges";
 
 export default function UserProfileScreen({ user, comments = [], rules, blocked = false, loading = false,
-  onBack, onMessage, onCall, onBlock, onReport, onInvite, onTeamInvite = null, listing = null, posts = [], onOffer = null }) {
+  onBack, onMessage, onCall, onBlock, onReport, onInvite, onTeamInvite = null, listing = null, posts = [], onOffer = null,
+  meId = null, onReportReview = null, onBlockReviewer = null }) {
   if (!user) return null;
   const ri = relInfo(user);
   const confirmBlock = () =>
@@ -140,7 +141,7 @@ export default function UserProfileScreen({ user, comments = [], rules, blocked 
             <Text style={{ color: C.faint, fontSize: 13, marginTop: 8 }}>{t("Henüz yorum yok. Birlikte oynadıktan sonra ilk yorumu sen yazabilirsin.")}</Text>
           )}
           {comments.map((c, i) => (
-            <View key={i} style={[st.comment, i === comments.length - 1 && { borderBottomWidth: 0 }]}>
+            <View key={c.id || i} style={[st.comment, i === comments.length - 1 && { borderBottomWidth: 0 }]}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Avatar name={c.from} uri={c.avatar} size={28} />
                 <View style={{ flex: 1 }}>
@@ -148,6 +149,7 @@ export default function UserProfileScreen({ user, comments = [], rules, blocked 
                   {c.event ? <Text style={{ fontSize: 11, color: C.faint }}>{c.event}{c.time ? ` · ${c.time}` : ""}</Text> : null}
                 </View>
                 <Stars value={c.stars} size={11} />
+                <YorumMenu yorum={c} meId={meId} onReport={onReportReview} onBlock={onBlockReviewer} />
               </View>
               {c.text ? <Text style={{ fontSize: 13, color: C.ink, marginTop: 6, lineHeight: 18 }}>"{c.text}"</Text> : null}
             </View>

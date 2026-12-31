@@ -930,6 +930,14 @@ export default function LiveApp() {
     if (!hedef || !r) return;
     showToast(t("Şikayet gönderiliyor…"));
     try {
+      if (hedef.kind === "rating") {
+        // puan yorumu (profil): şikayet edene hemen gizlenir
+        await api.reportRating(meId, { ratingId: hedef.id, authorId: hedef.userId }, r.id);
+        puanYorumuGizle((c) => c.id === hedef.id);
+        showToast(t("Teşekkürler, inceleyeceğiz · yorum senden gizlendi"));
+        olay("icerik_sikayet", { tur: "puan", neden: r.id });
+        return;
+      }
       await api.reportContent(meId, { postId: hedef.kind === "post" ? hedef.id : null, commentId: hedef.kind === "comment" ? hedef.id : null, authorId: hedef.userId }, r.id);
       if (hedef.kind === "post") setPosts((ps) => ps.filter((x) => x.id !== hedef.id));
       else setYorumlar((y) => y ? { ...y, rows: y.rows.filter((x) => x.id !== hedef.id) } : y);
@@ -942,6 +950,11 @@ export default function LiveApp() {
       showToast(HATA_MESAJI[m] ? friendly(e) : t("Şikayet gönderilemedi, tekrar dene"));
     }
   };
+  // Profil puan yorumlarından süz (başkasının profili + kendi profilim)
+  const puanYorumuGizle = (kosul) => {
+    setProfile((pr) => pr && pr.comments ? { ...pr, comments: pr.comments.filter((c) => !kosul(c)) } : pr);
+    setMyComments((cs) => (cs || []).filter((c) => !kosul(c)));
+  };
   const icerikEngelle = (kisi) => {
     if (!kisi || !kisi.id || kisi.id === "me" || kisi.id === meId || isBlocked(kisi.id)) return;
     Alert.alert(t("{p0} engellensin mi?", { p0: (kisi.name || "").split(" ")[0] || t("Kullanıcı") }),
@@ -950,6 +963,7 @@ export default function LiveApp() {
         { text: t("Engelle"), style: "destructive", onPress: async () => {
           await toggleBlock({ id: kisi.id, name: kisi.name || t("Kullanıcı"), avatar: kisi.avatar });
           setYorumlar((y) => y ? { ...y, rows: y.rows.filter((x) => x.userId !== kisi.id) } : y);
+          puanYorumuGizle((c) => c.fromId === kisi.id);
           refreshPosts();
         } },
       ]);
@@ -1388,7 +1402,9 @@ export default function LiveApp() {
               marketMine={myListing} onMarket={() => setView({ name: "editProfile" })}
               onEdit={() => setView({ name: "editProfile", bolum: "kimlik" })} onBringTeam={() => setView({ name: "create", preset: "ekip" })}
               onSettings={() => setView({ name: "settings" })} onInvite={inviteFriends} onAvatar={changeAvatar} onLogout={logout} onBosSaat={() => setView({ name: "bosSaat" })}
-              comments={myComments} />
+              comments={myComments}
+              onReportReview={(c) => setIcerikSikayet({ kind: "rating", id: c.id, userId: c.fromId, name: c.from })}
+              onBlockReviewer={(c) => icerikEngelle({ id: c.fromId, name: c.from, avatar: c.avatar })} />
           )}
 
           {activeEvent && (
@@ -1498,7 +1514,9 @@ export default function LiveApp() {
                 onTeamInvite={profile.user ? () => (myTeamRow ? takimDaveti(profile.user, myTeamRow) : setTeamKur({ sonra: (tk) => takimDaveti(profile.user, tk) })) : null}
                 rules={rulesForMember(profile.user)} blocked={isBlocked(profile.user.id)}
                 onBack={() => setView({ name: "root" })} onMessage={messageMember} onCall={callMember}
-                onBlock={toggleBlock} onReport={(m) => setReportTarget(m)}
+                onBlock={toggleBlock} onReport={(m) => setReportTarget(m)} meId={meId}
+                onReportReview={(c) => setIcerikSikayet({ kind: "rating", id: c.id, userId: c.fromId, name: c.from })}
+                onBlockReviewer={(c) => icerikEngelle({ id: c.fromId, name: c.from, avatar: c.avatar })}
                 onInvite={myOpenEvents.length ? (m) => setInviteTarget(m) : undefined} />
             </View>
           )}
