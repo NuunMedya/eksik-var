@@ -118,7 +118,7 @@ export function mapApplication(a, meId) {
     id: a.id, eventId: a.event_id, conversationId: a.conversation_id,
     who: a.applicant_id === meId ? "me" : mapUser(a.applicant), position: a.position || null, invited: !!a.invited_by,
     fromWaitlist: !!a.from_waitlist, offerExpiresAt: a.offer_expires_at ? fmtDeadline(a.offer_expires_at) : null, offerExpiresIso: a.offer_expires_at || null,
-    note: a.message || "", status: mapApplicationStatus(a),
+    note: a.message || "", status: mapApplicationStatus(a), createdAt: a.created_at || null,
     organizerApproved: !!a.organizer_approved, applicantApproved: !!a.applicant_approved,
   };
 }
@@ -459,7 +459,7 @@ export async function createEvent(meId, f) {
 }
 
 /* ---------- başvurular ---------- */
-const APP_COLS = "*, applicant:users!applicant_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct)";
+const APP_COLS = "*, applicant:users!applicant_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, skill_level, cat_levels, team_name, kurucu)";
 export async function listApplications(meId) {
   const { data, error } = await supabase.from("applications").select(APP_COLS).order("created_at", { ascending: false });
   if (error) throw error;   // RLS: yalnızca başvuranı ya da organizatörü olduğum başvurular gelir
