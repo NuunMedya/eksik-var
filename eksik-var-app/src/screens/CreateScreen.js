@@ -1,8 +1,10 @@
 import React, { useRef, useState } from "react";
 import {
   View, Text, TouchableOpacity, ScrollView,
-  KeyboardAvoidingView, Platform, StyleSheet, Switch,
+  KeyboardAvoidingView, Platform, StyleSheet, Switch, Modal, TextInput,
 } from "react-native";
+import * as Clipboard from "expo-clipboard";
+import { mesajdanIlan } from "../mesajIlan";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
@@ -104,6 +106,23 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     </TouchableOpacity>
   );
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
+  // WhatsApp mesajından doldur: gruba yazılan metni forma çevirir (src/mesajIlan.js)
+  const [mesaj, setMesaj] = useState({ acik: false, metin: "", sonuc: null });
+  const panodanAl = async () => { try { const x = await Clipboard.getStringAsync(); if (x) setMesaj((m) => ({ ...m, metin: x })); } catch { /* izin yok: elle yapıştırılır */ } };
+  const mesajUygula = () => {
+    const { alanlar, bulunan } = mesajdanIlan(mesaj.metin, { il: f.city, ilceler: ilceleri(f.city), iller: ILLER, ilcelerOf: ilceleri });
+    if (!bulunan.length && !alanlar.time) { setMesaj((m) => ({ ...m, sonuc: { bos: true } })); return; }
+    setF((s) => {
+      const cat = alanlar.cat || s.cat;
+      const fid = alanlar.format || (cat !== s.cat ? DEFAULT_FORMAT[cat] : s.format);
+      const cap = alanlar.capacity || (cat !== s.cat ? String(formatPlayers(cat, fid) || s.capacity) : s.capacity);
+      return { ...s, ...alanlar, cat, format: fid, capacity: cap, title: s.title.trim() || alanlar.title || s.title, desc: s.desc.trim() || alanlar.desc || "",
+        needs: alanlar.needs || (cat !== s.cat ? {} : s.needs), venueLat: alanlar.venue ? null : s.venueLat, venueLng: alanlar.venue ? null : s.venueLng, venueId: alanlar.venue ? null : s.venueId };
+    });
+    if (alanlar.time) setSeg(slotOfTime(alanlar.time));
+    setMesaj({ acik: false, metin: "", sonuc: { bulunan } });
+    setShowMissing(true);
+  };
   const tooMany = Number(f.needed) > Number(f.capacity);
   const tooManyPos = specified > Number(f.needed);
   // Düzenlemede eksik, kadroya girmiş kişi sayısından az olamaz (sunucu: eksik-duzenle.sql → 'eksik_kadrodan_az')
@@ -151,6 +170,25 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         </View>
 
         {step === 1 && (<View onLayout={track("step1")}>
+        {!editing && !rakip && !ekip && (
+          <TouchableOpacity onPress={() => setMesaj((m) => ({ ...m, acik: true }))} activeOpacity={0.85} style={st.mesajKart} testID="mesaj-kart"
+            accessibilityRole="button" accessibilityLabel={t("WhatsApp mesajından doldur")}>
+            <Ionicons name="logo-whatsapp" size={22} color={C.pitch} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontWeight: "900", color: C.ink }}>{t("WhatsApp mesajından doldur")}</Text>
+              <Text style={{ fontSize: 11.5, color: C.faint, marginTop: 2 }}>{t("Gruba yazdığın mesajı yapıştır; gün, saat, saha, eksik ve ücret kendiliğinden gelsin")}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={C.faint} />
+          </TouchableOpacity>
+        )}
+        {mesaj.sonuc && !mesaj.sonuc.bos && (
+          <View style={st.mesajSonuc}>
+            <Ionicons name="checkmark-circle" size={16} color={C.pitch} />
+            <Text style={{ flex: 1, fontSize: 12, color: C.ink, lineHeight: 17 }}>
+              {t("Mesajdan dolduruldu: {p0}. Kontrol et; eksik kalanı aşağıda işaretli.", { p0: mesaj.sonuc.bulunan.join(", ") })}
+            </Text>
+          </View>
+        )}
         {ekip && (
           <View style={st.ekipBox}>
             <Text style={{ fontWeight: "900", fontSize: 14, color: C.turfText }}>{t("Üç adımda ekip uygulamada")}</Text>
@@ -572,11 +610,39 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         )}
         </View>
       </View>
+      <Modal visible={mesaj.acik} transparent animationType="slide" onRequestClose={() => setMesaj((m) => ({ ...m, acik: false }))}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }} activeOpacity={1} onPress={() => setMesaj((m) => ({ ...m, acik: false }))} />
+        <View style={st.mesajSayfa}>
+          <Text style={{ fontSize: 18, fontWeight: "900", color: C.ink }}>{t("WhatsApp mesajından doldur")}</Text>
+          <Text style={{ fontSize: 12.5, color: C.faint, marginTop: 4, lineHeight: 18 }}>{t("Örnek: \"Yarın 21:00 Çankaya Yıldız Halı Saha, 2 kişi eksik, 1 kaleci lazım, kişi başı 150 TL\"")}</Text>
+          <TextInput value={mesaj.metin} onChangeText={(x) => setMesaj((m) => ({ ...m, metin: x, sonuc: null }))} multiline autoFocus
+            placeholder={t("Mesajı buraya yapıştır")} placeholderTextColor={C.placeholder}
+            style={st.mesajKutu} textAlignVertical="top" testID="mesaj-kutu" />
+          {mesaj.sonuc && mesaj.sonuc.bos && (
+            <Text style={{ fontSize: 12, color: C.danger, marginTop: 6 }}>{t("Bu mesajdan ilan bilgisi çıkaramadım. Gün, saat ya da kaç kişi eksik olduğu yazıyor mu?")}</Text>
+          )}
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+            <TouchableOpacity onPress={panodanAl} style={[st.mesajBtn, { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line }]}>
+              <Ionicons name="clipboard-outline" size={16} color={C.ink} />
+              <Text style={{ fontWeight: "800", color: C.ink, fontSize: 13.5 }}>{t("Panodan yapıştır")}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity testID="mesaj-doldur" onPress={mesajUygula} disabled={!mesaj.metin.trim()} style={[st.mesajBtn, { backgroundColor: C.pitch, flex: 1.3, opacity: mesaj.metin.trim() ? 1 : 0.5 }]}>
+              <Ionicons name="flash" size={16} color="#fff" />
+              <Text style={{ fontWeight: "900", color: "#fff", fontSize: 13.5 }}>{t("Formu doldur")}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
 
 const mkSt = () => StyleSheet.create({
+  mesajKart: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, borderRadius: 16, padding: 14, marginBottom: 14 },
+  mesajSonuc: { flexDirection: "row", alignItems: "flex-start", gap: 8, backgroundColor: C.pitchSoft, borderRadius: 12, padding: 10, marginBottom: 14 },
+  mesajSayfa: { backgroundColor: C.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingBottom: Platform.OS === "ios" ? 34 : 22 },
+  mesajKutu: { minHeight: 120, maxHeight: 220, marginTop: 12, borderWidth: 1, borderColor: C.line, borderRadius: 14, padding: 12, fontSize: 14.5, color: C.ink, backgroundColor: C.chalk },
+  mesajBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 12, paddingVertical: 13 },
   header: {
     backgroundColor: C.turf, flexDirection: "row", alignItems: "center",
     paddingHorizontal: 14, paddingVertical: 12,
