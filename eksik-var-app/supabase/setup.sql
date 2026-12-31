@@ -1,6 +1,6 @@
 -- ============================================================================
 -- EKSİK VAR · Supabase kurulumu (şema + güvenlik)
--- Sıra: 1) bu dosya  2) seed_iller.sql
+-- Sıra: KURULUM_SIRASI.txt (1) bu dosya 2) seed_iller.sql 3) seed_sahalar.sql 4) göçler, listedeki sırayla)
 -- Supabase SQL Editor'e yapıştırıp çalıştırın. Yeniden çalıştırılabilir
 -- olacak şekilde yazılmıştır (drop/create if exists).
 --
@@ -655,14 +655,18 @@ begin
   if new.attendance is distinct from old.attendance or new.payment_status is distinct from old.payment_status then
     if to_regprocedure('public.guven_hesapla(uuid)') is not null then
       execute 'select public.guven_hesapla($1)' using new.user_id;
-    elsif new.attendance is distinct from old.attendance then
-      update public.users u set
-        events_joined  = s.j, no_show_count = s.n,
-        reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
-      from (select count(*) filter (where attendance = 'katildi') j,
-                   count(*) filter (where attendance = 'gelmedi') n
-              from public.participants where user_id = new.user_id) s
-      where u.id = new.user_id;
+    else
+      -- Sessiz kalma: güven puanı bu durumda NULL kalır, profilde deneyimli oyuncu "Yeni" görünür.
+      raise warning 'guven_hesapla kurulu değil: guven_puani güncellenmedi (KURULUM_SIRASI.txt: guven-vitrini.sql, guven-duzelt.sql)';
+      if new.attendance is distinct from old.attendance then
+        update public.users u set
+          events_joined  = s.j, no_show_count = s.n,
+          reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
+        from (select count(*) filter (where attendance = 'katildi') j,
+                     count(*) filter (where attendance = 'gelmedi') n
+                from public.participants where user_id = new.user_id) s
+        where u.id = new.user_id;
+      end if;
     end if;
   end if;
   return new;
@@ -2259,4 +2263,12 @@ begin
   end if;
 end $$;
 
--- Bitti. Sıradaki adımlar: seed_iller.sql, ardından chat-gizli.sql (chat kovası okuma kuralı)
+-- Kurulum sırası: bu dosya tek başına yetmez. Göçlerin tamamı ve sırası KURULUM_SIRASI.txt'te
+-- (yerelde: bash kur.sh --yerel <veritabani>; canlıda: önce envanter.sql ile eksikleri bulun).
+do $$ begin
+  if to_regprocedure('public.guven_hesapla(uuid)') is null or to_regprocedure('public.kisa_ad(text)') is null
+     or to_regprocedure('public.public_event(uuid)') is null then
+    raise warning 'Kurulum eksik: guven_hesapla / kisa_ad / public_event yok. KURULUM_SIRASI.txt''e göre sonraki göçleri çalıştırın.';
+  end if;
+end $$;
+-- Bitti.

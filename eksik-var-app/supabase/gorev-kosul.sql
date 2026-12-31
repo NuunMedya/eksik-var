@@ -13,6 +13,13 @@
 --   · Bir kerelik temizlik: işareti kapalı olduğu hâlde görevli atanmış maçlarda atama ve sohbet üyeliği kaldırılır.
 set search_path = public;
 
+-- Ön koşul (KURULUM_SIRASI.txt): eksikse hiçbir şey yazmadan durur.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = 'gorev_hakem') then
+    raise exception 'Önce gorev-arayan.sql çalıştırın (events.gorev_hakem yok)';
+  end if;
+end $$;
+
 -- Temiz kurulumda da çalışsın: hesap türü/onay sütunları canlı şemada var; yoksa eklenir (varsa dokunulmaz).
 -- İstemci bu sütunları yazamaz: setup.sql users için yalnız sayılı sütunlara update izni verir.
 alter table public.users add column if not exists hesap_turu text;
