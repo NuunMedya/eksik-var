@@ -211,6 +211,24 @@ begin
   insert into public.participants (event_id, user_id) values (ev, c);
   if (select status from public.events where id = ev) <> 'doldu' then raise exception 'son gerçek yer dolunca maç doldu olmadı'; end if;
   perform pg_temp.gec('kısmi ayrılmış yerde son gerçek boş yer dolunca maç ''doldu'' olur, teklif yeri korunur');
+
+  -- 11) kabul edilen teklif çift sayılmaz: 3 yer, 1 kadro + 1 teklif → kabul → 2/3 'acik' (Codex bulgusu, PR #47)
+  perform pg_temp.yonetici();
+  delete from public.participants where event_id = ev and user_id = c;   -- yine 1 kadro (Deniz) + 1 teklif (Gökhan)
+  if (select status || ' ' || filled_count || ' ' || public.yedek_teklif_sayisi(id) from public.events where id = ev) <> 'acik 1 1' then
+    raise exception 'kabul hazırlığı: %', (select status || ' ' || filled_count || ' ' || public.yedek_teklif_sayisi(id) from public.events where id = ev);
+  end if;
+  perform pg_temp.ol(g);
+  update public.applications set applicant_approved = true where event_id = ev and applicant_id = g;
+  perform pg_temp.yonetici();
+  if (select status || ' ' || filled_count || ' ' || public.yedek_teklif_sayisi(id) from public.events where id = ev) <> 'acik 2 0' then
+    raise exception 'kabul sonrası beklenen acik 2 0, gelen %', (select status || ' ' || filled_count || ' ' || public.yedek_teklif_sayisi(id) from public.events where id = ev);
+  end if;
+  perform pg_temp.ol(f);
+  v_s := pg_temp.hata_ne(format('insert into public.applications (event_id, applicant_id) values (%L, %L)', ev, f));
+  if v_s is not null then raise exception 'kabul sonrası boş yere başvuru reddedildi: %', v_s; end if;
+  perform pg_temp.yonetici();
+  perform pg_temp.gec('kabul edilen teklif çift sayılmaz: 1 kadro + 1 teklif → kabul → 2/3 açık, yeni başvuru kabul edilir');
 end $testler$;
 
 \echo '━━━ yedek listesi testleri geçti ━━━'

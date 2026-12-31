@@ -156,18 +156,23 @@ drop trigger if exists participant_yedek_durum on public.participants;
 create trigger participant_yedek_durum after insert on public.participants
   for each row execute function public.trg_participant_yedek_durum();
 
--- Teklif reddedildi / geri çekildi / süresi doldu → sıradaki yedek
+-- Teklif reddedildi / geri çekildi / süresi doldu → sıradaki yedek; kabul edildi → durum yeniden hesaplanır
 create or replace function public.trg_application_yedek_sonra() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if old.from_waitlist and old.status = 'beklemede' and new.status in ('iptal','reddedildi') then
     perform public.yedek_terfi(new.event_id);
+  elsif old.from_waitlist and old.status = 'beklemede' and new.status = 'onaylandi' then
+    -- kabul: kadro satırı BEFORE UPDATE içinde eklenirken teklif hâlâ 'beklemede' sayılıyordu (çift sayım);
+    -- başvuru 'onaylandi' olduktan sonra durum yeniden hesaplanır
+    perform public._yedek_durum(new.event_id);
   end if;
   return new;
 end $$;
 revoke execute on function public.trg_application_yedek_sonra() from public, anon;
 drop trigger if exists application_yedek_sonra on public.applications;
-create trigger application_yedek_sonra after update of status on public.applications
+-- "after update" ("of status" değil): kabulde status BEFORE tetikleyicide değişir, SET listesinde yoktur
+create trigger application_yedek_sonra after update on public.applications
   for each row execute function public.trg_application_yedek_sonra();
 
 -- Ayrılmış yer: onay anında kontrol. "application_party_guard" < "application_rezerv" < "application_update"
