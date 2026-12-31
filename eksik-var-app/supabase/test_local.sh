@@ -82,5 +82,26 @@ run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
 run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Hafta sonu alarm penceresi + Son çağrı: göç iki kez → setup.sql, eksik-alarmi.sql, mac-gunu.sql yeniden (ezilmemeli) → testler
+run alarm-hafta-sonu.sql > /dev/null 2>&1 && run alarm-hafta-sonu.sql > /dev/null 2>&1 && echo "✓ alarm-hafta-sonu.sql iki kez sorunsuz" || run alarm-hafta-sonu.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
+run mac-gunu.sql > /dev/null 2>&1 || run mac-gunu.sql
+run test/alarm_hafta_sonu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Göç anı: hafta içi penceresini kendisi değiştirmiş kişinin tercihi hafta sonuna geçer, varsayılandaki 08–24 alır
+GDB=eksikvar_hs_goc
+su postgres -c "dropdb --if-exists $GDB && createdb $GDB"
+g() { su postgres -c "psql -q -X -v ON_ERROR_STOP=1 -d $GDB -f '$PWD/$1'" > /dev/null 2>&1 || su postgres -c "psql -q -X -v ON_ERROR_STOP=1 -d $GDB -f '$PWD/$1'"; }
+g test/auth_stub.sql; g setup.sql; g seed_iller.sql; g eksik-alarmi.sql
+su postgres -c "psql -q -X -v ON_ERROR_STOP=1 -d $GDB -c \"insert into auth.users (phone, raw_user_meta_data) values ('+905329980001', '{\\\"full_name\\\":\\\"Ali Özel\\\",\\\"username\\\":\\\"hg_ozel\\\",\\\"city_id\\\":\\\"6\\\"}'), ('+905329980002', '{\\\"full_name\\\":\\\"Berk Varsayılan\\\",\\\"username\\\":\\\"hg_vars\\\",\\\"city_id\\\":\\\"6\\\"}'); update public.users set alarm_saat_bas = 20, alarm_saat_bit = 24 where username = 'hg_ozel';\""
+g alarm-hafta-sonu.sql; g alarm-hafta-sonu.sql
+[[ "$(su postgres -c "psql -X -tA -d $GDB -c \"select string_agg(username || '=' || alarm_hs_bas || '-' || alarm_hs_bit, ',' order by username) from public.users where username like 'hg_%'\"")" == "hg_ozel=20-24,hg_vars=8-24" ]] \
+  && echo "✓ göç anı: 20–24 seçenin hafta sonu da 20–24, varsayılandaki 08–24 (ikinci çalıştırma değiştirmez)" || { echo "✗ göç anı hafta sonu penceresi yanlış"; exit 1; }
+su postgres -c "dropdb --if-exists $GDB"
+# alarm_pencerede() dört dosyada birebir aynı olmalı (biri değişip ötekiler eski kalırsa yeniden çalıştırma kuralı değiştirir)
+pencere() { awk '/^create or replace function public.alarm_pencerede/,/^\$\$;/' "$1" | md5sum; }
+[[ "$(for f in setup.sql eksik-alarmi.sql mac-gunu.sql alarm-hafta-sonu.sql; do pencere $f; done | sort -u | wc -l)" == 1 ]] \
+  && [[ "$(pencere setup.sql)" != "$(printf '' | md5sum)" ]] \
+  && echo "✓ alarm_pencerede() setup / eksik-alarmi / mac-gunu / alarm-hafta-sonu'da aynı" || { echo "✗ alarm_pencerede() tanımları farklı"; exit 1; }
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh

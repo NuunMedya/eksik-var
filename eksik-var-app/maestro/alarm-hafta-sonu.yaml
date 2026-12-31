@@ -1,0 +1,16 @@
+# Ayarlar → Eksik Alarmı: hafta içi ve hafta sonu saat penceresi ayrı seçilir.
+# Ön koşul: Ayarlar ekranı açık, Eksik Alarmı açık, supabase/alarm-hafta-sonu.sql kurulu.
+# Çalıştırma: maestro test maestro/alarm-hafta-sonu.yaml
+appId: com.nuunmedya.eksikvar
+---
+- scrollUntilVisible:
+    element:
+      id: "alarm-saatler"
+- assertVisible:
+    id: "alarm-hi-17-24"
+- assertVisible:
+    id: "alarm-hs-8-24"
+- tapOn:
+    id: "alarm-hs-17-24"
+- tapOn:
+    id: "alarm-hs-8-24"

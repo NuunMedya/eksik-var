@@ -59,3 +59,4 @@ iptal-bildirim.sql
 teklif-koruma.sql
 gizlilik-sunucu.sql
 mac-gunu.sql               # eksik-alarmi.sql'den SONRA (eksik_alarm_yay alarm tercihlerini okur)
+alarm-hafta-sonu.sql       # eksik-alarmi.sql ve mac-gunu.sql'den SONRA (hafta sonu penceresi + Son çağrı)

@@ -113,6 +113,9 @@ const HATA_MESAJI = {
   gun_erken:            "Maç günü durumu maçtan 6 saat önce açılır",
   gun_gecti:            "Maç saati geçti — durum değiştirilemez",
   yerine_acilamaz:      "Kapasite dolu — eksik sayısı artırılamaz",
+  son_cagri_hakki_yok:  "Bu maç için duyuru hakkın bitti (2/2)",
+  son_cagri_erken:      "Tüm şehre duyuru maça 12 saat kala açılır",
+  son_cagri_bekle:      "Az önce duyuruldu · biraz sonra tekrar dene",
   BASVURU_YOK:          "Başvurun bulunamadı",
   teklif_takim_yetki:   "Bu takım adına teklif gönderemezsin",
   iletisim_kapali:      "Bu kişi gizlilik ayarı nedeniyle yalnızca kadrosundakilerden mesaj alıyor",
@@ -1183,6 +1186,15 @@ export default function LiveApp() {
         : r.alarm > 0 ? t("Eksik 1 arttı · yakındaki {p0} oyuncuya alarm gitti ⚡", { p0: r.alarm }) : t("Eksik 1 arttı · ilan yeniden açık"));
     } catch (e) { fail(e); throw e; }
   };
+  // "Tüm şehre duyur" (son çağrı): hata EventDetail'deki şeritte gösterilir, metin toast'ta
+  const sonCagriYap = async (evId) => {
+    try {
+      const r = await api.sendLastCall(evId);
+      await refreshEvents();
+      showToast(r.gonderilen > 0 ? t("Tüm şehre duyuruldu · {p0} oyuncuya bildirim gitti 📣", { p0: r.gonderilen })
+        : t("Duyuruldu · şu an bildirim alabilecek yeni oyuncu yok"));
+    } catch (e) { fail(e); throw e; }
+  };
   const respondNotif = async (n, answer) => {
     setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
     if (n.dbId) api.markNotifRead(n.dbId);
@@ -1409,7 +1421,7 @@ export default function LiveApp() {
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)} onLeaveWaitlist={leaveWaitlist}
                 onConfirmJoin={(appId) => confirmJoin(appId, { inline: true })} onWithdraw={(ev2) => withdrawApp(ev2)}
-                onSetGunDurumu={gunDurumuYaz} onYerineBul={yerineBirini}
+                onSetGunDurumu={gunDurumuYaz} onYerineBul={yerineBirini} onSonCagri={sonCagriYap}
                 onSwapToWaitlist={(ev2) => withdrawApp(ev2, { baslik: "Yer doldu", mesaj: "Başvurun geri çekilip yedek listesine yazılacaksın. Yer açılınca 2 saatlik onay teklifi gelir.", dugme: "Yedek ol", sonra: () => setWaitEvent(ev2) })}
                 similarEvents={benzerMaclar(activeEvent, events)} onSimilar={(ev2) => {
                   // İlçe varsa Arama ilçe + branşla açılır; ilçesiz maçta şehir adı metin aramasında eşleşmez → şehrin maç akışı (Ana sayfa)

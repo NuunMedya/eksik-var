@@ -34,15 +34,33 @@ alter table public.users add column if not exists alarm_saat_bit smallint not nu
 alter table public.users add column if not exists alarm_tum_il boolean not null default false;                    -- false = yalnız kendi ilçem
 grant update (alarm_gunler, alarm_saat_bas, alarm_saat_bit, alarm_tum_il) on public.users to authenticated;
 
+-- alarm_pencerede(kullanıcı, maç zamanı): Eksik Alarmı'nın gün + saat penceresi kuralı (maçın Türkiye saatiyle).
+-- Cumartesi/Pazar maçları alarm_hs_bas/bit (varsayılan 08–24, alarm-hafta-sonu.sql), diğer günler alarm_saat_bas/bit
+-- (varsayılan 17–24). Sütunlar to_jsonb ile okunur: göç sırası ne olursa olsun tanım ve çağıranlar derlenir; sütunu
+-- henüz olmayan kurulumda hafta sonu da hafta içi penceresini kullanır (eski davranış). AYNI tanım: setup.sql, eksik-alarmi.sql, mac-gunu.sql,
+-- alarm-hafta-sonu.sql (test_local.sh dördünün aynı olduğunu denetler).
+create or replace function public.alarm_pencerede(p_u public.users, p_tarih timestamptz)
+returns boolean language sql stable set search_path = pg_catalog as $$
+  with j as (select to_jsonb(p_u) as u),
+       y as (select extract(dow from p_tarih at time zone 'Europe/Istanbul')::int as gun,
+                    extract(hour from p_tarih at time zone 'Europe/Istanbul')::int as saat)
+  select (not (j.u ? 'alarm_gunler') or jsonb_typeof(j.u->'alarm_gunler') <> 'array'
+          or (j.u->'alarm_gunler') @> to_jsonb(y.gun))
+     and case when y.gun in (0, 6)
+              then y.saat >= coalesce((j.u->>'alarm_hs_bas')::int, (j.u->>'alarm_saat_bas')::int, 8)
+                   and y.saat <  coalesce((j.u->>'alarm_hs_bit')::int, (j.u->>'alarm_saat_bit')::int, 24)
+              else y.saat >= coalesce((j.u->>'alarm_saat_bas')::int, 17) and y.saat < coalesce((j.u->>'alarm_saat_bit')::int, 24) end
+    from j, y
+$$;
+
 -- Yeni ilan → eşleşen oyunculara bildirim (en çok 300 kişi, organizatör hariç)
 create or replace function public.trg_event_alarm() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
-  yerel timestamptz; gun int; saat int; ilce text; il text; mevki_metin text; n int := 0;
+  yerel timestamptz; ilce text; il text; mevki_metin text;
 begin
   if new.kind is distinct from 'oyuncu' or coalesce(new.needed_count, 0) <= 0 or new.status <> 'acik' then return new; end if;
   yerel := new.event_date at time zone 'Europe/Istanbul';
-  gun := extract(dow from yerel)::int; saat := extract(hour from yerel)::int;
   select d.name into ilce from public.districts d where d.id = new.district_id;
   select c.name into il from public.cities c where c.id = new.city_id;
   select string_agg(k || ' ' || v, ', ') into mevki_metin
@@ -64,8 +82,7 @@ begin
      and u.city_id = new.city_id
      and (u.alarm_tum_il or u.district_id is null or new.district_id is null or u.district_id = new.district_id)
      and (u.fav_cats = '[]'::jsonb or u.fav_cats @> to_jsonb(new.category_id))
-     and gun = any(u.alarm_gunler)
-     and saat >= u.alarm_saat_bas and saat < u.alarm_saat_bit
+     and public.alarm_pencerede(u, new.event_date)                -- gün + saat (hafta içi / hafta sonu penceresi)
      and (
        coalesce(new.needed_positions, '{}'::jsonb) = '{}'::jsonb
        or u.positions = '[]'::jsonb

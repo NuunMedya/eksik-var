@@ -68,10 +68,29 @@ begin
   return jsonb_build_object('durum', p_durum, 'gecikme', v_dk);
 end $$;
 
+-- alarm_pencerede(kullanıcı, maç zamanı): Eksik Alarmı'nın gün + saat penceresi kuralı (maçın Türkiye saatiyle).
+-- Cumartesi/Pazar maçları alarm_hs_bas/bit (varsayılan 08–24, alarm-hafta-sonu.sql), diğer günler alarm_saat_bas/bit
+-- (varsayılan 17–24). Sütunlar to_jsonb ile okunur: göç sırası ne olursa olsun tanım ve çağıranlar derlenir; sütunu
+-- henüz olmayan kurulumda hafta sonu da hafta içi penceresini kullanır (eski davranış). AYNI tanım: setup.sql, eksik-alarmi.sql, mac-gunu.sql,
+-- alarm-hafta-sonu.sql (test_local.sh dördünün aynı olduğunu denetler).
+create or replace function public.alarm_pencerede(p_u public.users, p_tarih timestamptz)
+returns boolean language sql stable set search_path = pg_catalog as $$
+  with j as (select to_jsonb(p_u) as u),
+       y as (select extract(dow from p_tarih at time zone 'Europe/Istanbul')::int as gun,
+                    extract(hour from p_tarih at time zone 'Europe/Istanbul')::int as saat)
+  select (not (j.u ? 'alarm_gunler') or jsonb_typeof(j.u->'alarm_gunler') <> 'array'
+          or (j.u->'alarm_gunler') @> to_jsonb(y.gun))
+     and case when y.gun in (0, 6)
+              then y.saat >= coalesce((j.u->>'alarm_hs_bas')::int, (j.u->>'alarm_saat_bas')::int, 8)
+                   and y.saat <  coalesce((j.u->>'alarm_hs_bit')::int, (j.u->>'alarm_saat_bit')::int, 24)
+              else y.saat >= coalesce((j.u->>'alarm_saat_bas')::int, 17) and y.saat < coalesce((j.u->>'alarm_saat_bit')::int, 24) end
+    from j, y
+$$;
+
 -- 3) Eksik alarmı (yeniden yayın) — eksik-alarmi.sql'deki eşleşme kuralıyla aynı; kadrodakiler ve hariç tutulan atlanır
 create or replace function public.eksik_alarm_yay(p_event uuid, p_haric uuid default null)
 returns int language plpgsql security definer set search_path = public as $$
-declare e record; yerel timestamptz; gun int; saat int; ilce text; il text; n int := 0;
+declare e record; yerel timestamptz; ilce text; il text; n int := 0;
 begin
   -- eksik-alarmi.sql kurulmamışsa (alarm tercih sütunları yok) sessizce 0 döner; eksik sayısı yine artmıştır
   if to_regprocedure('public.trg_event_alarm()') is null then return 0; end if;
@@ -82,7 +101,6 @@ begin
     return 0;
   end if;
   yerel := e.event_date at time zone 'Europe/Istanbul';
-  gun := extract(dow from yerel)::int; saat := extract(hour from yerel)::int;
   select d.name into ilce from public.districts d where d.id = e.district_id;
   select c.name into il from public.cities c where c.id = e.city_id;
   insert into public.notifications (user_id, type, title, body, data)
@@ -102,8 +120,7 @@ begin
      and u.city_id = e.city_id
      and (u.alarm_tum_il or u.district_id is null or e.district_id is null or u.district_id = e.district_id)
      and (u.fav_cats = '[]'::jsonb or u.fav_cats @> to_jsonb(e.category_id))
-     and gun = any(u.alarm_gunler)
-     and saat >= u.alarm_saat_bas and saat < u.alarm_saat_bit
+     and public.alarm_pencerede(u, e.event_date)                  -- gün + saat (hafta içi / hafta sonu penceresi)
      and (   -- eksik-alarmi.sql ile aynı mevki eşleşmesi: yalnız aranan mevkiye uyan (ya da mevki seçmemiş) oyuncu
        coalesce(e.needed_positions, '{}'::jsonb) = '{}'::jsonb
        or u.positions = '[]'::jsonb

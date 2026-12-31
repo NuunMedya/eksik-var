@@ -1,0 +1,16 @@
+# Son çağrı (maç detayı, organizatör) — maça 12 saatten az kalan, hâlâ eksik olan kendi ilanında şerit ve "Tüm şehre duyur".
+# Ön koşul: organizatör olarak, maçına <12 sa kalmış açık ilanının detayı açık (supabase/alarm-hafta-sonu.sql kurulu).
+# Çalıştırma: maestro test maestro/son-cagri.yaml
+appId: com.nuunmedya.eksikvar
+---
+- assertVisible:
+    id: "son-cagri-serit"
+- assertVisible:
+    id: "son-cagri-whatsapp"
+- tapOn:
+    id: "son-cagri-duyur"
+# Gönderildikten sonra şerit kalır (kadro dolana dek); ikinci dokunuş 30 dk boyunca pasif
+- assertVisible:
+    id: "son-cagri-serit"
+- assertNotVisible:
+    id: "son-cagri-hata"

@@ -60,9 +60,9 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and not exists (select 1 from information_schema.columns k
                                    where k.table_schema = 'public' and (
                                      (k.table_name = 'users' and k.column_name in ('guven_puani','kurucu','katilim_seri','odeme_pct','odeme_sayisi',
-                                        'hesap_turu','hesap_onay','alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','davet_sayisi')
+                                        'hesap_turu','hesap_onay','alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','davet_sayisi','alarm_hs_bas','alarm_hs_bit')
                                       and not has_column_privilege('authenticated', 'public.users', k.column_name, 'SELECT'))
-                                  or (k.table_name = 'users' and k.column_name in ('alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il')
+                                  or (k.table_name = 'users' and k.column_name in ('alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','alarm_hs_bas','alarm_hs_bit')
                                       and not has_column_privilege('authenticated', 'public.users', k.column_name, 'UPDATE'))
                                   or (k.table_name = 'events' and k.column_name in ('gorev_hakem','gorev_medya','total_cost')
                                       and not (has_column_privilege('authenticated', 'public.events', k.column_name, 'INSERT')
@@ -87,7 +87,11 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                                                                                  'iletisim_izinli() + my_waitlist_rank() + waitlist okuma kuralı'),
   (34, 'mac-gunu.sql',           exists (select 1 from fn where proname = 'set_match_day_status')
                                  and exists (select 1 from fn where proname = 'send_event_reminders' and def like '%mac_gunu%'),
-                                                                                                 'set_match_day_status() + send_event_reminders()')
+                                                                                                 'set_match_day_status() + send_event_reminders()'),
+  (35, 'alarm-hafta-sonu.sql',   exists (select 1 from kol where ad = 'users.alarm_hs_bas')
+                                 and exists (select 1 from fn where proname = 'alarm_son_cagri')
+                                 and exists (select 1 from fn where proname = 'trg_event_alarm' and def like '%alarm_pencerede%'),
+                                                                                                 'users.alarm_hs_bas + alarm_son_cagri() + hafta sonu penceresi')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;
