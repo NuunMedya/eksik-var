@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, StyleSheet,
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, bilgiSeridi, guestPositionOptions, hizliKatilim } from "../data";
+import { CATEGORIES, POSITIONS, GUNLER_UZUN, positionSlots, posLabel, posIcon, venueModeLabel, costModeLabel, teamLabel, VARMISIN_OPTIONS, PAYMENT_LABEL, paymentSummary, formatLabel, relInfo, eventPhase, basvuruGuven, seviyeUyumu, kalanYer, basvuruGruplari, onerilenBasvurular, timeAgo, bilgiSeridi, guestPositionOptions, hizliKatilim } from "../data";
 import { parseRoster } from "../roster";
 import { journeySteps, primaryActionFor, nextStepFor, applicationCardFor, yonelmeEki } from "../journey";
 import { Avatar, Stars, SquadDots, EksikBadge, BACK_ICON } from "../components";
@@ -13,7 +13,7 @@ import { gunDurumuAcik, orgGunKartiAcik, kadroDurumlari, durumEtiketi, GECIKME_D
 import SahaKart from "../components/SahaKart";
 
 export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = null, onUpdateNeeds = null, onStopSeries = null, paymentDetails = null, onSaveIban = null,
-  ev, apps, myApp, roster, onBack, onApply, onApprove, onReject, onGoChat, onAttendance, onDispute, onShare,
+  ev, apps, myApp, roster, onBack, onApply, onApprove, onApproveMany = null, onReject, onGoChat, onAttendance, onDispute, onShare,
   onEdit = () => {}, onRepeat = null, onCancel = () => {}, onLeave = () => {}, onRate = () => {}, rated = false, onOrganizer = () => {},
   onAcceptInvite = () => {}, onDeclineInvite = () => {}, onJoinWaitlist = () => {}, onLeaveWaitlist = () => {},
   availability = null, onAskAvailability = () => {}, onApplySuggested = () => {}, onAnswer = () => {},
@@ -53,6 +53,25 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   const [kilitBitis, setKilitBitis] = React.useState(null);  // çok hatalı denemede sunucu kilidi (ms)
   const [kodGonderiliyor, setKodGonderiliyor] = React.useState(false);
   const [simdi, setSimdi] = React.useState(Date.now());
+  // Başvuru kartı (organizatör): sekme, satır içi onay hatası, 5 sn geri alınabilir ret, toplu onay
+  const [sekme, setSekme] = React.useState("bekleyen");
+  const [hataIds, setHataIds] = React.useState([]);
+  const [redBekleyen, setRedBekleyen] = React.useState(null);   // { id, ad, sebep }
+  const [topluBusy, setTopluBusy] = React.useState(false);
+  const redRef = useRef(null);
+  const onRejectRef = useRef(onReject);
+  onRejectRef.current = onReject;
+  const redGonder = () => {
+    const r = redRef.current; if (!r) return;
+    clearTimeout(r.timer); redRef.current = null; setRedBekleyen(null);
+    onRejectRef.current(r.id, r.sebep);
+  };
+  const redZamanla = (r) => { clearTimeout(r.timer); r.timer = setTimeout(redGonder, 5000); redRef.current = r; setRedBekleyen({ id: r.id, ad: r.ad, sebep: r.sebep }); };
+  const redBaslat = (a) => { redGonder(); redZamanla({ id: a.id, ad: ((a.who && a.who.name) || "").split(" ")[0], sebep: null }); };
+  const redSebep = (sebep) => { const r = redRef.current; if (!r) return; r.sebep = r.sebep === sebep ? null : sebep; redZamanla(r); };
+  const redGeriAl = () => { const r = redRef.current; if (!r) return; clearTimeout(r.timer); redRef.current = null; setRedBekleyen(null); };
+  // Ekrandan çıkılırsa bekleyen ret hemen gönderilir (geri alma süresi yalnız ekrandayken)
+  React.useEffect(() => () => { const r = redRef.current; if (r) { clearTimeout(r.timer); redRef.current = null; onRejectRef.current(r.id, r.sebep); } }, []);
   React.useEffect(() => {
     if (!kilitBitis) return undefined;
     const id = setInterval(() => { const n = Date.now(); setSimdi(n); if (n >= kilitBitis) { setKilitBitis(null); setCodeErr(null); } }, 1000);
@@ -125,6 +144,16 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   const cat = CATEGORIES.find((c) => c.id === ev.cat);
   const remaining = ev.needed - ev.filled;
   const eventApps = apps.filter((a) => a.eventId === ev.id && a.who !== "me");
+  const kalan = kalanYer(ev);
+  const gruplar = basvuruGruplari(eventApps.filter((a) => !(redBekleyen && a.id === redBekleyen.id)));
+  const onerilen = ev.mine && !rakip && manageable && onApproveMany && phase === "acik" ? onerilenBasvurular(gruplar.bekleyen, kalan) : [];
+  const dikkatliVar = gruplar.bekleyen.some((a) => a.who && typeof a.who === "object" && basvuruGuven(a.who).dikkat);
+  const topluAl = async () => {
+    if (topluBusy || !onerilen.length) return;
+    setTopluBusy(true); setHataIds([]);
+    try { const bas = await onApproveMany(onerilen.map((a) => a.id)); setHataIds(Array.isArray(bas) ? bas : []); }
+    finally { setTopluBusy(false); }
+  };
 
   // Maç yolculuğu: şerit, sıradaki adım, faza göre tek ana düğme (src/journey.js)
   const steps = journeySteps(phase, rakip);
@@ -259,7 +288,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
         )}
       </View>
 
-      <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: (action && !kbOpen ? barH : 0) + 32 }}>
+      <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: ((action || onerilen.length > 0) && !kbOpen ? barH : 0) + 32 }}>
         <View style={{ flexDirection: "row", backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.line, paddingVertical: 12, alignItems: "stretch" }}>
           {bilgiSeridi(ev).map(([icon, label, text], i) => (
             <View key={label} testID={"serit-" + label} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, borderLeftWidth: i === 0 ? 0 : 1, borderLeftColor: C.line }}>
@@ -1081,9 +1110,16 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
         )}
 
         {ev.mine && (
-          <View style={st.card}>
-            <TouchableOpacity onPress={() => setOpenApps((o) => !o)} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <Text style={st.cardTitle}>{rakip ? "RAKİP TEKLİFLERİ" : "BAŞVURULAR"} ({eventApps.length})</Text>
+          <View style={st.card} testID="basvuru-karti">
+            <TouchableOpacity onPress={() => setOpenApps((o) => !o)} accessibilityRole="button" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <Text style={[st.cardTitle, { flex: 1 }]}>
+                {rakip ? t("RAKİP TEKLİFLERİ") : t("BAŞVURULAR")}{gruplar.bekleyen.length > 0 ? ` · ${gruplar.bekleyen.length} ${t("BEKLİYOR")}` : ` (${eventApps.length})`}
+              </Text>
+              {!rakip && manageable && (
+                <View style={{ backgroundColor: kalan > 0 ? C.pitchSoft : C.chalk, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: "900", color: kalan > 0 ? C.turfText : C.faint }}>{kalan > 0 ? t("{p0} yer kaldı", { p0: kalan }) : t("Kadro dolu")}</Text>
+                </View>
+              )}
               <Ionicons name={openApps ? "chevron-up" : "chevron-down"} size={16} color={C.faint} />
             </TouchableOpacity>
             {!rakip && ev.hizli && (
@@ -1093,75 +1129,118 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
               </View>
             )}
             {openApps && eventApps.length === 0 && (
-              <Text style={{ color: C.faint, fontSize: 13, marginTop: 6 }}>
-                {rakip ? "Henüz teklif yok — ilan yayında, rakip takımlar burada listelenecek." : "Henüz başvuru yok — talep yayında, gelenler burada listelenecek."}
-              </Text>
-            )}
-            {openApps && eventApps.map((a) => (
-              <View key={a.id} style={st.appRow}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                  <Avatar name={a.who.name} size={38} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontWeight: "800", fontSize: 13, color: C.ink }}>{rakip ? `${teamLabel(a.who)} · ${a.who.name.split(" ")[0]}` : a.who.name}</Text>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2, flexWrap: "wrap" }}>
-                      <Stars value={a.who.rating} size={11} />
-                      <Text style={{ fontSize: 11, color: C.faint }}>{a.who.rating}</Text>
-                      {a.who.rel < 85 ? (
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                          <Ionicons name="warning" size={11} color={C.kit} />
-                          <Text style={{ fontSize: 11, fontWeight: "800", color: C.kit }}>
-                            {relInfo(a.who).text} güvenilirlik
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                          <Ionicons name="shield-checkmark" size={11} color={C.pitch} />
-                          <Text style={{ fontSize: 11, fontWeight: "700", color: C.pitch }}>{relInfo(a.who).text}</Text>
-                        </View>
-                      )}
-                    </View>
-                  </View>
-                </View>
-                {a.position && (
-                  <View style={{ flexDirection: "row", marginTop: 6 }}>
-                    <View style={st.posChip}><Text style={{ fontSize: 12, fontWeight: "800", color: C.ink }}>{posIcon(a.position)} {posLabel(a.position)}</Text></View>
-                  </View>
-                )}
-                <Text style={st.note}>"{a.note}"</Text>
-                {a.status === "beklemede" && (
-                  <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-                    <TouchableOpacity testID={`basvuru-onayla-${a.id}`} accessibilityRole="button" disabled={onaylanan === a.id}
-                      onPress={() => { if (onaylanan) return; setOnaylanan(a.id); Promise.resolve(onApprove(a.id)).finally(() => setOnaylanan(null)); }}
-                      style={[st.btn, { backgroundColor: C.pitch }, onaylanan === a.id && { flexDirection: "row", justifyContent: "center", gap: 6, opacity: 0.7 }]}>
-                      {onaylanan === a.id && <ActivityIndicator size="small" color="#fff" />}
-                      <Text style={st.btnText}>{rakip ? t("Onayla") : t("Kadroya al")}</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => onReject(a.id)} style={[st.btn, st.btnGhost]}>
-                      <Text style={[st.btnText, { color: C.faint }]}>{t("Reddet")}</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-                {a.status === "orgBekliyor" && (
-                  <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit, marginTop: 8 }}>
-                    {a.fromWaitlist ? `Yer teklif edildi · ${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…` : a.invited ? `Davet ettin · ${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…` : `${a.who.name.split(" ")[0]}'ın cevabı bekleniyor…`}
-                  </Text>
-                )}
-                {a.status === "onaylandi" && (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 8 }}>
-                    <Ionicons name="checkmark" size={14} color={C.pitch} />
-                    <Text style={{ fontSize: 12, fontWeight: "900", color: C.pitch }}>
-                      {t("Kadroda — grup sohbetine eklendi")}
-                    </Text>
-                  </View>
-                )}
-                {a.status === "reddedildi" && (
-                  <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 8 }}>{t("Reddedildi")}</Text>
-                )}
-                {a.status === "iptal" && (
-                  <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 8 }}>{t("Başvurusunu geri çekti")}</Text>
+              <View>
+                <Text style={{ color: C.faint, fontSize: 13, marginTop: 6 }}>
+                  {rakip ? t("Henüz teklif yok — ilan yayında, rakip takımlar burada listelenecek.") : t("Henüz başvuru yok — talep yayında, gelenler burada listelenecek.")}
+                </Text>
+                {manageable && (
+                  <TouchableOpacity testID="basvuru-bos-paylas" onPress={() => (rakip ? onShare(ev) : paylasSec())} accessibilityRole="button"
+                    style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", backgroundColor: C.pitchSoft, borderRadius: 999, paddingHorizontal: 14, minHeight: 36, marginTop: 10 }}>
+                    <Ionicons name="share-social-outline" size={14} color={C.turfText} />
+                    <Text style={{ fontSize: 13, fontWeight: "800", color: C.turfText }}>{t("Paylaş")}</Text>
+                  </TouchableOpacity>
                 )}
               </View>
-            ))}
+            )}
+            {openApps && eventApps.length > 0 && (
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 12, marginBottom: 2 }}>
+                {[["bekleyen", t("Bekleyen")], ["kadroda", rakip ? t("Onaylı") : t("Kadroda")], ["diger", t("Diğer")]].map(([k, l]) => {
+                  const on = sekme === k;
+                  return (
+                    <TouchableOpacity key={k} testID={`basvuru-sekme-${k}`} onPress={() => setSekme(k)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+                      style={{ minHeight: 36, justifyContent: "center", paddingHorizontal: 13, borderRadius: 999, borderWidth: 1, borderColor: on ? C.chipOn : C.line, backgroundColor: on ? C.chipOn : "transparent" }}>
+                      <Text style={{ fontSize: 13, fontWeight: "800", color: on ? C.chipOnText : C.faint }}>{l} ({gruplar[k].length})</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+            {openApps && eventApps.length > 0 && gruplar[sekme].length === 0 && (
+              <Text style={{ color: C.faint, fontSize: 13, marginTop: 10 }}>
+                {sekme === "bekleyen" ? t("Bekleyen başvuru yok.") : sekme === "kadroda" ? t("Henüz kimseyi onaylamadın.") : t("Burada başvuru yok.")}
+              </Text>
+            )}
+            {openApps && gruplar[sekme].map((a) => {
+              const who = a.who || {};
+              const g = basvuruGuven(who);
+              const sv = rakip ? null : seviyeUyumu(who, ev);
+              const not = (a.note || "").trim();
+              const bekliyor = a.status === "beklemede";
+              const yerYok = !rakip && kalan <= 0;
+              const ad = rakip ? `${teamLabel(who)} · ${(who.name || "").split(" ")[0]}` : who.name;
+              const onayla = () => {
+                if (onaylanan || yerYok) return;
+                setOnaylanan(a.id); setHataIds((h) => h.filter((x) => x !== a.id));
+                Promise.resolve(onApprove(a.id)).then((ok) => { if (ok === false) setHataIds((h) => [...h, a.id]); }).finally(() => setOnaylanan(null));
+              };
+              return (
+                <View key={a.id} style={st.appRow} testID={`basvuru-satir-${a.id}`}>
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <TouchableOpacity onPress={() => onOpenUser(who)} activeOpacity={0.7} accessibilityRole="button"
+                      accessibilityLabel={`${ad}, ${g.text}${sv ? ", " + sv.text : ""}`} style={{ flex: 1, flexDirection: "row", gap: 10 }}>
+                      <Avatar name={who.name || "?"} uri={who.avatar} size={44} />
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <Text numberOfLines={1} style={{ flexShrink: 1, fontWeight: "800", fontSize: 14, color: C.ink }}>{ad}</Text>
+                          <Ionicons name="chevron-forward" size={13} color={C.faint} />
+                          <View style={{ flex: 1 }} />
+                          {a.createdAt && <Text style={{ fontSize: 11, color: C.faint }}>{timeAgo(a.createdAt, simdi)}</Text>}
+                        </View>
+                        <View testID={`basvuru-guven-${g.tur}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", backgroundColor: g.zemin, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, marginTop: 4, maxWidth: "100%" }}>
+                          <Ionicons name={g.simge} size={11} color={g.renk} />
+                          <Text style={{ flexShrink: 1, fontSize: 11.5, fontWeight: "800", color: g.renk }}>{g.text}</Text>
+                        </View>
+                        {(a.position || sv) && (
+                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+                            {a.position && <View style={st.miniChip}><Text style={{ fontSize: 11.5, fontWeight: "800", color: C.ink }}>{posIcon(a.position)} {posLabel(a.position)}</Text></View>}
+                            {sv && <View style={st.miniChip}><Text style={{ fontSize: 11.5, fontWeight: "800", color: sv.uyumlu ? C.pitch : C.faint }}>{sv.text}</Text></View>}
+                          </View>
+                        )}
+                        {!!not && <Text style={st.note}>{`"${not}"`}</Text>}
+                      </View>
+                    </TouchableOpacity>
+                    {bekliyor && (
+                      <View style={{ gap: 8 }}>
+                        <TouchableOpacity testID={`basvuru-onayla-${a.id}`} accessibilityRole="button" accessibilityLabel={rakip ? t("Onayla") : t("Kadroya al")}
+                          disabled={onaylanan === a.id || yerYok} accessibilityState={{ disabled: yerYok, busy: onaylanan === a.id }} onPress={onayla}
+                          style={[st.kararBtn, { backgroundColor: C.pitchBtn }, (yerYok || onaylanan === a.id) && { opacity: 0.4 }]}>
+                          {onaylanan === a.id ? <ActivityIndicator size="small" color={C.pitchBtnText} /> : <Ionicons name="checkmark" size={22} color={C.pitchBtnText} />}
+                        </TouchableOpacity>
+                        <TouchableOpacity testID={`basvuru-reddet-${a.id}`} accessibilityRole="button" accessibilityLabel={t("Reddet")} onPress={() => redBaslat(a)}
+                          style={[st.kararBtn, { borderWidth: 1, borderColor: C.line }]}>
+                          <Ionicons name="close" size={22} color={C.faint} />
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                  {bekliyor && yerYok && <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 8 }}>{t("Yer kalmadı · eksik sayısını artırırsan onaylayabilirsin")}</Text>}
+                  {bekliyor && hataIds.includes(a.id) && (
+                    <TouchableOpacity onPress={onayla} accessibilityRole="button" style={{ marginTop: 8 }}>
+                      <Text style={{ fontSize: 12, fontWeight: "800", color: C.danger }}>{t("Kadroya alınamadı · Tekrar dene")}</Text>
+                    </TouchableOpacity>
+                  )}
+                  {a.status === "orgBekliyor" && (
+                    <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit, marginTop: 8 }}>
+                      {a.fromWaitlist ? `Yer teklif edildi · ${(who.name || "").split(" ")[0]}'ın cevabı bekleniyor…` : a.invited ? `Davet ettin · ${(who.name || "").split(" ")[0]}'ın cevabı bekleniyor…` : `${(who.name || "").split(" ")[0]}'ın cevabı bekleniyor…`}
+                    </Text>
+                  )}
+                  {a.status === "onaylandi" && (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 8 }}>
+                      <Ionicons name="checkmark" size={14} color={C.pitch} />
+                      <Text style={{ fontSize: 12, fontWeight: "900", color: C.pitch }}>
+                        {t("Kadroda — grup sohbetine eklendi")}
+                      </Text>
+                    </View>
+                  )}
+                  {a.status === "reddedildi" && (
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 8 }}>{t("Reddedildi")}</Text>
+                  )}
+                  {a.status === "iptal" && (
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 8 }}>{t("Başvurusunu geri çekti")}</Text>
+                  )}
+                </View>
+              );
+            })}
           </View>
         )}
         {manageable && (
@@ -1224,8 +1303,21 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
         </Modal>
       )}
 
-      {action && !kbOpen && (
+      {(action || onerilen.length > 0) && !kbOpen && (
         <View style={st.bottomBar} onLayout={(e) => setBarH(e.nativeEvent.layout.height)}>
+          {onerilen.length > 0 ? (
+            <View>
+              <TouchableOpacity testID="basvuru-onerilen-al" onPress={topluAl} disabled={topluBusy} activeOpacity={0.9} accessibilityRole="button" accessibilityState={{ busy: topluBusy }}
+                style={[st.cta, { backgroundColor: C.pitchBtn, flexDirection: "row", justifyContent: "center", gap: 8 }, topluBusy && { opacity: 0.8 }]}>
+                {topluBusy && <ActivityIndicator size="small" color={C.pitchBtnText} />}
+                <Text style={[st.ctaText, { color: C.pitchBtnText }]}>{topluBusy ? t("Kadroya alınıyor…") : t("Önerilen {p0} kişiyi kadroya al", { p0: onerilen.length })}</Text>
+              </TouchableOpacity>
+              <Text numberOfLines={2} style={{ textAlign: "center", fontSize: 12, color: C.faint, marginTop: 7 }}>
+                {onerilen.map((a) => (a.who.name || "").split(" ")[0]).join(", ")}{dikkatliVar ? " · ⚠ " + t("işaretliler önerilmez") : ""}
+              </Text>
+            </View>
+          ) : (
+          <>
           {action.kind === "invite" && (
             <Text style={{ textAlign: "center", fontSize: 13, fontWeight: "800", color: action.offer ? C.kit : C.turfText, marginBottom: 8 }}>
               {action.offer
@@ -1283,6 +1375,31 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
               </TouchableOpacity>
             )}
           </View>
+          </>
+          )}
+        </View>
+      )}
+      {redBekleyen && (
+        <View testID="basvuru-red-toast" style={{ position: "absolute", left: 16, right: 16, bottom: ((action || onerilen.length > 0) && !kbOpen ? barH : 0) + 12, backgroundColor: C.ink, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, fontWeight: "800", color: C.surface }}>
+              {t("{p0} reddedildi", { p0: redBekleyen.ad || t("Başvuru") })}{redBekleyen.sebep ? ` · “${t(redBekleyen.sebep)}”` : ""}
+            </Text>
+            <TouchableOpacity testID="basvuru-red-geri-al" onPress={redGeriAl} accessibilityRole="button" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <Text style={{ fontSize: 14, fontWeight: "900", color: C.pitchSoft, textDecorationLine: "underline" }}>{t("Geri al")}</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={{ flexDirection: "row", gap: 6, marginTop: 8 }}>
+            {["Kadro doldu", "Seviye uymadı"].map((sb) => {
+              const on = redBekleyen.sebep === sb;
+              return (
+                <TouchableOpacity key={sb} onPress={() => redSebep(sb)} accessibilityRole="button" accessibilityState={{ selected: on }}
+                  style={{ borderRadius: 999, borderWidth: 1, borderColor: on ? C.pitchSoft : C.faint, backgroundColor: on ? C.pitchSoft : "transparent", paddingHorizontal: 10, minHeight: 30, justifyContent: "center" }}>
+                  <Text style={{ fontSize: 12, fontWeight: "800", color: on ? C.ink : C.surface }}>{t(sb)}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
       )}
       {promptEl}
@@ -1309,6 +1426,8 @@ const mkSt = () => StyleSheet.create({
   legend: { flexDirection: "row", alignItems: "center", gap: 4 },
   legendText: { fontSize: 11, fontWeight: "600", color: C.faint },
   dot: { width: 10, height: 10, borderRadius: 5 },
+  miniChip: { backgroundColor: C.chalk, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  kararBtn: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   appRow: { borderWidth: 1, borderColor: C.line, borderRadius: 14, padding: 12, marginTop: 10 },
   note: {
     backgroundColor: C.chalk, borderRadius: 10, padding: 10, marginTop: 8,

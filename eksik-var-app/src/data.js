@@ -877,6 +877,47 @@ export function guvenInfo(u) {
 }
 export const relColor = (u) => { const r = relInfo(u); return r.isNew ? C.faint : r.pct < 85 ? C.kit : C.pitch; };
 
+/* ---------- başvuru kartı (organizatör) ----------
+   Tek güven şeridi: profildeki 'Güven puanı' ile aynı sayı (guvenInfo). Puansız oyuncuya yıldız/0 gösterilmez. */
+export function basvuruGuven(u) {
+  const w = u || {};
+  const g = guvenInfo(w), r = relInfo(w);
+  const mac = r.matches != null ? `${r.matches} ${t("maç")}` : null;
+  const gelmedi = Number(w.noShow || 0);
+  const gelmediText = gelmedi > 0 ? `${gelmedi} ${t("kez gelmedi")}` : null;
+  const yildiz = Number(w.count || 0) > 0 && Number(w.rating || 0) > 0 ? `★${Number(w.rating).toFixed(1)}` : null;
+  const parca = (a) => a.filter(Boolean).join(" · ");
+  if (g.isNew) return { tur: "yeni", dikkat: false, renk: C.kit, zemin: C.kitSoft, simge: "leaf-outline", text: parca([t("Yeni oyuncu"), mac, gelmediText]) };
+  if (g.etiket === "Dikkat") return { tur: "dikkat", dikkat: true, renk: C.danger, zemin: g.zemin, simge: "warning", text: parca([`${g.puan} ${t("Dikkat")}`, gelmediText, mac]) };
+  return { tur: "guvenilir", dikkat: false, renk: g.renk, zemin: g.zemin, simge: "shield-checkmark", text: parca([`${g.puan} ${t(g.etiket)}`, mac, yildiz]) };
+}
+const SEVIYE_SIRA = { "Başlangıç": 1, "Orta": 2, "İleri": 3 };
+// Oyuncunun (branşa özel, yoksa genel) seviyesi ile maçın seviyesi. Seviyesi yoksa null.
+export function seviyeUyumu(u, ev) {
+  const oyuncu = (u && u.catLevels && ev && u.catLevels[ev.cat]) || (u && u.level);
+  if (!SEVIYE_SIRA[oyuncu]) return null;
+  const mac = ev && ev.level;
+  if (!SEVIYE_SIRA[mac]) return { uyumlu: null, text: `${t("Seviye")}: ${t(oyuncu)}` };
+  if (oyuncu === mac) return { uyumlu: true, text: `${t("Seviye uyumlu")} · ${t(mac)}` };
+  return { uyumlu: false, text: `${t("Seviye")}: ${t(oyuncu)} (${t("maç")}: ${t(mac)})` };
+}
+export const kalanYer = (ev) => Math.max(0, Number((ev && ev.needed) || 0) - Number((ev && ev.filled) || 0));
+// Bekleyen (en eski önce) · Kadroda · Diğer (karşı taraf bekleniyor, reddedildi, geri çekti)
+export function basvuruGruplari(apps) {
+  const zaman = (a) => (a.createdAt ? new Date(a.createdAt).getTime() : 0);
+  const liste = apps || [];
+  return {
+    bekleyen: liste.filter((a) => a.status === "beklemede").sort((x, y) => zaman(x) - zaman(y)),
+    kadroda: liste.filter((a) => a.status === "onaylandi"),
+    diger: liste.filter((a) => a.status !== "beklemede" && a.status !== "onaylandi"),
+  };
+}
+// Toplu onay önerisi: en eski bekleyenlerden kalan yer kadar; ⚠ (Dikkat) işaretliler önerilmez
+export function onerilenBasvurular(bekleyen, kalan) {
+  const n = Math.max(0, Number(kalan) || 0);
+  return (bekleyen || []).filter((a) => a.who && typeof a.who === "object" && !basvuruGuven(a.who).dikkat).slice(0, n);
+}
+
 export function buildTeamInvite(ev, user) {
   return [
     `⚽ Ekibimizi Eksik Var'a taşıyorum: "${ev.title}"`,

@@ -830,4 +830,38 @@ t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () =>
   assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
   assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
 });
+t("basvuruGuven: profildeki güven puanıyla aynı sayı; yeni oyuncuya yıldız/0 yok", () => {
+  const guvenilir = { guven: 92, joined: 17, noShow: 1, rating: 4.7, count: 9 };
+  const g = d.basvuruGuven(guvenilir);
+  assert.equal(g.tur, "guvenilir"); assert.equal(g.dikkat, false);
+  assert.ok(g.text.startsWith(String(d.guvenInfo(guvenilir).puan) + " Çok güvenilir"), g.text);   // ProfileScreen ile aynı kaynak
+  assert.ok(g.text.includes("18 maç") && g.text.includes("★4.7"), g.text);
+  const yeni = d.basvuruGuven({ guven: null, joined: 1, noShow: 0, rating: 0, count: 0 });
+  assert.equal(yeni.tur, "yeni"); assert.equal(yeni.text, "Yeni oyuncu · 1 maç"); assert.ok(!yeni.text.includes("★") && !yeni.text.includes("0 ("));
+  const dikkat = d.basvuruGuven({ guven: 64, joined: 7, noShow: 2 });
+  assert.equal(dikkat.tur, "dikkat"); assert.equal(dikkat.dikkat, true); assert.equal(dikkat.text, "64 Dikkat · 2 kez gelmedi · 9 maç");
+  assert.equal(d.basvuruGuven({ guven: 80, joined: 10, noShow: 0, rating: 0, count: 0 }).text, "80 Güvenilir · 10 maç");   // puansızsa yıldız yok
+});
+t("seviyeUyumu: branş seviyesi öncelikli, maç farketmezse nötr", () => {
+  assert.deepEqual(d.seviyeUyumu({ level: "Orta" }, { cat: 1, level: "Orta" }), { uyumlu: true, text: "Seviye uyumlu · Orta" });
+  assert.equal(d.seviyeUyumu({ level: "Orta", catLevels: { 1: "İleri" } }, { cat: 1, level: "Orta" }).text, "Seviye: İleri (maç: Orta)");
+  assert.equal(d.seviyeUyumu({ level: "Orta" }, { cat: 1, level: "Farketmez" }).uyumlu, null);
+  assert.equal(d.seviyeUyumu({ level: "Farketmez" }, { cat: 1, level: "Orta" }), null);
+});
+t("basvuruGruplari / onerilenBasvurular: en eski bekleyen önce, ⚠ önerilmez, kalan yer kadar", () => {
+  const u = (guven) => ({ guven, joined: 10, noShow: 0 });
+  const apps = [
+    { id: "c", status: "beklemede", createdAt: "2026-12-31T12:00:00Z", who: u(95) },
+    { id: "a", status: "beklemede", createdAt: "2026-12-31T10:00:00Z", who: u(60) },
+    { id: "b", status: "beklemede", createdAt: "2026-12-31T11:00:00Z", who: u(88) },
+    { id: "k", status: "onaylandi", who: u(90) }, { id: "r", status: "reddedildi", who: u(90) }, { id: "o", status: "orgBekliyor", who: u(90) },
+  ];
+  const g = d.basvuruGruplari(apps);
+  assert.deepEqual(g.bekleyen.map((x) => x.id), ["a", "b", "c"]);
+  assert.deepEqual(g.kadroda.map((x) => x.id), ["k"]); assert.deepEqual(g.diger.map((x) => x.id), ["r", "o"]);
+  assert.deepEqual(d.onerilenBasvurular(g.bekleyen, 2).map((x) => x.id), ["b", "c"]);
+  assert.deepEqual(d.onerilenBasvurular(g.bekleyen, 1).map((x) => x.id), ["b"]);
+  assert.deepEqual(d.onerilenBasvurular(g.bekleyen, 0), []);
+  assert.equal(d.kalanYer({ needed: 3, filled: 1 }), 2); assert.equal(d.kalanYer({ needed: 2, filled: 3 }), 0);
+});
 console.log(`\n${n} test geçti`);
