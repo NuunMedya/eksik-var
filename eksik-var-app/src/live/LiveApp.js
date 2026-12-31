@@ -27,6 +27,12 @@ import * as api from "./api";
 import { DEFAULT_SPONSORS } from "../sponsors";
 import { cloneForRepeat, CATEGORIES, lastOwnPrice, POSITIONS, GUNLER, LEVELS } from "../data";
 import { yanitDurumu, bildirimOlayi, macGunuHatirlatma } from "../bildirim";
+import { kayitSonucu, degisenMaclar } from "../degisiklik";
+// Son 24 saatte saati/sahası değişen maçlara "Değişti" rozeti (bildirimdeki yapısal farktan)
+const degisenleIsaretle = (events, notifs) => {
+  const m = degisenMaclar(notifs);
+  return Object.keys(m).length ? events.map((e) => (m[e.id] ? { ...e, degisti: true } : e)) : events;
+};
 import * as ImagePicker from "expo-image-picker";
 import { ilceleri } from "../trIlIlce";
 import PostComposer from "../screens/PostComposer";
@@ -1083,7 +1089,19 @@ export default function LiveApp() {
     // eksik arttıysa sunucu ilanı yeniden açar ve eksik alarmını yayar (supabase/eksik-duzenle.sql)
     const once = events.find((e) => e.id === id);
     const artti = !!once && once.kind !== "rakip" && Number(f.needed) > Number(once.needed);
-    try { await api.updateEvent(id, f); await Promise.all([refreshEvents(), refreshChats()]); showToast(artti ? t("Kaydedildi · ilan yeniden duyuruldu") : t("Değişiklikler kaydedildi · kadroya duyuruldu")); setView({ name: "event", id }); }
+    try {
+      const sonuc = kayitSonucu(await api.updateEvent(id, f));
+      await Promise.all([refreshEvents(), refreshChats()]);
+      setView({ name: "event", id });
+      if (sonuc.tekrar) {
+        // Kayıt tamam, bildirim gitmedi: fark sunucuda bekliyor, tekrar gönderilebilir
+        Alert.alert(t("Kaydedildi ama bildirim gönderilemedi"), t("Değişiklikler kaydedildi. Kadroya haber vermek için tekrar gönder."),
+          [{ text: t("Sonra"), style: "cancel" }, { text: t("Tekrar gönder"), onPress: async () => {
+            const r = kayitSonucu(await api.notifyEventUpdate(id));
+            showToast(t(r.tekrar ? "Bildirim yine gönderilemedi" : r.metin.replace(/^Kaydedildi · /, "")));
+          } }]);
+      } else showToast(artti && !/kişiye duyuruldu/.test(sonuc.metin) ? t("Kaydedildi · ilan yeniden duyuruldu") : t(sonuc.metin));
+    }
     catch (e) { fail(e); }
     finally { creatingRef.current = false; }
   };
@@ -1376,7 +1394,7 @@ export default function LiveApp() {
       <SafeAreaView edges={["left", "right", "bottom"]} style={{ flex: 1, backgroundColor: C.surface }}>
         <View style={{ flex: 1, backgroundColor: C.chalk }}>
           {tab === "home" && !ustEkran && view.name !== "event" && (
-            <HomeScreen user={user} events={events} onOpen={(id) => setView({ name: "event", id })}
+            <HomeScreen user={user} events={degisenleIsaretle(events, notifs)} onOpen={(id) => setView({ name: "event", id })}
               onAttendance={(id) => setView({ name: "attendance", id })} onChangeCity={changeCity}
               onNotifications={() => setView({ name: "notifications" })} unreadCount={unreadNotifs} blockedIds={blocked.map((b) => b.id)}
               onCreate={() => setView({ name: "create" })} onCreateRakip={() => setView({ name: "create", preset: "rakip" })} onBringTeam={() => setView({ name: "create", preset: "ekip" })} loading={loading} offline={offline}
@@ -1474,7 +1492,7 @@ export default function LiveApp() {
             <View style={StyleSheet.absoluteFill}>
               <CreateScreen user={user} preset={view.preset || null} lastPrice={view.id ? null : lastOwnPrice(events)} initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => { slotRef.current = null; setView(view.id ? { name: "event", id: view.id } : { name: "root" }); }}
-                onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))}
+                onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))} onAudience={(id) => api.eventUpdateAudience(id)}
                 onListVenues={(city, cat, q) => api.listVenues(city, cat, q)}
                 onAddVenue={(city, cat, name, lat, lng) => api.addVenue(meId, city, cat, name, lat, lng)} />
             </View>

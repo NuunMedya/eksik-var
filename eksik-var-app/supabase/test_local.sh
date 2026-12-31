@@ -103,6 +103,10 @@ run test/web_varim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run posts-guncelle-mvp.sql > /dev/null 2>&1 && run posts-guncelle-mvp.sql > /dev/null 2>&1 && echo "✓ posts-guncelle-mvp.sql iki kez sorunsuz" || run posts-guncelle-mvp.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run test/posts_mvp_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Düzenleme bildirimi: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (ezilmemeli) → testler
+run duzenleme-bildirim.sql > /dev/null 2>&1 && run duzenleme-bildirim.sql > /dev/null 2>&1 && echo "✓ duzenleme-bildirim.sql iki kez sorunsuz" || run duzenleme-bildirim.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/duzenleme_bildirim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Yedek listesi terfisi + eksik RPC'ler: göç iki kez → setup.sql ve hizli-katilim.sql yeniden (yedek dalı ezilmemeli) → testler
 run yedek-terfi.sql > /dev/null 2>&1 && run yedek-terfi.sql > /dev/null 2>&1 && echo "✓ yedek-terfi.sql iki kez sorunsuz" || run yedek-terfi.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
