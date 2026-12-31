@@ -87,7 +87,13 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                                                                                  'iletisim_izinli() + my_waitlist_rank() + waitlist okuma kuralı'),
   (34, 'mac-gunu.sql',           exists (select 1 from fn where proname = 'set_match_day_status')
                                  and exists (select 1 from fn where proname = 'send_event_reminders' and def like '%mac_gunu%'),
-                                                                                                 'set_match_day_status() + send_event_reminders()')
+                                                                                                 'set_match_day_status() + send_event_reminders()'),
+  (35, 'yedek-terfi.sql',        exists (select 1 from fn where proname = 'yedek_terfi')
+                                 and exists (select 1 from fn where proname = 'withdraw_application')
+                                 and exists (select 1 from fn where proname = 'account_deletion_summary')
+                                 and exists (select 1 from fn where proname = 'trg_application_reapply')
+                                 and exists (select 1 from fn where proname = 'trg_application_after_insert' and def like '%from_waitlist%'),
+                                                                                                 'yedek_terfi() + withdraw_application() + account_deletion_summary() + yeniden başvuru')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;

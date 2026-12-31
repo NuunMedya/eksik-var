@@ -624,6 +624,13 @@ t("maclarim: bölümler, çipler ve bekleyen rozeti", () => {
   assert.equal(bul("bekliyor", "davet").alt, "Mert davet etti");
   assert.deepEqual(bul("bekliyor", "teklif").actions, { accept: "Yeri al", decline: "Geç" });
   assert.equal(bul("bekliyor", "teklif").chip.tone, "warn");
+  assert.equal(bul("bekliyor", "teklif").alt, "Yedek sırası açıldı · 20:00'ye kadar");   // ham süre yoksa saat
+  const kalanli = mac.maclarimBolumleri(events, apps.map((a) => a.eventId === "teklif" ? { ...a, offerExpiresIso: new Date(2026, 11, 24, 19, 40).toISOString() } : a), { now });
+  assert.equal(kalanli.bekliyor[0].alt, "Yedek sırası açıldı · 1 sa 40 dk içinde onayla");
+  assert.equal(mac.kalanSure(new Date(2026, 11, 24, 18, 25).toISOString(), now), "25 dk");
+  assert.equal(mac.kalanSure(new Date(2026, 11, 24, 20, 0).toISOString(), now), "2 sa");
+  assert.equal(mac.kalanSure(new Date(2026, 11, 24, 17, 59).toISOString(), now), "doldu");
+  assert.equal(mac.kalanSure(null, now), null);
   assert.equal(bul("bekliyor", "sononay").actions.decline, null);
   assert.equal(bul("basvuru", "basvuru").next.text, "Organizatör bakıyor ⏳");
   assert.equal(bul("basvuru", "dolduBasvuru").chip.text, "Yer doldu");
