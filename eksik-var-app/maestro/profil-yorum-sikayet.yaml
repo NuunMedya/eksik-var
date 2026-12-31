@@ -1,0 +1,16 @@
+# Profil › "Hakkında söylenenler" — puan yorumunu şikayet et (Apple 1.2).
+# Ön koşul: canlı kipte oturum açık; başka bir oyuncunun profili açık ve en az bir yorumu var
+# (yorumu yazan sen değilsin). Sunucuda puan-yorum-koruma.sql kurulu.
+# Çalıştırma: maestro test maestro/profil-yorum-sikayet.yaml
+appId: com.nuunmedya.eksikvar
+---
+- assertVisible: "HAKKINDA SÖYLENENLER"
+- tapOn:
+    id: "yorum-menu"
+    index: 0
+- assertVisible: "🚩 Yorumu şikayet et"
+- assertVisible: "🚫 Yazanı engelle"
+- tapOn: "🚩 Yorumu şikayet et"
+- assertVisible: "Yorumu neden şikayet ediyorsun?"
+- tapOn: "Hakaret veya taciz"
+- assertVisible: "Teşekkürler, inceleyeceğiz · yorum senden gizlendi"
