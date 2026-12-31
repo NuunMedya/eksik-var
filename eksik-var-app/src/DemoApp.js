@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { C, onThemeChange } from "./theme";
-import { toDateISO, SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, hizliKatilim, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, SEED_MARKET, SEED_POSTS, CATEGORIES, lastOwnPrice, MY_COMMENTS } from "./data";
+import { toDateISO, SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, hizliKatilim, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, demoErisim, SEED_MARKET, SEED_POSTS, CATEGORIES, lastOwnPrice, MY_COMMENTS } from "./data";
 import { yanitDurumu, bildirimOlayi } from "./bildirim";
 import { MY_TEAM } from "./team";
 import { DEFAULT_SPONSORS } from "./sponsors";
@@ -398,6 +398,7 @@ export default function DemoApp() {
     setTab("home");
     setView({ name: "event", id });
     if (f.preset === "ekip") later(() => Share.share({ message: buildTeamInvite(ev, user) }).catch(() => {}), 600);
+    else if (f.paylas) later(() => Share.share({ message: buildShareText(ev, user) }).catch(() => {}), 600);
     showToast(f.kind === "rakip" ? "Rakip ilanın yayında 🆚" : weekly ? `Haftalık seri yayında 🔁 Her ${GUNLER_UZUN[f.weekday]} ${f.time}` : "Talebin yayında 🚀 Grup sohbeti kuruldu");
   };
 
@@ -1167,6 +1168,7 @@ export default function DemoApp() {
                 initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => setView(view.id ? { name: "event", id: view.id } : { name: "root" })}
                 onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))}
+                onReach={(f) => Promise.resolve(demoErisim(f))}
                 onListVenues={(city, cat, q) => Promise.resolve(filterVenues(communityVenues.filter((v) => v.city === city && v.category_id === cat), q))}
                 onAddVenue={(city, cat, name, lat, lng) => {
                   const v = { id: uid(), city, category_id: cat, name, lat, lng };

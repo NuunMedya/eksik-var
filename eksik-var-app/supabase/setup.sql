@@ -1621,7 +1621,7 @@ begin
       execute format('grant update (%I) on public.users to authenticated', c);
     end if;
   end loop;
-  foreach c in array array['gorev_hakem','gorev_medya','total_cost'] loop
+  foreach c in array array['gorev_hakem','gorev_medya','total_cost','alarm_tum_il'] loop
     if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = c) then
       execute format('grant insert (%1$I), update (%1$I) on public.events to authenticated', c);
     end if;
@@ -2394,13 +2394,13 @@ begin
   return jsonb_build_object('durum', p_durum, 'gecikme', v_dk);
 end $$;
 
--- 3) Eksik alarmı (yeniden yayın) — eksik-alarmi.sql'deki eşleşme kuralıyla aynı; kadrodakiler ve hariç tutulan atlanır
+-- 3) Eksik alarmı (yeniden yayın) — eşleşme kuralı alarm_alicilari() (alarm-erisim.sql); kadrodakiler ve hariç tutulan atlanır
 create or replace function public.eksik_alarm_yay(p_event uuid, p_haric uuid default null)
 returns int language plpgsql security definer set search_path = public as $$
-declare e record; yerel timestamptz; gun int; saat int; ilce text; il text; n int := 0;
+declare e record; yerel timestamptz; ilce text; il text; n int := 0;
 begin
-  -- eksik-alarmi.sql kurulmamışsa (alarm tercih sütunları yok) sessizce 0 döner; eksik sayısı yine artmıştır
-  if to_regprocedure('public.trg_event_alarm()') is null then return 0; end if;
+  -- Eksik Alarmı kurulmamışsa sessizce 0 döner; eksik sayısı yine artmıştır
+  if to_regprocedure('public.alarm_alicilari(uuid, integer, bigint, integer, timestamp with time zone, jsonb, boolean)') is null then return 0; end if;
   -- iç yardımcı: istemci yetkisi kaldırıldı; yetki yeniden verilse bile yalnız sistem (cron) ya da maçın organizatörü
   if auth.uid() is not null and not coalesce(public.organizatoru_mu(p_event, auth.uid()), false) then perform public.hata('yetki_yok'); end if;
   select * into e from public.events where id = p_event;
@@ -2408,36 +2408,20 @@ begin
     return 0;
   end if;
   yerel := e.event_date at time zone 'Europe/Istanbul';
-  gun := extract(dow from yerel)::int; saat := extract(hour from yerel)::int;
   select d.name into ilce from public.districts d where d.id = e.district_id;
   select c.name into il from public.cities c where c.id = e.city_id;
   insert into public.notifications (user_id, type, title, body, data)
-  select u.id, 'alarm',
+  select a.user_id, 'alarm',
          '⚡ Son dakika eksik · ' || coalesce(ilce, il, ''),
          to_char(yerel, 'DD Mon HH24:MI') || ' · ' || (e.needed_count - e.filled_count) || ' eksik' ||
            case when coalesce(e.price_per_person, 0) > 0 then ' · ' || e.price_per_person::int || '₺' else ' · ücretsiz' end ||
            ' · ' || left(e.title, 40),
          jsonb_build_object('eventId', e.id, 'alarm', true)
-    from public.users u
-   where u.id <> e.organizer_id
-     and u.id is distinct from p_haric
-     and not exists (select 1 from public.participants p where p.event_id = e.id and p.user_id = u.id)
-     and u.status = 'aktif'
-     and u.notif_yakin
-     and u.push_token is not null
-     and u.city_id = e.city_id
-     and (u.alarm_tum_il or u.district_id is null or e.district_id is null or u.district_id = e.district_id)
-     and (u.fav_cats = '[]'::jsonb or u.fav_cats @> to_jsonb(e.category_id))
-     and gun = any(u.alarm_gunler)
-     and saat >= u.alarm_saat_bas and saat < u.alarm_saat_bit
-     and (   -- eksik-alarmi.sql ile aynı mevki eşleşmesi: yalnız aranan mevkiye uyan (ya da mevki seçmemiş) oyuncu
-       coalesce(e.needed_positions, '{}'::jsonb) = '{}'::jsonb
-       or u.positions = '[]'::jsonb
-       or exists (select 1 from jsonb_object_keys(e.needed_positions) k where u.positions ? k)
-     )
-     and (select count(*) from public.notifications nn where nn.user_id = u.id and nn.type = 'alarm' and nn.created_at >= now() - interval '24 hours') < 2
-     and not exists (select 1 from public.blocks b where (b.blocker_id = u.id and b.blocked_id = e.organizer_id) or (b.blocker_id = e.organizer_id and b.blocked_id = u.id))
-   order by (u.district_id = e.district_id) desc, u.reliability_pct desc nulls last
+    from public.alarm_alicilari(e.organizer_id, e.city_id, e.district_id, e.category_id, e.event_date,
+                                e.needed_positions, coalesce(e.alarm_tum_il, false)) a
+   where a.user_id is distinct from p_haric
+     and not exists (select 1 from public.participants p where p.event_id = e.id and p.user_id = a.user_id)
+   order by a.ayni_ilce desc, a.guven desc nulls last
    limit 300;
   get diagnostics n = row_count;
   return n;
