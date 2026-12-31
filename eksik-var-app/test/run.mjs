@@ -884,6 +884,9 @@ t("akisUygunluk: mevki eşleşmesi, onaysız katıl, mevkin dolu, Bana uygun sü
   const serbest = d.akisUygunluk({ ...ev, needed: 3 }, { positions: ["defans"] });                // farketmez yeri açık
   assert.equal(serbest.uygun, true); assert.equal(serbest.mevkiDolu, false); assert.deepEqual(serbest.eslesen, []);
   assert.equal(d.akisUygunluk(ev, { positions: [] }).uygun, false);                                // mevkisiz: süzgeç yok
+  // mevkisiz katılımcı son serbest yeri doldurmuş (filledPos onu saymaz): defansçıya uygun değil, kaleci yeri hâlâ açık
+  const sonSerbest = d.akisUygunluk({ ...ev, needed: 2, filled: 1, needs: { kaleci: 1 }, filledPos: {} }, { positions: ["defans"] });
+  assert.equal(sonSerbest.uygun, false); assert.equal(sonSerbest.mevkiDolu, true);
   for (const x of [{ ...ev, mine: true }, { ...ev, joined: true }, { ...ev, kind: "rakip" }, { ...ev, status: "doldu" }]) assert.equal(d.akisUygunluk(x, kaleci).eslesen.length, 0);
 });
 t("uygunlariOneAl: başlık grupları içinde mevkisi arananlar öne, saat sırası korunur", () => {

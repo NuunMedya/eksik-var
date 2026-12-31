@@ -682,8 +682,11 @@ export function akisUygunluk(ev, u) {
   const acik = openPositions(ev);
   const eslesen = acik.filter((s) => s.id !== "farketmez" && mine.includes(s.id)).map((s) => s.label);
   const hizli = hizliKatilim(ev, u);
-  const serbest = acik.some((s) => s.id === "farketmez");
-  const mevkiDolu = mine.length > 0 && eslesen.length === 0 && !serbest && acik.length > 0;
+  // Serbest yer: filledPos mevkisiz katılımcıyı saymaz; toplam kadrodan kotalı mevkileri düşerek say (hizliKatilim / sunucu mevki_yer_var ile aynı)
+  const needs = ev.needs || {}, fp = ev.filledPos || {};
+  const serbestDolu = Math.max(0, (ev.filled || 0) - Object.keys(needs).reduce((a, k) => a + Number(fp[k] || 0), 0));
+  const serbest = acik.some((s) => s.id === "farketmez" && serbestDolu < s.quota);
+  const mevkiDolu = mine.length > 0 && eslesen.length === 0 && !serbest && acik.some((s) => s.id !== "farketmez");
   return { eslesen, hizli, mevkiDolu, uygun: mine.length > 0 && (eslesen.length > 0 || serbest || hizli) };
 }
 /* Akış sırası: başlıklı gruplar içinde oyuncunun mevkisi aranan maçlar öne; grup içindeki saat sırası korunur (kararlı). */
