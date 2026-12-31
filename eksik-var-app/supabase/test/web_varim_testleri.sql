@@ -27,8 +27,8 @@ do $testler$
 declare org uuid; diger uuid; ev uuid; ev_rakip uuid; r jsonb; n int; wid uuid; g uuid; yeni uuid;
 begin
   insert into auth.users (phone, raw_user_meta_data) values
-    ('+905329981901', '{"full_name":"Orhan Organizatör","username":"wv_org","city_id":"6"}'),
-    ('905329981902',  '{"full_name":"Deniz Diğer","username":"wv_dig","city_id":"6"}');
+    ('+905329985001', '{"full_name":"Orhan Organizatör","username":"wv_org","city_id":"6"}'),
+    ('905329985002',  '{"full_name":"Deniz Diğer","username":"wv_dig","city_id":"6"}');
   select id into org from public.users where username = 'wv_org';
   select id into diger from public.users where username = 'wv_dig';
   insert into public.events (organizer_id, category_id, city_id, title, venue_name, event_date, total_capacity, needed_count, price_per_person, skill_level, kind)
@@ -69,9 +69,9 @@ begin
 
   -- 3) uygulamada kayıtlı numara (auth telefonu "+" olmadan saklı) bağlanır; organizatör kendi ilanına başvuramaz
   perform pg_temp.anonim();
-  r := public.web_varim_gonder(ev, 'Deniz', '0532 998 19 02');
+  r := public.web_varim_gonder(ev, 'Deniz', '0532 998 50 02');
   if not (r->>'uygulamada')::boolean then raise exception 'kayıtlı numara bağlanmadı: %', r; end if;
-  perform pg_temp.hata_bekle(format('select public.web_varim_gonder(%L, %L, %L)', ev, 'Orhan', '05329981901'), 'Kendi ilanına');
+  perform pg_temp.hata_bekle(format('select public.web_varim_gonder(%L, %L, %L)', ev, 'Orhan', '05329985001'), 'Kendi ilanına');
   perform pg_temp.gec('kayıtlı numara hesaba bağlanır; organizatör kendine başvuramaz');
 
   -- 4) karar: başkası karar veremez; organizatör alınca misafir oluşur, ikinci "al" yeni misafir açmaz
@@ -92,7 +92,7 @@ begin
   perform pg_temp.gec('kadroya al: misafir + misafir kaydı, tekrar basınca çift kayıt yok');
 
   perform pg_temp.ol(org);
-  select id into wid from public.web_varim_listesi(ev) where tel = '+905329981902';
+  select id into wid from public.web_varim_listesi(ev) where tel = '+905329985002';
   r := public.web_varim_karar(wid, 'reddet');
   perform pg_temp.yonetici();
   select count(*) into n from public.notifications where user_id = diger and type = 'web_varim_alindi';

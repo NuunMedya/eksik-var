@@ -105,7 +105,11 @@ iz(sira, dosya, var_mi, aciklama) as (values
   (38, 'web-varim.sql',          exists (select 1 from fn where proname = 'web_varim_gonder')
                                  and to_regclass('public.web_varim') is not null,
                                                                                                  'web_varim tablosu + web_varim_gonder() (uygulamasız Varım)'),
-  (39, 'duzenleme-bildirim.sql', exists (select 1 from fn where proname = 'event_update_audience')
+  (39, 'posts-guncelle-mvp.sql', exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'posts' and policyname = 'p_posts_update')
+                                 and exists (select 1 from fn where proname = 'trg_posts_guncelle')
+                                 and exists (select 1 from fn where proname = 'trg_mvp_check' and def like '%new.voted_id) or e.organizer_id = new.voted_id%'),
+                                                                                                 'p_posts_update + trg_posts_guncelle() + MVP oy alan kadro içi'),
+  (40, 'duzenleme-bildirim.sql', exists (select 1 from fn where proname = 'event_update_audience')
                                  and exists (select 1 from fn where proname = 'event_updated_notice' and def like '%degisiklik_bekleyen%'),
                                                                                                  'event_updated_notice() farkı yazar + event_update_audience()')
 )

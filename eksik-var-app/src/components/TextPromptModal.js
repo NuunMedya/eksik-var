@@ -5,7 +5,8 @@ import { C, onThemeChange } from "../theme";
 import { maskIban, ibanError } from "../data";
 
 /* Alert.prompt yalnız iOS'ta var; bu modal her iki platformda aynı metin girişini sağlar.
-   fields: [{ key, label?, placeholder?, initial?, kind?: "text" | "iban", multiline?, required?, minLength?, maxLength? }]
+   fields: [{ key, label?, placeholder?, initial?, kind?: "text" | "iban", multiline?, required?, minLength?, maxLength?, counter? }]
+   counter: maxLength ile birlikte alanın altında "120/300" sayacı (sınıra yaklaşınca uyarı rengi).
    onSubmit(values) → Promise ya da değer. `false` dönerse ya da hata fırlatırsa modal açık kalır, alanlar korunur.
    Not: IBAN kişisel veridir; bu bileşen hiçbir alanı loglamaz. */
 
@@ -80,6 +81,10 @@ export default function TextPromptModal({ visible, title, message = "", fields =
                   onSubmitEditing={i === fields.length - 1 && !f.multiline ? kaydet : undefined}
                   style={[st.input, f.multiline && { minHeight: 96, textAlignVertical: "top" }, goster && { borderColor: C.danger }]}
                 />
+                {f.counter && f.maxLength ? (() => {
+                  const n = String(vals[f.key] ?? "").length; const yakin = n >= f.maxLength * 0.9;
+                  return <Text style={[st.sayac, yakin && { color: C.danger }]} accessibilityLabel={t("{p0} / {p1} karakter", { p0: n, p1: f.maxLength })}>{n}/{f.maxLength}</Text>;
+                })() : null}
                 {goster ? <Text style={st.fieldErr}>{errors[f.key]}</Text> : null}
               </View>
             );
@@ -119,6 +124,7 @@ const mkSt = () => StyleSheet.create({
   input: { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, fontSize: 15, color: C.ink },
   fieldErr: { fontSize: 12, fontWeight: "700", color: C.danger, marginTop: 5 },
   hint: { fontSize: 12, color: C.faint, marginTop: 8, textAlign: "center" },
+  sayac: { fontSize: 11.5, fontWeight: "700", color: C.faint, marginTop: 5, textAlign: "right" },
   row: { flexDirection: "row", gap: 10, marginTop: 16 },
   btn: { flex: 1, minHeight: 46, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   btnGhost: { backgroundColor: C.chalk },
