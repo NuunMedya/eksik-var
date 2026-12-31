@@ -387,6 +387,9 @@ t("primaryActionFor: her eventPhase × rol için tek ana düğme", () => {
   assert.equal(k({ ...p, kind: "rakip" }, { phase: "acik" }), "apply");
   assert.equal(k({ ...p, status: "doldu" }, { phase: "dolu" }), "waitlist");
   assert.equal(k({ ...p, myWaitlist: true, status: "doldu" }, { phase: "dolu" }), "waitlisted");
+  // yedek sırası (gizlilik-sunucu.sql → my_waitlist_rank): oyuncu kendi sırasını görür; RPC yoksa sayıya düşer
+  assert.equal(jr.primaryActionFor({ ...p, myWaitlist: true, status: "doldu", waitlistCount: 3, myWaitRank: { sira: 2, toplam: 3 } }, { phase: "dolu" }).label, "Yedek listesindesin ⏳ · sıran 2/3");
+  assert.equal(jr.primaryActionFor({ ...p, myWaitlist: true, status: "doldu", waitlistCount: 3 }, { phase: "dolu" }).label, "Yedek listesindesin ⏳ · 3 yedek");
   assert.equal(k(p, { phase: "acik", myApp: { status: "beklemede" } }), "applied");
   assert.equal(k(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true } }), "invite");
   assert.equal(jr.primaryActionFor(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true, fromWaitlist: true } }).offer, true);

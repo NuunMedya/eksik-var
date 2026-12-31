@@ -54,16 +54,24 @@ yazılamaz. `offers` yalnız `status` sütunundan güncellenir; `offer_karari()`
 takım sahibi tutmazsa `yetki_yok` verir. Uygulamadan sonra dosyanın başındaki **elle denetim sorgusu** ile son 60 günde şüpheli kabulle
 takıma girenleri inceleyin (silme kararı yöneticide). Yerel doğrulama: `test/teklif_koruma_testleri.sql`.
 
+### Gizlilik sunucuda (`gizlilik-sunucu.sql`)
+setup.sql'den sonra **Run** (yeniden çalıştırılabilir, alan silmez; KURULUM_SIRASI.txt'nin sonu). Yedek listesi (`waitlist`) yalnız kişinin
+kendisine ve maçın organizatörüne okunur; kartlardaki yedek sayısı `v_event_waitlist_count` (sahibinin yetkisiyle, yalnız sayı) ile, oyuncunun
+kendi sırası `my_waitlist_rank()` ile gelir. Engel ve 'Sadece kadromdakiler' (`contact_scope='kadro'`) artık sunucuda: `iletisim_izinli(a,b)`
+(engel yok ve b herkese açık ya da `ortak_kadro_mu`: aynı maç kadrosu, organizatör–kadro ya da aynı takım). `rpc_create_group` izinli olmayanı
+eklemez; birebir sohbete üye eklemek aynı kurala bağlı; kişilerin kurduğu grupta, gruptaki bir üyenin engellediği kişi yazamaz (maç, seri ve
+takım grupları hariç). Yerel doğrulama: `test/gizlilik_sunucu_testleri.sql`.
+
 ## Güvenlik modeli (özet)
 
 **Çift kilit:** Her kural hem satır güvenliği (RLS) hem tetikleyici/RPC katmanında doğrulanır; istemciden gelen hiçbir yazma güvenilmez.
 
-- **RLS her tabloda açık.** Mesajlar/anketler yalnızca sohbet üyelerine, bildirimler ve IBAN yalnızca sahibine, başvurular yalnızca taraflara görünür. Görünümler `security_invoker` — görünüm üzerinden RLS delinemez (iki bilinçli istisna: aşağıda "Katılım kayıtları").
+- **RLS her tabloda açık.** Mesajlar/anketler yalnızca sohbet üyelerine, bildirimler ve IBAN yalnızca sahibine, başvurular yalnızca taraflara görünür. Görünümler `security_invoker` — görünüm üzerinden RLS delinemez (bilinçli istisnalar: aşağıda "Katılım kayıtları" ve yalnız sayı veren `v_event_waitlist_count`).
 - **Push belirteci tek sahipli:** `claim_push_token()` + `push_token_tek_sahip` tetikleyicisi aynı belirteci taşıyan diğer hesapları boşaltır; kısmi benzersiz indeks son güvencedir. Aynı telefonda hesap değişince önceki kişinin bildirimleri yeni kullanıcıya gitmez.
 - **Sütun izinleri:** `users.push_token` istemciden okunamaz; `rating_avg`, `reliability_pct`, sayaçlar, `events.status/filled_count/skor/MVP` istemciden yazılamaz (yalnızca tetikleyici/RPC değiştirir).
 - **Kimlik sahteciliği kapalı:** mesajda `sender_id`, ilanlarda `organizer_id`, başvuruda `applicant_id` = oturum kimliği olmak zorunda. Başvuran organizatör onayını, organizatör başvuran onayını işaretleyemez.
 - **Hız sınırları (veritabanında):** mesaj 20/dk · ilan 5/gün ve 10 açık · başvuru 20/gün · şikayet 10/gün, aynı kişiye günde 1 · arama kaydı 30/gün.
-- **Engelleme:** engelliyken başvuru, birebir sohbet, arama ve teklif (oyuncu/takım/kulüp) kurulamaz.
+- **Engelleme:** engelliyken başvuru, birebir sohbet, gruba ekleme, arama ve teklif (oyuncu/takım/kulüp) kurulamaz; kişilerin kurduğu grupta engellenen kişi yazamaz.
 - **Keşfet içerik şikayeti (Apple 1.2):** gönderi ve yorum `reports.post_id` / `reports.comment_id` ile şikayet edilir; şikayet edilen kişi tetikleyicide içeriğin sahibinden alınır (istemci başkasını yazamaz), aynı içerik bir kez şikayet edilir. `posts` / `post_comments` okuma kuralı iki yönlü engeli ve okuyanın şikayet ettiği içeriği süzer (gizleme yalnız şikayet edene). Herkesten kaldırma yöneticide: `admin_icerik_sikayetleri()` önizleme, `admin_icerik_kaldir(rapor)` gönderiyi arşivler / yorumu siler. Kurulu projeler için: `icerik-sikayet.sql`.
 - **Güvenilirlik:** "gelmedi" işaretleri, maça <24 saat kala iptal/ayrılma sayaçlara tetikleyiciyle işler.
 - **Hesap silme:** `delete_own_account()` profili anonimleştirir, gelecekteki ilanları iptal eder, IBAN'ı siler; geçmiş maç kayıtları bozulmaz.
