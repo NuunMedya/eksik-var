@@ -1381,6 +1381,7 @@ export default function DemoApp() {
             onClose={() => applyEvent && setView({ name: "event", id: applyEvent.id })}
             myPositions={user.positions || []}
             me={user}
+            onYedek={(ev) => { setView({ name: "event", id: ev.id }); setWaitEvent(ev); }}
             onSend={(note, position) => applyEvent && applyToEvent(applyEvent, note, position)}
           />
 
