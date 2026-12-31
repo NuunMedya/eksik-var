@@ -1320,10 +1320,34 @@ begin
   return n;
 end $$;
 
+-- Hesap silme: içerik silme yardımcısı + delete_own_account (hesap-silme-gercek.sql ile aynı tanımlar)
+create or replace function public._hesap_icerik_sil(p_uid uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare n_post int; n_yorum int; n_mesaj int; n_puan int;
+begin
+  if p_uid is null then return '{}'::jsonb; end if;
+  delete from public.post_comments where user_id = p_uid;  get diagnostics n_yorum = row_count;
+  delete from public.post_likes    where user_id = p_uid;
+  delete from public.posts         where user_id = p_uid;  get diagnostics n_post = row_count;  -- başkalarının yorum/beğenisi cascade
+  delete from public.message_reactions where user_id = p_uid;
+  delete from public.messages where sender_id = p_uid and type <> 'sistem';  get diagnostics n_mesaj = row_count;
+  update public.ratings set comment = null where rater_id = p_uid and comment is not null;  get diagnostics n_puan = row_count;
+  delete from public.notifications where user_id = p_uid;
+  return jsonb_build_object('gonderi', n_post, 'yorum', n_yorum, 'mesaj', n_mesaj, 'puan_yorumu', n_puan);
+end $$;
+revoke execute on function public._hesap_icerik_sil(uuid) from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public._hesap_icerik_sil(uuid) to service_role;
+  end if;
+end $$;
+
+-- delete_own_account: iptal + haber (iptal-bildirim.sql) + içerik silme
 create or replace function public.delete_own_account()
 returns void language plpgsql security definer set search_path = public as $$
 declare v uuid := auth.uid(); r record;
 begin
+  if v is null then perform public.hata('yetki_yok'); end if;
   -- İptal edilen her ilan için kadro, bekleyen başvuranlar ve yedekler haberdar edilir (ad tutulmaz: 'Organizatör')
   for r in update public.events set status = 'iptal', cancelled_reason = 'Organizatör hesabını kapattı'
             where organizer_id = v and status in ('acik','doldu') and event_date > now()
@@ -1336,11 +1360,14 @@ begin
     and event_id in (select id from public.events where event_date > now());
   delete from public.payment_details where user_id = v;
   delete from public.waitlist where user_id = v;
+  perform public._hesap_icerik_sil(v);                 -- gönderi, yorum, mesaj, puan yorumu, bildirim
   update public.users set status = 'kapali', full_name = 'Ayrılan üye', bio = null, avatar_url = null,
     push_token = null, team_name = null, positions = '[]'::jsonb,
     username = 'ayrilan_' || left(replace(v::text, '-', ''), 8)
   where id = v;
 end $$;
+revoke execute on function public.delete_own_account() from public, anon;
+grant execute on function public.delete_own_account() to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 8) RLS: her tabloda açık; politikalar aşağıda

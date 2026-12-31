@@ -229,6 +229,22 @@ begin
   if v_s is not null then raise exception 'kabul sonrası boş yere başvuru reddedildi: %', v_s; end if;
   perform pg_temp.yonetici();
   perform pg_temp.gec('kabul edilen teklif çift sayılmaz: 1 kadro + 1 teklif → kabul → 2/3 açık, yeni başvuru kabul edilir');
+
+  -- 12) organizatör eksiği artırınca yedekteki kişiye teklif gider; ayrılmış yer varken durum 'doldu' kalır
+  perform pg_temp.yonetici();
+  update public.applications set organizer_approved = true where event_id = ev and applicant_id = f;   -- 3/3 doldu
+  if (select status || ' ' || filled_count from public.events where id = ev) <> 'doldu 3' then raise exception 'artış hazırlığı'; end if;
+  insert into public.waitlist (event_id, user_id) values (ev, c);
+  perform pg_temp.ol(org);
+  update public.events set needed_count = 4 where id = ev;
+  perform pg_temp.yonetici();
+  if not exists (select 1 from public.applications where event_id = ev and applicant_id = c and from_waitlist and status = 'beklemede') then
+    raise exception 'eksik artınca yedeğe teklif gitmedi';
+  end if;
+  if (select status || ' ' || filled_count || ' ' || public.yedek_teklif_sayisi(id) from public.events where id = ev) <> 'doldu 3 1' then
+    raise exception 'artış sonrası beklenen doldu 3 1, gelen %', (select status || ' ' || filled_count || ' ' || public.yedek_teklif_sayisi(id) from public.events where id = ev);
+  end if;
+  perform pg_temp.gec('eksik artınca yedeğe teklif açılır; ayrılmış yerle maç ''doldu'' kalır');
 end $testler$;
 
 \echo '━━━ yedek listesi testleri geçti ━━━'

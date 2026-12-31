@@ -88,7 +88,24 @@ iz(sira, dosya, var_mi, aciklama) as (values
   (34, 'mac-gunu.sql',           exists (select 1 from fn where proname = 'set_match_day_status')
                                  and exists (select 1 from fn where proname = 'send_event_reminders' and def like '%mac_gunu%'),
                                                                                                  'set_match_day_status() + send_event_reminders()'),
-  (35, 'yedek-terfi.sql',        exists (select 1 from fn where proname = 'yedek_terfi')
+  (35, 'eksik-duzenle.sql',      exists (select 1 from fn where proname = 'trg_event_eksik_durum')
+                                 and exists (select 1 from pg_trigger where tgname = 'event_eksik_alarm' and tgrelid = 'public.events'::regclass),
+                                                                                                 'event_eksik_durum + event_eksik_alarm tetikleyicileri'),
+  (36, 'puan-yorum-koruma.sql',  exists (select 1 from fn where proname = 'public_reviews')
+                                 and exists (select 1 from information_schema.columns where table_schema = 'public'
+                                              and table_name = 'reports' and column_name = 'rating_id')
+                                 and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ratings'
+                                                  and policyname = 'p_ratings_read' and qual = 'true'),
+                                                                                                 'public_reviews() + reports.rating_id + ratings okuma kuralı'),
+  (37, 'hesap-silme-gercek.sql', exists (select 1 from fn where proname = '_hesap_icerik_sil')
+                                 and exists (select 1 from pg_trigger where tgname = 'on_auth_user_deleted')
+                                 and not exists (select 1 from pg_constraint where conrelid = 'public.users'::regclass
+                                                  and confrelid = 'auth.users'::regclass),
+                                                                                                 '_hesap_icerik_sil() + auth silme tetikleyicisi (FK yok)'),
+  (38, 'web-varim.sql',          exists (select 1 from fn where proname = 'web_varim_gonder')
+                                 and to_regclass('public.web_varim') is not null,
+                                                                                                 'web_varim tablosu + web_varim_gonder() (uygulamasız Varım)'),
+  (39, 'yedek-terfi.sql',        exists (select 1 from fn where proname = 'yedek_terfi')
                                  and exists (select 1 from fn where proname = 'withdraw_application')
                                  and exists (select 1 from fn where proname = 'account_deletion_summary')
                                  and exists (select 1 from fn where proname = 'trg_application_reapply')

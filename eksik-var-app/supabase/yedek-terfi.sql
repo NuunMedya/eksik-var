@@ -23,7 +23,8 @@
 --   2) Tetikleyiciler: kadrodan çıkış (AFTER DELETE ON participants) ve teklifin reddi / geri çekilmesi /
 --      süresinin dolması (AFTER UPDATE ON applications) yedek_terfi'yi çağırır → sıradakine geçer.
 --      Kadroya giriş (AFTER INSERT ON participants) durumu kadro + ayrılmış yerlere göre düzeltir (hızlı katılım
---      son gerçek boş yeri alınca maç 'doldu' olur, ayrılmış yer korunur).
+--      son gerçek boş yeri alınca maç 'doldu' olur, ayrılmış yer korunur). Eksik sayısı değişince
+--      (AFTER UPDATE OF needed_count ON events) artan yer yedeğe teklif edilir, durum ayrılmış yerlerle düzeltilir.
 --      BEFORE UPDATE application_rezerv: normal başvurunun onayı yedeğe ayrılmış yeri alamaz ('kadro_dolu');
 --      süresi geçmiş teklif kabul edilemez ('TEKLIF_SURESI_DOLDU').
 --   3) yedek_teklif_suresi_doldu(): süresi dolan teklifi 'iptal' yapar, kişiye haber verir, sıradakine geçer.
@@ -155,6 +156,20 @@ revoke execute on function public.trg_participant_yedek_durum() from public, ano
 drop trigger if exists participant_yedek_durum on public.participants;
 create trigger participant_yedek_durum after insert on public.participants
   for each row execute function public.trg_participant_yedek_durum();
+
+-- Eksik sayısı değişti (eksik-duzenle.sql durumu yalnız kadroya göre hesaplar): artışta yedeğe teklif açılır,
+-- her durumda durum ayrılmış yerlerle düzeltilir ("event_eksik_alarm" < "event_yedek_terfi": alarm kararı önce)
+create or replace function public.trg_event_yedek_terfi() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.yedek_terfi(new.id);
+  return null;
+end $$;
+revoke execute on function public.trg_event_yedek_terfi() from public, anon;
+drop trigger if exists event_yedek_terfi on public.events;
+create trigger event_yedek_terfi after update of needed_count on public.events
+  for each row when (new.needed_count is distinct from old.needed_count)
+  execute function public.trg_event_yedek_terfi();
 
 -- Teklif reddedildi / geri çekildi / süresi doldu → sıradaki yedek; kabul edildi → durum yeniden hesaplanır
 create or replace function public.trg_application_yedek_sonra() returns trigger
