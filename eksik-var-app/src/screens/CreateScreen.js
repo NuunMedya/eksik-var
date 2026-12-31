@@ -14,8 +14,11 @@ import { Field, Input, Chip, PickerRow, PickerSheet, BACK_ICON, IconButton } fro
 import VenueSheet from "./VenueSheet";
 import { EventCard, RakipCard } from "../components/AkisKart";
 import { formFarki, onemliVar, alicilarMetni } from "../degisiklik";
+import { formDegisti, baslikDurumu, taslakUyar, taslakOzeti, yayinHataMetni, BASLIK_EN_COK } from "../taslak";
+import { taslakOku, taslakKaydet, taslakSil } from "../taslakDepo";
+import { olay } from "../izleme";
 
-export default function CreateScreen({ user, onBack, onCreate, initial = null, preset = null, repeat = false, onListVenues = null, onAddVenue = null, lastPrice = null, onAudience = null, onReach = null }) {
+export default function CreateScreen({ user, onBack, onCreate, initial = null, preset = null, repeat = false, onListVenues = null, onAddVenue = null, lastPrice = null, onAudience = null, onReach = null, offline = false, backRef = null }) {
   const days = nextDates(14);
   const editing = !!initial && !repeat;
   const [f, setF] = useState(() => initial ? {
@@ -38,6 +41,9 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     ...(preset === "rakip" ? { kind: "rakip", capacity: "7", needed: "1" } : {}),
   });
   const ekip = preset === "ekip";
+  // Geri basınca "Talebin henüz yayında değil" alt sayfası: form açılıştaki halinden farklıysa sorulur
+  const ilkRef = useRef(f);
+  const degisti = formDegisti(ilkRef.current, f);
   const formats = sportFormats(f.cat);
   const pickFormat = (id) => setF((s) => {
     const players = formatPlayers(s.cat, id) || Number(s.capacity);
@@ -53,13 +59,31 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
   const pickDay = (iso) => setF((s) => { const d = matchDateISO(iso, s.time); return { ...s, dateISO: d, weekday: weekdayOf(d) }; });
   const pickTime = (tm) => setF((s) => { const d = matchDateISO(pickerDayISO(s.dateISO, s.time), tm); return { ...s, time: tm, dateISO: d, weekday: weekdayOf(d) }; });
   const [seg, setSeg] = useState(() => (f.time ? slotOfTime(f.time) : "gece"));
+  // Yarım kalan talep (cihazda tek taslak, 7 gün): yeni talepte 1. adımın üstünde "Devam et / Sil" kartı
+  const [taslak, setTaslak] = useState(null);
+  useEffect(() => {
+    if (initial) return undefined;
+    let iptal = false;
+    taslakOku().then((x) => { if (!iptal && taslakUyar(x, preset)) setTaslak(x); });
+    return () => { iptal = true; };
+  }, []);
+  const taslakDevam = () => {
+    if (!taslak) return;
+    const tf = { ...f, ...taslak.f };
+    ilkRef.current = tf; setF(tf);
+    if (tf.time) setSeg(slotOfTime(tf.time));
+    setStep(taslak.adim || 1); setTaslak(null);
+    olay("talep_taslak_devam", { adim: taslak.adim || 1 });
+  };
+  const taslakAt = () => { taslakSil(); setTaslak(null); };
   const weeks = calendarWeeks(14, day);
   const past = isPastSlot(day, f.time);
   const whenOk = !!f.time && !past;
   // 1. adımda eksik alanlar, ekrandaki sırayla: [anahtar, etiket]
   const venueNeeded = rakip ? f.venueMode === "bizde" : true;
+  const baslik = baslikDurumu(f.title);
   const missing = [
-    rakip ? (!f.teamName.trim() && ["teamName", "Takımınızın adı"]) : (!f.title.trim() && ["title", "Etkinlik başlığı"]),
+    rakip ? (!f.teamName.trim() && ["teamName", "Takımınızın adı"]) : (baslik.kisa && ["title", "Başlık (en az 3 harf)"]),
     rakip && venueNeeded && !f.venue.trim() && ["venue", "Saha"],
     !f.district && ["district", "İlçe"],
     !rakip && !f.venue.trim() && ["venue", "Saha / mekan"],
@@ -178,10 +202,57 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
   };
   const ozetKaydet = async () => {
     if (kaydediliyor) return;
+    if (offline) { setOzet(null); yayinHata("", true); return; }   // kilit almadan önce: çevrimdışında kaydediliyor takılı kalmasın
     setKaydediliyor(true);
-    try { await onCreate(payload()); } finally { setKaydediliyor(false); setOzet(null); }   // hata olursa form ekranda kalır
+    try {
+      const r = await onCreate(payload());
+      if (r && r.ok === false) yayinHata(r.hata, !!r.cevrimdisi);   // hata olursa form ekranda kalır, kalıcı kart çıkar
+    } finally { setKaydediliyor(false); setOzet(null); }
   };
-  const submit = () => (editing ? ozetAc() : onCreate(payload()));
+  // Yayın durumu: bos | gonderiliyor | hata. Gönderilirken düğme ve Geri kilitli; hata kartı kalıcıdır, form korunur.
+  const [yayin, setYayin] = useState({ durum: "bos", metin: "", uzun: false });
+  const gonderiliyor = yayin.durum === "gonderiliyor" || kaydediliyor;
+  const uzunRef = useRef(null);
+  useEffect(() => () => { if (uzunRef.current) clearTimeout(uzunRef.current); }, []);
+  const yayinHata = (metin, cevrimdisi = false) => {
+    setYayin({ durum: "hata", metin: yayinHataMetni(metin, cevrimdisi), uzun: false });
+    if (!editing) taslakKaydet(f, 3, preset);   // hata olunca taslak kendiliğinden saklanır
+    olay("talep_yayin_hata", { cevrimdisi, duzenleme: editing, tur: f.kind || "oyuncu" });
+  };
+  const yayinla = async () => {
+    if (gonderiliyor) return;
+    if (offline) { yayinHata("", true); return; }
+    setYayin({ durum: "gonderiliyor", metin: "", uzun: false });
+    if (uzunRef.current) clearTimeout(uzunRef.current);
+    uzunRef.current = setTimeout(() => setYayin((y) => (y.durum === "gonderiliyor" ? { ...y, uzun: true } : y)), 10000);
+    let r;
+    try { r = await onCreate(payload()); } catch (e) { r = { ok: false, hata: (e && e.message) || "" }; }
+    if (uzunRef.current) clearTimeout(uzunRef.current);
+    if (r && r.ok === false) { yayinHata(r.hata, !!r.cevrimdisi); return; }
+    taslakSil();   // başarı: ekran maç detayına geçer, taslak silinir
+    setYayin({ durum: "bos", metin: "", uzun: false });
+  };
+  const submit = () => (editing ? ozetAc() : yayinla());
+  // Yayın düğmesi ve 'Tekrar dene' aynı denetimden geçer (eksik alan, geçmiş saat, ücret, kadro sınırları)
+  const yayinDene = () => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : !valid ? (setStep(2), setShowPrice(true)) : submit());
+  // Geri (üst ok, alt "Geri" değil, Android geri tuşu): değişmiş formda alt sayfa
+  const [cikis, setCikis] = useState(false);
+  const geriBas = () => {
+    if (gonderiliyor) return;
+    if (cikis) { setCikis(false); return; }
+    if (mesaj.acik) { setMesaj((m) => ({ ...m, acik: false })); return; }
+    if (ozet) { setOzet(null); return; }
+    if (degisti) { setCikis(true); return; }
+    onBack();
+  };
+  useEffect(() => { if (backRef) backRef.current = geriBas; });
+  useEffect(() => () => { if (backRef) backRef.current = null; }, []);
+  const taslakSaklaCik = async () => {
+    await taslakKaydet(f, step, preset);
+    olay("talep_taslak_saklandi", { adim: step, tur: f.kind || "oyuncu" });
+    setCikis(false); onBack();
+  };
+  const silCik = () => { if (!editing) taslakSil(); setCikis(false); onBack(); };
 
   return (
     <KeyboardAvoidingView
@@ -189,7 +260,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <View style={st.header}>
-        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={onBack} size={24} bleed style={{ marginRight: 8 }} />
+        <IconButton icon={BACK_ICON} label={t("Geri")} onPress={geriBas} disabled={gonderiliyor} size={24} bleed style={{ marginRight: 8 }} testID="create-geri" />
         <View>
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{editing ? "Etkinliği düzenle" : ekip ? "Ekibini getir" : rakip ? "Rakip ilanı aç" : "Eksik talebi aç"}</Text>
           <Text style={{ color: C.mist, fontSize: 11 }}>
@@ -211,6 +282,24 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         </View>
 
         {step === 1 && (<View onLayout={track("step1")}>
+        {taslak && (() => {
+          const oz = taslakOzeti(taslak.f, taslak.adim);
+          return (
+            <View style={st.taslakKart} testID="taslak-kart" accessibilityLiveRegion="polite">
+              <Ionicons name="document-text-outline" size={20} color={C.turfText} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13.5, fontWeight: "900", color: C.ink }}>{t("Yarım kalan talebin var")}</Text>
+                <Text style={{ fontSize: 12, color: C.faint, marginTop: 2 }} numberOfLines={1}>{oz.kisa || oz.baslik}</Text>
+              </View>
+              <TouchableOpacity onPress={taslakAt} testID="taslak-sil" accessibilityRole="button" accessibilityLabel={t("Taslağı sil")} hitSlop={8} style={st.taslakBtnIkincil}>
+                <Text style={{ fontSize: 13, fontWeight: "800", color: C.dangerInk }}>{t("Sil")}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={taslakDevam} testID="taslak-devam" accessibilityRole="button" style={st.taslakBtn}>
+                <Text style={{ fontSize: 13, fontWeight: "900", color: C.pitchBtnText }}>{t("Devam et")}</Text>
+              </TouchableOpacity>
+            </View>
+          );
+        })()}
         {!editing && !rakip && !ekip && (
           <TouchableOpacity onPress={() => setMesaj((m) => ({ ...m, acik: true }))} activeOpacity={0.85} style={st.mesajKart} testID="mesaj-kart"
             accessibilityRole="button" accessibilityLabel={t("WhatsApp mesajından doldur")}>
@@ -287,7 +376,10 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         ) : (
           <View onLayout={track("title")}>
           <Field label={t("Etkinlik başlığı")} error={err("title")}>
-            <Input testID="create-title" placeholder={t("Örn: Perşembe Halı Saha")} value={f.title} onChangeText={set("title")} maxLength={60} style={err("title") ? { borderColor: C.danger } : null} />
+            <Input testID="create-title" placeholder={t("Örn: Perşembe Halı Saha")} value={f.title} onChangeText={set("title")} maxLength={BASLIK_EN_COK} style={err("title") || (baslik.n > 0 && baslik.kisa) ? { borderColor: C.danger, borderWidth: 1.5 } : null} />
+            <Text testID="create-title-sayac" style={{ fontSize: 11.5, marginTop: 4, fontWeight: baslik.kisa && (baslik.n > 0 || err("title")) ? "800" : "600", color: baslik.kisa && (baslik.n > 0 || err("title")) ? C.danger : C.faint }}>
+              {t(baslik.metin)}
+            </Text>
           </Field>
           </View>
         )}
@@ -708,9 +800,21 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             </Text>
           </View>
         )}
+        {yayin.durum === "hata" && (
+          <View style={st.hataKart} testID="yayin-hata" accessibilityLiveRegion="assertive">
+            <Ionicons name={offline ? "cloud-offline-outline" : "alert-circle"} size={18} color={C.dangerInk} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13, fontWeight: "900", color: C.dangerInk }}>{t(yayin.metin)}</Text>
+              <Text style={{ fontSize: 11.5, color: C.dangerInk, marginTop: 2, opacity: 0.9 }}>{editing ? t("Değişiklikler ekranda duruyor") : t("Formun duruyor; taslak bu telefonda saklandı")}</Text>
+            </View>
+            <TouchableOpacity onPress={yayinDene} testID="yayin-tekrar" accessibilityRole="button" style={st.hataBtn}>
+              <Text style={{ fontSize: 13, fontWeight: "900", color: C.dangerInk }}>{t("Tekrar dene")}</Text>
+            </TouchableOpacity>
+          </View>
+        )}
         <View style={{ flexDirection: "row", gap: 8 }}>
         {step > 1 && (
-          <TouchableOpacity onPress={() => setStep(step - 1)} style={[st.cta, { backgroundColor: C.chalk, flex: 1 }]}>
+          <TouchableOpacity disabled={gonderiliyor} onPress={() => setStep(step - 1)} style={[st.cta, { backgroundColor: C.chalk, flex: 1, opacity: gonderiliyor ? 0.5 : 1 }]}>
             <Text style={{ color: C.turfText, fontWeight: "900", fontSize: 14 }}>{t("Geri")}</Text>
           </TouchableOpacity>
         )}
@@ -722,9 +826,14 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             <Text style={{ color: C.pitchBtnText, fontWeight: "900", fontSize: 14 }}>{step === 1 ? "Devam · kadro ve detaylar" : "Devam · önizle"}</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : priceMiss ? (setStep(2), setShowPrice(true)) : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]} testID={editing ? "create-save" : "talep-yayinla"}>
+          <TouchableOpacity disabled={(step1Ok && !valid) || gonderiliyor} onPress={yayinDene}
+            accessibilityRole="button" accessibilityState={{ disabled: !valid || gonderiliyor, busy: gonderiliyor }}
+            style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45, flexDirection: "row", justifyContent: "center", gap: 8 }]} testID={editing ? "create-save" : "talep-yayinla"}>
+            {gonderiliyor && <ActivityIndicator size="small" color={C.pitchBtnText} testID="yayin-spinner" />}
             <Text style={{ color: C.pitchBtnText, fontWeight: "900", fontSize: 14 }}>
-              {editing ? "Değişiklikleri kaydet" : ekip ? "Seriyi aç ve daveti paylaş" : rakip ? "Rakip ilanını yayınla" : "Talebi yayınla"}
+              {gonderiliyor
+                ? (yayin.uzun ? t("Hâlâ deniyoruz…") : editing ? t("Kaydediliyor…") : t("Yayınlanıyor…"))
+                : editing ? "Değişiklikleri kaydet" : ekip ? "Seriyi aç ve daveti paylaş" : rakip ? "Rakip ilanını yayınla" : "Talebi yayınla"}
             </Text>
           </TouchableOpacity>
         )}
@@ -773,6 +882,47 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
               </View>
             </View>
           )}
+        </View>
+      </Modal>
+      <Modal visible={cikis} transparent animationType="slide" onRequestClose={() => setCikis(false)}>
+        <View style={st.backdrop}>
+          <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setCikis(false)} accessibilityLabel={t("Kapat")} />
+          {cikis && (() => {
+            const oz = taslakOzeti(f, step);
+            return (
+              <View style={st.sheet} testID="taslak-sayfa">
+                <View style={st.tutamac} />
+                <View style={st.taslakSimge}><Text style={{ fontSize: 26 }}>📝</Text></View>
+                <Text style={{ fontSize: 21, fontWeight: "900", color: C.ink, marginTop: 12, letterSpacing: -0.3 }}>
+                  {editing ? t("Değişiklikler kaydedilmedi") : t("Talebin henüz yayında değil")}
+                </Text>
+                <Text style={{ fontSize: 14, color: C.faint, marginTop: 6, lineHeight: 20 }}>
+                  {editing ? t("Çıkarsan bu ekranda yaptığın değişiklikler kaybolur; maç eski haliyle kalır.") : t("Çıkarsan yazdıkların kaybolmasın: taslak bu telefonda saklanır, bir sonraki açılışta kaldığın yerden devam edersin.")}
+                </Text>
+                <View style={st.miniOzet}>
+                  <View style={st.saatBlok}>
+                    <Text style={{ fontSize: 15, fontWeight: "900", color: "#fff" }}>{oz.saat}</Text>
+                    {oz.gun ? <Text style={{ fontSize: 10.5, fontWeight: "900", color: C.isDark ? C.pitch : "#5FD39A", marginTop: 1 }}>{oz.gun}</Text> : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14.5, fontWeight: "900", color: C.ink }} numberOfLines={1}>{oz.baslik}</Text>
+                    <Text style={{ fontSize: 13, color: C.faint, marginTop: 2 }} numberOfLines={1}>{oz.alt}</Text>
+                  </View>
+                </View>
+                {!editing && (
+                  <TouchableOpacity onPress={taslakSaklaCik} testID="taslak-sakla" accessibilityRole="button" style={[st.cta, { marginTop: 14, paddingVertical: 16 }]}>
+                    <Text style={{ color: C.pitchBtnText, fontWeight: "900", fontSize: 15 }}>{t("Taslak olarak sakla ve çık")}</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity onPress={() => setCikis(false)} testID="taslak-duzenle" accessibilityRole="button" style={[st.cta, { marginTop: 10, paddingVertical: 16, backgroundColor: C.chalk }]}>
+                  <Text style={{ color: C.ink, fontWeight: "900", fontSize: 15 }}>{t("Düzenlemeye dön")}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={silCik} testID="taslak-sil-cik" accessibilityRole="button" style={[st.cta, { marginTop: 10, paddingVertical: 15, backgroundColor: C.surface, borderWidth: 1, borderColor: C.dangerSoft }]}>
+                  <Text style={{ color: C.dangerInk, fontWeight: "900", fontSize: 15 }}>{editing ? t("Değişiklikleri at ve çık") : t("Sil ve çık")}</Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })()}
         </View>
       </Modal>
       <Modal visible={mesaj.acik} transparent animationType="slide" onRequestClose={() => setMesaj((m) => ({ ...m, acik: false }))}>
@@ -838,7 +988,7 @@ const mkSt = () => StyleSheet.create({
   segBar: { flexDirection: "row", backgroundColor: C.chalk, borderRadius: 999, padding: 4, marginTop: 12, marginBottom: 10 },
   segBtn: { flexGrow: 1, alignItems: "center", paddingVertical: 8, paddingHorizontal: 6, borderRadius: 999 },
   whenNote: { fontSize: 12, color: C.faint, marginTop: 8, lineHeight: 17 },
-  missingHint: { backgroundColor: C.isDark ? "#3A1F24" : "#FBE9E9", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 10 },
+  missingHint: { backgroundColor: C.dangerSoft, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 10 },
   priceSeg: { flexDirection: "row", backgroundColor: C.surface, borderRadius: 999, borderWidth: 1, borderColor: C.line, padding: 4, gap: 4 },
   priceSegBtn: { flex: 1, alignItems: "center", paddingVertical: 9, paddingHorizontal: 4, borderRadius: 999 },
   lastPriceChip: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.pitchSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
@@ -846,6 +996,15 @@ const mkSt = () => StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(11,26,20,0.55)", justifyContent: "flex-end" },
   sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 18, paddingBottom: 28 },
   farkSatir: { flexDirection: "row", alignItems: "center", paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: C.line },
+  taslakKart: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.pitchSoft, borderRadius: 16, padding: 12, marginBottom: 14 },
+  taslakBtn: { backgroundColor: C.pitchBtn, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, minHeight: 40, justifyContent: "center" },
+  taslakBtnIkincil: { paddingHorizontal: 8, paddingVertical: 9, minHeight: 40, justifyContent: "center" },
+  hataKart: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.dangerSoft, borderRadius: 12, padding: 12, marginBottom: 10 },
+  hataBtn: { borderRadius: 10, borderWidth: 1.5, borderColor: C.dangerInk, paddingHorizontal: 12, paddingVertical: 9, minHeight: 40, justifyContent: "center" },
+  tutamac: { alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: C.line, marginBottom: 14 },
+  taslakSimge: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.warnSoft, alignItems: "center", justifyContent: "center" },
+  miniOzet: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: C.chalk, borderRadius: 14, padding: 12, marginTop: 16 },
+  saatBlok: { backgroundColor: C.isDark ? C.turfLight : C.turf, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 6, alignItems: "center", minWidth: 58 },
   aliciSerit: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.kitSoft, borderRadius: 12, padding: 12, marginTop: 12 },
 });
 let st = mkSt();

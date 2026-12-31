@@ -441,6 +441,7 @@ export default function LiveApp() {
       if (silmeRef.current === "silindi") { afterDeleteRef.current(); return true; }   // silindi: geri = Tamam (oturum temizlenir)
       if (memberSheet) { setMemberSheet(null); return true; }
       if (macKartRef.current) { macKartRef.current.geri(); return true; }   // listede olmayan maçın durum kartı
+      if (v.name === "create" && createBackRef.current) { createBackRef.current(); return true; }   // talep ekranı: değişmiş formda taslak alt sayfası
       if (v.name === "root") { if (tab !== "home") { setTab("home"); return true; } return false; }
       if (v.name === "chat") { setView({ name: "root" }); return true; }
       if (v.name === "groupInfo" || v.name === "lineup") { setView({ name: "chat", id: v.id }); return true; }
@@ -815,14 +816,19 @@ export default function LiveApp() {
     } catch (e) { fail(e); }
   };
   const creatingRef = useRef(false);          // çift dokunuş kilidi
+  const createBackRef = useRef(null);         // talep ekranının geri işleyicisi (taslak alt sayfası); Android geri tuşu buna sorar
+  // Sonuç: { ok: true } | { ok: false, hata, cevrimdisi }. Hata toast'la değil, ekrandaki kalıcı 'Tekrar dene' kartıyla gösterilir.
+  // Başlık kuralı (en az 3, en çok 60 harf) 1. adımda uygulanır; buradaki denetim yalnız son savunma.
   const createEvent = async (f) => {
     const baslik = (f.title || "").trim();
-    if (baslik.length < 3) { showToast(t("✍️ Başlık en az 3 harf olmalı — örn. \u201COstim akşam maçı\u201D")); return; }
-    if (baslik.length > 60) { showToast(t("✍️ Başlık en fazla 60 harf olabilir")); return; }
-    if (creatingRef.current) return;
+    if (baslik.length < 3) return { ok: false, hata: t("Başlık en az 3 harf olmalı") };
+    if (baslik.length > 60) return { ok: false, hata: t("Başlık en fazla 60 harf olabilir") };
+    if (creatingRef.current) return { ok: false, hata: t("Zaten gönderiliyor") };
     creatingRef.current = true;
+    let olustu = null;   // ilan sunucuda açıldıysa sonraki adımların hatası "Yayınlanamadı" sayılmaz (tekrar dene çift ilan açmasın)
     try {
       const id = await api.createEvent(meId, f);
+      olustu = id;
       if (slotRef.current) { const sid = slotRef.current; slotRef.current = null; try { await api.takeSlot(sid, id); olay("bos_saat_alindi"); refreshSlots(); } catch { showToast(t("Maç açıldı ama boş saat az önce başkası tarafından alınmış olabilir; işletmeyle teyitleş")); } }
       olay("ilan_acildi", { brans: Number(f.cat), tur: f.kind || "oyuncu", ucretli: Number(f.price) > 0, toplamdan: !!f.totalCost, haftalik: f.recurrence === "haftalik" });
       if (f.cat && !((me.favCats || []).includes(f.cat))) {
@@ -840,7 +846,11 @@ export default function LiveApp() {
       // "Önizle ve yayınla" → "WhatsApp'a at": ilan yayında olunca paylaşım menüsü (bağlantı ilan kimliğini taşır)
       else if (f.paylas) { const ev = { ...onizlemeEv(f, me), id }; setTimeout(() => Share.share({ message: buildShareText(ev, me) }).catch(() => {}), 600); }
       if (f.kind === "rakip" && f.teamName) setMe((m) => ({ ...m, teamName: f.teamName }));
-    } catch (e) { fail(e); }
+      return { ok: true };
+    } catch (e) {
+      if (olustu) { fail(e); setTab("home"); setView({ name: "event", id: olustu }); return { ok: true }; }
+      hata(e); return { ok: false, hata: t(friendly(e)), cevrimdisi: offline };
+    }
     finally { creatingRef.current = false; }
   };
   const createPoll = async (chatId, q, options, multiple) => { try { await api.createPoll(chatId, q, options, multiple); await refreshChats(); showToast(t("Anket gönderildi 📊")); } catch (e) { fail(e); } };
@@ -1189,13 +1199,15 @@ export default function LiveApp() {
     } catch (e) { hata(e); throw e; } // RateScreen hatayı düğmenin üstünde gösterir, girilen puanlar korunur
   };
   const updateEvent = async (id, f) => {
-    if (creatingRef.current) return;
+    if (creatingRef.current) return { ok: false, hata: t("Zaten kaydediliyor") };
     creatingRef.current = true;
     // eksik arttıysa sunucu ilanı yeniden açar ve eksik alarmını yayar (supabase/eksik-duzenle.sql)
     const once = evBul(id);
     const artti = !!once && once.kind !== "rakip" && Number(f.needed) > Number(once.needed);
+    let kaydedildi = false;   // kayıt sunucuda tamamsa sonraki yenileme hatası "kaydedilemedi" sayılmaz
     try {
       const sonuc = kayitSonucu(await api.updateEvent(id, f));
+      kaydedildi = true;
       await Promise.all([refreshEvents(), refreshChats()]);
       setView({ name: "event", id });
       if (sonuc.tekrar) {
@@ -1206,8 +1218,12 @@ export default function LiveApp() {
             showToast(t(r.tekrar ? "Bildirim yine gönderilemedi" : r.metin.replace(/^Kaydedildi · /, "")));
           } }]);
       } else showToast(artti && !/kişiye duyuruldu/.test(sonuc.metin) ? t("Kaydedildi · ilan yeniden duyuruldu") : t(sonuc.metin));
+      return { ok: true };
     }
-    catch (e) { fail(e); }
+    catch (e) {
+      if (kaydedildi) { fail(e); setView({ name: "event", id }); return { ok: true }; }
+      hata(e); return { ok: false, hata: t(friendly(e)), cevrimdisi: offline };
+    }
     finally { creatingRef.current = false; }
   };
   const cancelEvent = (id) => {
@@ -1616,7 +1632,7 @@ export default function LiveApp() {
           )}
           {view.name === "create" && (
             <View style={StyleSheet.absoluteFill}>
-              <CreateScreen user={user} preset={view.preset || null} lastPrice={view.id ? null : lastOwnPrice(events)} initial={view.id ? evBul(view.id) : (view.initial || null)} repeat={!!view.repeat}
+              <CreateScreen user={user} preset={view.preset || null} offline={offline} backRef={createBackRef} lastPrice={view.id ? null : lastOwnPrice(events)} initial={view.id ? evBul(view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => { slotRef.current = null; setView(view.id ? { name: "event", id: view.id } : { name: "root" }); }}
                 onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))} onAudience={(id) => api.eventUpdateAudience(id)}
                 onReach={view.id ? null : (f) => api.alarmErisim(f)}

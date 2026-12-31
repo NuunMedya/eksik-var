@@ -1,0 +1,41 @@
+# Talep taslağı: dolu formda geri → "Taslak olarak sakla ve çık" → ekrana yeniden gir → "Yarım kalan talebin var" kartı
+# Ön koşul: giriş yapılmış, ana sayfada "Eksik talebi aç" görünür.
+# Çalıştırma: maestro test maestro/taslak-sakla.yaml
+appId: com.nuunmedya.eksikvar
+---
+- tapOn: "Eksik talebi aç"
+# Başlık kuralı 1. adımda: 2 harfte sayaç uyarır
+- tapOn:
+    id: "create-title"
+- inputText: "Os"
+- assertVisible: "En az 3 harf · 2/60"
+- inputText: "tim akşam maçı"
+- hideKeyboard
+# Geri: veri kaybolmaz, alt sayfa sorar
+- tapOn:
+    id: "create-geri"
+- assertVisible:
+    id: "taslak-sayfa"
+- assertVisible: "Talebin henüz yayında değil"
+# Düzenlemeye dön formu korur
+- tapOn:
+    id: "taslak-duzenle"
+- assertVisible: "Ostim akşam maçı"
+- tapOn:
+    id: "create-geri"
+- tapOn:
+    id: "taslak-sakla"
+# Yeniden gir: kart görünür, Devam et formu geri getirir
+- tapOn: "Eksik talebi aç"
+- extendedWaitUntil:
+    visible:
+      id: "taslak-kart"
+    timeout: 5000
+- tapOn:
+    id: "taslak-devam"
+- assertVisible: "Ostim akşam maçı"
+# Temizlik: Sil ve çık taslağı siler
+- tapOn:
+    id: "create-geri"
+- tapOn:
+    id: "taslak-sil-cik"
