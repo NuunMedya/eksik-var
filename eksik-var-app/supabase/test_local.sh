@@ -82,5 +82,10 @@ run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
 run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Gizli alanlar: status_reason/quiet_*/notif_* başkasına kapalı, me_hesap() (iki kez) → setup.sql yeniden (izin geri gelmemeli) → testler
+run kullanici-gizli-alanlar.sql > /dev/null 2>&1 && run kullanici-gizli-alanlar.sql > /dev/null 2>&1 && echo "✓ kullanici-gizli-alanlar.sql iki kez sorunsuz" || run kullanici-gizli-alanlar.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run kurulum-sapma-onar.sql > /dev/null 2>&1 || run kurulum-sapma-onar.sql
+run test/gizli_alanlar_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh

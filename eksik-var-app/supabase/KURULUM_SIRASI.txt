@@ -59,3 +59,6 @@ iptal-bildirim.sql
 teklif-koruma.sql
 gizlilik-sunucu.sql
 mac-gunu.sql               # eksik-alarmi.sql'den SONRA (eksik_alarm_yay alarm tercihlerini okur)
+
+# 5) Ocak 2027
+kullanici-gizli-alanlar.sql  # ÖNCE istemci (EAS Update) yayında olmalı: USER_COLS bu sütunları artık istemiyor

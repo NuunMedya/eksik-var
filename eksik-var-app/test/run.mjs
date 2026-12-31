@@ -830,4 +830,19 @@ t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () =>
   assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
   assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
 });
+t("Gizli alanlar: USER_COLS ve organizatör seçimi status_reason/quiet_*/notif_* istemez (kullanici-gizli-alanlar.sql)", () => {
+  const api = fs.readFileSync(path.join(here, "../src/live/api.js"), "utf8");
+  const sabit = (ad) => { const m = api.match(new RegExp(`const ${ad} = "([^"]+)"`)); assert.ok(m, ad + " bulunamadı"); return m[1]; };
+  const ozel = fs.readFileSync(path.join(here, "../src/live/hesapOzel.js"), "utf8").match(/OZEL_COLS = "([^"]+)"/)[1].split(",").map((x) => x.trim());
+  assert.deepEqual(ozel.slice().sort(), ["notif_basvuru", "notif_hatirlatma", "notif_mesaj", "notif_yakin", "quiet_enabled", "quiet_end", "quiet_start", "status_reason", "suspended_until"]);
+  const user = sabit("USER_COLS").split(/[,()]/).map((x) => x.trim());
+  for (const c of ozel) assert.ok(!user.includes(c), "USER_COLS gizli sütun istiyor: " + c);
+  const org = api.match(/organizer:users!organizer_id\(([^)]*)\)/); assert.ok(org, "EVENT_COLS organizatör seçimi bulunamadı");
+  for (const c of ozel) assert.ok(!org[1].split(",").map((x) => x.trim()).includes(c), "EVENT_COLS organizatörde gizli sütun: " + c);
+  // SQL testi aynı listeyi yetki altında okur: iki liste ayrışmasın
+  const sql = fs.readFileSync(path.join(here, "../supabase/test/gizli_alanlar_testleri.sql"), "utf8").match(/user_cols text := '([^']+)'/)[1];
+  const duz = sabit("USER_COLS").split(",").map((x) => x.trim()).filter((x) => !x.includes("("));
+  assert.deepEqual(sql.split(",").map((x) => x.trim()), duz, "gizli_alanlar_testleri.sql user_cols, api.js USER_COLS ile aynı değil");
+  assert.ok(/hesapOzelOku\(supabase, uid\)/.test(api), "getProfile gizli alanları hesapOzelOku ile okumuyor");
+});
 console.log(`\n${n} test geçti`);

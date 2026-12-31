@@ -436,9 +436,14 @@ export default function LiveApp() {
     const p = await api.getProfile(uid);
     if (!p) throw new Error("Profil bulunamadı — kayıt tamamlanmamış olabilir");
     setMe(p);
-    setSettings({ contact: p.contact, notif: p.notif });
+    setSettings({ contact: p.contact, notif: p.notif, yuklenemedi: !!p.ayarYuklenemedi });
     return p;
   }, []);
+  // Ayarlar yüklenemediyse (me_hesap hatası) profili yeniden yükle; başarılıysa anahtarlar açılır
+  const ayarlariYenile = useCallback(async () => {
+    if (!meId) return false;
+    try { const p = await loadProfile(meId); return !p.ayarYuklenemedi; } catch { return false; }
+  }, [meId, loadProfile]);
 
   const refreshEvents = useCallback(async (p) => {
     const prof = p || me; if (!prof) return;
@@ -885,7 +890,8 @@ export default function LiveApp() {
     try { await api.disputeAttendance(meId, eventId, ev && ev.org ? ev.org.id : null); setEvents((es) => es.map((e) => (e.id === eventId ? { ...e, disputed: true } : e))); showToast(t("İtirazın iletildi")); }
     catch (e) { fail(e); }
   };
-  const changeSettings = async (s) => { setSettings(s); try { await api.updateSettings(meId, s); } catch (e) { fail(e); } };
+  // Gizli alanlar okunamadıysa yazma yok: varsayılan değerler kayıtlı tercihlerin üzerine yazılmasın
+  const changeSettings = async (s) => { if (settings.yuklenemedi) return; setSettings(s); try { await api.updateSettings(meId, s); } catch (e) { fail(e); } };
   const changeAvatar = async (uri) => {
     try { const url = await api.uploadAvatar(meId, uri); setMe((m) => ({ ...m, avatar: url })); showToast(url ? "Fotoğrafın güncellendi 📸" : "Fotoğraf kaldırıldı"); }
     catch (e) { fail(e); }
@@ -1477,7 +1483,7 @@ export default function LiveApp() {
           {view.name === "settings" && (
             <View style={StyleSheet.absoluteFill}>
               <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeletePreview={api.accountDeletionSummary}
-                blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang} bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari} onBildirimTekrar={pushYenile} onBildirimDeneme={bildirimDeneme}
+                blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang} bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari} onBildirimTekrar={pushYenile} onBildirimDeneme={bildirimDeneme} onAyarTekrar={ayarlariYenile}
                 authEmail={emailState.email} pendingEmail={emailState.pending} onChangePassword={changePassword} onChangeEmail={changeEmail} onVerifyEmail={verifyEmail} />
             </View>
           )}

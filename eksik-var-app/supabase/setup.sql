@@ -1588,9 +1588,22 @@ grant usage, select on all sequences in schema public to authenticated;
 revoke all on public.users from anon, authenticated;
 grant select (id, full_name, username, bio, skill_level, avatar_url, positions, fav_cat, fav_cats, cat_levels, team_name,
   city_id, district_id, rating_avg, rating_count, reliability_pct, events_joined, events_organized,
-  no_show_count, mvp_count, is_verified, status, status_reason, suspended_until,
-  contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end,
-  notif_basvuru, notif_mesaj, notif_hatirlatma, notif_yakin, created_at) on public.users to authenticated;
+  no_show_count, mvp_count, is_verified, status,
+  contact_mode, contact_scope, created_at) on public.users to authenticated;
+-- status_reason, suspended_until, quiet_*, notif_* başkalarına kapalı; kişi kendi değerlerini me_hesap() ile okur
+-- (kullanici-gizli-alanlar.sql)
+create or replace function public.me_hesap() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+           'status_reason', u.status_reason, 'suspended_until', u.suspended_until,
+           'quiet_enabled', u.quiet_enabled, 'quiet_start', u.quiet_start, 'quiet_end', u.quiet_end,
+           'notif_basvuru', u.notif_basvuru, 'notif_mesaj', u.notif_mesaj,
+           'notif_hatirlatma', u.notif_hatirlatma, 'notif_yakin', u.notif_yakin)
+    from public.users u
+   where u.id = auth.uid()
+$$;
+revoke all on function public.me_hesap() from public, anon;
+grant execute on function public.me_hesap() to authenticated;
 grant update (full_name, username, bio, skill_level, avatar_url, positions, fav_cat, fav_cats, cat_levels, team_name,
   city_id, district_id, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end,
   notif_basvuru, notif_mesaj, notif_hatirlatma, notif_yakin, push_token) on public.users to authenticated;

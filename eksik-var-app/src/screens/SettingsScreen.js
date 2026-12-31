@@ -81,6 +81,27 @@ function Row({ icon, title, desc, value, onChange, soluk = false, testID }) {
   );
 }
 
+// Ayarlar yüklenemedi bandı: 'Tekrar dene' yalnız gizli alanları yeniden okur
+function AyarHata({ onTekrar }) {
+  const [busy, setBusy] = React.useState(false);
+  const dene = async () => {
+    if (!onTekrar || busy) return;
+    setBusy(true);
+    try { await onTekrar(); } finally { setBusy(false); }
+  };
+  return (
+    <View style={[st.card, { flexDirection: "row", alignItems: "center", padding: 14, borderWidth: 1, borderColor: C.danger }]} testID="ayar-yuklenemedi" accessibilityRole="alert">
+      <Ionicons name="alert-circle-outline" size={18} color={C.danger} style={{ width: 26 }} />
+      <Text style={{ flex: 1, fontSize: 13, fontWeight: "700", color: C.danger }}>{t("Ayarlar yüklenemedi")}</Text>
+      {onTekrar ? (
+        <TouchableOpacity onPress={dene} disabled={busy} accessibilityRole="button" testID="ayar-tekrar-dene" style={{ paddingVertical: 8, paddingHorizontal: 10, minHeight: 44, justifyContent: "center" }}>
+          {busy ? <ActivityIndicator size="small" color={C.danger} /> : <Text style={{ fontSize: 13, fontWeight: "800", color: C.danger }}>{t("Tekrar dene")}</Text>}
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
 function GuvenlikBolumu({ authEmail, pendingEmail, onChangePassword, onChangeEmail, onVerifyEmail }) {
   const [acik, setAcik] = React.useState(null); // "sifre" | "eposta" | null
   const [mevcut, setMevcut] = React.useState(""); const [yeni, setYeni] = React.useState(""); const [yeni2, setYeni2] = React.useState("");
@@ -175,12 +196,16 @@ function GuvenlikBolumu({ authEmail, pendingEmail, onChangePassword, onChangeEma
 }
 
 export default function SettingsScreen({ settings, onChange, onBack, onDeleteAccount, blockedCount = 0, onBlocked, paymentDetails = null, onSaveIban = () => {}, onTheme = () => {}, onLang = () => {}, authEmail = null, pendingEmail = null, onChangePassword = null, onChangeEmail = null, onVerifyEmail = null, onDeletePreview = null,
-  bildirimDurumu = null, bildirimCanAskAgain = true, onBildirimSor = () => {}, onBildirimAyarlari = () => {}, onBildirimTekrar = () => {}, onBildirimDeneme = null }) {
+  bildirimDurumu = null, bildirimCanAskAgain = true, onBildirimSor = () => {}, onBildirimAyarlari = () => {}, onBildirimTekrar = () => {}, onBildirimDeneme = null, onAyarTekrar = null }) {
   const soluk = anahtarlarSoluk(bildirimDurumu);
   const themeMode = getThemeMode(); const [iban, setIban] = React.useState(paymentDetails ? paymentDetails.iban : "");
   const [holder, setHolder] = React.useState(paymentDetails ? paymentDetails.holder : "");
   const ibanOk = isValidIban(iban);
   const { contact, notif } = settings;
+  // Kendi gizli alanlarım (me_hesap) okunamadı: anahtarlar varsayılana dönmez, kayıtlı hâlleriyle soluk ve kilitli kalır
+  const kilitli = !!settings.yuklenemedi;
+  const kilit = kilitli ? { opacity: 0.45, pointerEvents: "none" } : null;
+  const kilitProps = kilitli ? { accessibilityState: { disabled: true } } : {};
   const open = (url) => Linking.openURL(url).catch(() => {});
   const [deleting, setDeleting] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState(false);
@@ -213,8 +238,9 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
 
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 60 }}>
         <Text style={st.section}>{t("settings.notifications")}</Text>
+        {kilitli ? <AyarHata onTekrar={onAyarTekrar} /> : null}
         <BildirimKarti durum={bildirimDurumu} canAskAgain={bildirimCanAskAgain} onSor={onBildirimSor} onAyarlar={onBildirimAyarlari} onTekrar={onBildirimTekrar} onDeneme={onBildirimDeneme} />
-        <View style={st.card}>
+        <View style={[st.card, kilit]} {...kilitProps}>
           <Row icon="person-add-outline" title={t("Başvurular")} desc={t("Etkinliğine biri başvurunca")} value={notif.basvuru} onChange={(v) => setNotif({ basvuru: v })} soluk={soluk} testID="bildirim-anahtar-basvuru" />
           <Row icon="chatbubble-ellipses-outline" title={t("Mesajlar")} desc={t("Birebir ve grup mesajları")} value={notif.mesaj} onChange={(v) => setNotif({ mesaj: v })} soluk={soluk} testID="bildirim-anahtar-mesaj" />
           <Row icon="alarm-outline" title={t("Maç hatırlatmaları")} desc={t("Etkinlikten 2 saat önce")} value={notif.hatirlatma} onChange={(v) => setNotif({ hatirlatma: v })} soluk={soluk} testID="bildirim-anahtar-hatirlatma" />
@@ -249,7 +275,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
 
         {ARAMA_AKTIF && (<>
         <Text style={st.section}>{t("SANA NASIL ULAŞILSIN?")}</Text>
-        <View style={st.card}>
+        <View style={[st.card, kilit]} {...kilitProps}>
           {MODES.map((m) => (
             <Option
               key={m.id}
@@ -267,7 +293,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
         </>)}
 
         <Text style={st.section}>{t("KİMLER ULAŞABİLİR?")}</Text>
-        <View style={st.card}>
+        <View style={[st.card, kilit]} {...kilitProps}>
           {SCOPES.map((s) => (
             <Option
               key={s.id}
@@ -281,7 +307,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
         </View>
 
         <Text style={st.section}>{t("SESSİZ SAATLER")}</Text>
-        <View style={st.card}>
+        <View style={[st.card, kilit]} {...kilitProps}>
           <Row
             icon="moon-outline"
             title={t("Sessiz saatleri aç")}
