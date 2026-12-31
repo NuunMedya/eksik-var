@@ -149,6 +149,9 @@ for ad in alarm_pencerede alarm_alicilari; do
   [[ "$(tanim $ad alarm-erisim.sql)" == "$(tanim $ad alarm-hafta-sonu.sql)" && "$(tanim $ad alarm-erisim.sql)" != "$(printf '' | md5sum)" ]] \
     && echo "✓ $ad() alarm-erisim.sql ve alarm-hafta-sonu.sql'de aynı" || { echo "✗ $ad() tanımları farklı"; exit 1; }
 done
+# Lansman paneli: admin_lansman() (iki kez) → testler
+run lansman-paneli.sql > /dev/null 2>&1 && run lansman-paneli.sql > /dev/null 2>&1 && echo "✓ lansman-paneli.sql iki kez sorunsuz" || run lansman-paneli.sql
+run test/lansman_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Tamamlama koruması + MVP cron'u: göç iki kez → setup.sql ve seri-devam.sql yeniden (koruma ezilmemeli) → testler
 run tamamla-koruma.sql > /dev/null 2>&1 && run tamamla-koruma.sql > /dev/null 2>&1 && echo "✓ tamamla-koruma.sql iki kez sorunsuz" || run tamamla-koruma.sql
 for f in setup.sql seri-devam.sql; do run $f > /dev/null 2>&1 || run $f; done

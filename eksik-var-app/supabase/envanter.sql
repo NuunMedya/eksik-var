@@ -136,7 +136,9 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and has_column_privilege('authenticated', 'public.conversation_members', 'last_read_message_id', 'UPDATE')
                                  and exists (select 1 from fn where proname = 'pin_message' and def like '%gecersiz%'),
                                                                                                  'conversation_members role/conversation_id kilitli + pin_message aynı sohbet denetimi'),
-  (46, 'tamamla-koruma.sql',     exists (select 1 from fn where proname = 'complete_event' and def like '%kapali_ilan%' and def like '%finalize_due_mvps%')
+  (46, 'lansman-paneli.sql',     exists (select 1 from fn where proname = 'admin_lansman'),
+                                                                                                 'admin_lansman() (yönetim → Özet: lansman paneli)'),
+  (47, 'tamamla-koruma.sql',     exists (select 1 from fn where proname = 'complete_event' and def like '%kapali_ilan%' and def like '%finalize_due_mvps%')
                                  and exists (select 1 from fn where proname = 'finalize_due_mvps' and def like '%skip locked%'),
                                                                                                  'complete_event idempotent + iptal koruması + fırsatçı MVP')
 )
