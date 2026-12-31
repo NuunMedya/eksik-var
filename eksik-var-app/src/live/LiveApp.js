@@ -25,7 +25,7 @@ import { OfferSheet } from "../screens/sheets";
 import { Alert } from "react-native";
 import * as api from "./api";
 import { DEFAULT_SPONSORS } from "../sponsors";
-import { cloneForRepeat, CATEGORIES, POSITIONS, GUNLER, LEVELS } from "../data";
+import { cloneForRepeat, CATEGORIES, lastOwnPrice, POSITIONS, GUNLER, LEVELS } from "../data";
 import { yanitDurumu, bildirimOlayi } from "../bildirim";
 import * as ImagePicker from "expo-image-picker";
 import { ilceleri } from "../trIlIlce";
@@ -1177,7 +1177,7 @@ export default function LiveApp() {
     setTab("home");
     setView({ name: "create", initial: {
       title: "", cat: s.cat, city: s.city || me.city, district: s.district || "", venue: s.venue, dateISO: s.dateISO, weekday: s.weekday, time: s.time,
-      capacity: 14, needed: 2, price: s.toplam > 0 ? Math.ceil(s.toplam / 14) : 0, totalCost: s.toplam > 0 ? s.toplam : null, level: "Farketmez",
+      capacity: 14, needed: 2, price: s.toplam > 0 ? Math.ceil(s.toplam / 14) : null, totalCost: s.toplam > 0 ? s.toplam : null, level: "Farketmez",
       desc: s.not ? `Saha notu: ${s.not}` : "", kind: "oyuncu", recurrence: "yok",
     }, repeat: true });
     showToast(t("Saha, saat ve ücret dolu geldi — eksik sayısını yaz, yayınla"));
@@ -1374,7 +1374,7 @@ export default function LiveApp() {
           )}
           {view.name === "create" && (
             <View style={StyleSheet.absoluteFill}>
-              <CreateScreen user={user} preset={view.preset || null} initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
+              <CreateScreen user={user} preset={view.preset || null} lastPrice={view.id ? null : lastOwnPrice(events)} initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => { slotRef.current = null; setView(view.id ? { name: "event", id: view.id } : { name: "root" }); }}
                 onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))}
                 onListVenues={(city, cat, q) => api.listVenues(city, cat, q)}

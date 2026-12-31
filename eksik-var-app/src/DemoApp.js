@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { C, onThemeChange } from "./theme";
-import { SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, hizliKatilim, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, SEED_MARKET, SEED_POSTS, CATEGORIES, MY_COMMENTS } from "./data";
+import { SEED_EVENTS, SEED_CHATS, SEED_APPS, ORGS, DEFAULT_SETTINGS, contactRules, genMembers, memberFromOrg, relAfterShow, relAfterNoShow, fmtEventDate, addDays, GUNLER_UZUN, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, isGuestKey, buildMatchSummary, SEED_NOTIFS, REPORT_REASONS, applyRating, hoursUntil, commentsFor, positionAvailable, hizliKatilim, posLabel, openPositions, teamLabel, OPTION_IDS, availabilityFor, VARMISIN_OPTIONS, nowTime, uid, APP_LINK, toggleReaction, cloneForRepeat, SEED_MARKET, SEED_POSTS, CATEGORIES, lastOwnPrice, MY_COMMENTS } from "./data";
 import { yanitDurumu, bildirimOlayi } from "./bildirim";
 import { MY_TEAM } from "./team";
 import { DEFAULT_SPONSORS } from "./sponsors";
@@ -1131,6 +1131,7 @@ export default function DemoApp() {
             <View style={StyleSheet.absoluteFill}>
               <CreateScreen
                 user={user}
+                lastPrice={view.id ? null : lastOwnPrice(events)}
                 preset={view.preset || null}
                 initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => setView(view.id ? { name: "event", id: view.id } : { name: "root" })}

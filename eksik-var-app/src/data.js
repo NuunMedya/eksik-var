@@ -686,6 +686,29 @@ export const positionAvailable = (ev, pos) => { const s = positionSlots(ev).find
 export const FORMATS = ["5v5", "6v6", "7v7", "8v8", "11v11"];
 export const VENUE_MODES = [["bizde", "Saha bizde"], ["sizde", "Saha sizde"], ["farketmez", "Farketmez"]];
 export const COST_MODES = [["yari_yariya", "Ücret yarı yarıya"], ["biz", "Biz karşılarız"], ["siz", "Siz karşılarsınız"], ["ucretsiz", "Ücretsiz"]];
+// Oyuncu ilanında ücret biçimi: organizatör bilerek seçer (varsayılan yok)
+export const PRICE_MODES = [["ucretsiz", "Ücretsiz"], ["kisi", "Kişi başı ₺"], ["bol", "Toplamı böl"]];
+// Düzenleme/tekrarda mevcut ilandan biçim çıkarılır; yeni ilanda null (seçilmemiş)
+export const priceModeOf = (ev) => {
+  if (!ev) return null;
+  if (Number(ev.totalCost) > 0) return "bol";
+  if (ev.price == null || ev.price === "") return null;   // ücret bilinmiyor (ör. boş saat şablonu) → organizatör seçer
+  return Number(ev.price) > 0 ? "kisi" : "ucretsiz";
+};
+// Ücret eksik mi? Biçim seçilmemiş ya da seçilen biçimin tutarı girilmemiş
+export const priceMissing = (f) => {
+  if (!f || !f.priceMode) return true;
+  if (f.priceMode === "kisi") return !(Number(f.price) > 0);
+  if (f.priceMode === "bol") return !(Number(f.totalCost) > 0);
+  return false;
+};
+// Organizatörün en son açtığı oyuncu ilanının kişi başı ücreti (öneri çipi için); yoksa null
+export const lastOwnPrice = (events) => {
+  const own = (events || []).filter((e) => e && e.mine && (e.kind || "oyuncu") !== "rakip" && e.dateISO);
+  if (!own.length) return null;
+  const last = own.reduce((a, b) => (`${b.dateISO} ${b.time || ""}` > `${a.dateISO} ${a.time || ""}` ? b : a));
+  return Number(last.price) > 0 ? Number(last.price) : null;
+};
 export const venueModeLabel = (m) => t((VENUE_MODES.find(([id]) => id === m) || [null, "Saha konuşulur"])[1]);
 export const costModeLabel = (m) => t((COST_MODES.find(([id]) => id === m) || [null, "Ücret konuşulur"])[1]);
 export const isRakip = (ev) => ev.kind === "rakip";
