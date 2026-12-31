@@ -120,8 +120,8 @@ export function mapApplication(a, meId) {
   return {
     id: a.id, eventId: a.event_id, conversationId: a.conversation_id,
     who: a.applicant_id === meId ? "me" : mapUser(a.applicant), position: a.position || null, invited: !!a.invited_by,
-    fromWaitlist: !!a.from_waitlist, offerExpiresAt: a.offer_expires_at ? fmtDeadline(a.offer_expires_at) : null,
-    note: a.message || "", status: mapApplicationStatus(a),
+    fromWaitlist: !!a.from_waitlist, offerExpiresAt: a.offer_expires_at ? fmtDeadline(a.offer_expires_at) : null, offerExpiresIso: a.offer_expires_at || null,
+    note: a.message || "", status: mapApplicationStatus(a), createdAt: a.created_at || null,
     organizerApproved: !!a.organizer_approved, applicantApproved: !!a.applicant_approved,
   };
 }
@@ -313,7 +313,7 @@ export async function uploadAvatar(uid, uri) {
   await supabase.from("users").update({ avatar_url: url }).eq("id", uid);
   return url;
 }
-// Onay penceresi için: kaç yaklaşan maç iptal edilecek / kaç maçta yer boşaltılacak (24. migrasyon)
+// Onay penceresi için: kaç yaklaşan maç iptal edilecek / kaç maçta yer boşaltılacak (supabase/yedek-terfi.sql)
 export async function accountDeletionSummary() {
   const { data, error } = await supabase.rpc("account_deletion_summary");
   if (error) throw error;
@@ -465,7 +465,7 @@ export async function createEvent(meId, f) {
 }
 
 /* ---------- başvurular ---------- */
-const APP_COLS = "*, applicant:users!applicant_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct)";
+const APP_COLS = "*, applicant:users!applicant_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, skill_level, cat_levels, team_name, kurucu)";
 export async function listApplications(meId) {
   const { data, error } = await supabase.from("applications").select(APP_COLS).order("created_at", { ascending: false });
   if (error) throw error;   // RLS: yalnızca başvuranı ya da organizatörü olduğum başvurular gelir
@@ -476,7 +476,7 @@ export async function applyToEvent(meId, eventId, note, position = null) {
   if (error) throw error;
   return data;
 }
-// Oyuncu kadroya girmemiş başvurusunu geri çeker (28-basvuru-geri-cek.sql); yeniden başvurabilir
+// Oyuncu kadroya girmemiş başvurusunu geri çeker (supabase/yedek-terfi.sql); yeniden başvurabilir
 export async function withdrawApplication(eventId) {
   const { error } = await supabase.rpc("withdraw_application", { p_event: eventId });
   if (error) throw error;
@@ -1074,7 +1074,20 @@ export async function updateEvent(eventId, f) {
     hizli_katilim: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
   }).eq("id", eventId);
   if (error) throw error;
-  await supabase.rpc("event_updated_notice", { p_event: eventId });
+  return notifyEventUpdate(eventId);
+}
+// Düzenleme bildirimi: farkı sunucu hesaplar (duzenleme-bildirim.sql). Atmaz; { n, hata } döner.
+// n: bildirim giden kişi sayısı (0 = önemli değişiklik yok, sessiz kayıt); eski sunucuda (dönüş void) null.
+export async function notifyEventUpdate(eventId) {
+  const { data, error } = await supabase.rpc("event_updated_notice", { p_event: eventId });
+  if (error) return { n: null, hata: error };
+  return { n: typeof data === "number" ? data : null, hata: null };
+}
+// Kaydetmeden önce: bildirimin kaç kişiye gideceği { kadro, bekleyen, yedek }. RPC yoksa/hata: null.
+export async function eventUpdateAudience(eventId) {
+  const { data, error } = await supabase.rpc("event_update_audience", { p_event: eventId });
+  if (error || !data) return null;
+  return { kadro: Number(data.kadro) || 0, bekleyen: Number(data.bekleyen) || 0, yedek: Number(data.yedek) || 0 };
 }
 export async function davetKaydet(kod) {
   const { data, error } = await supabase.rpc("davet_kaydet", { p_kod: kod });

@@ -1,0 +1,29 @@
+# Başvuru kartı (organizatör, maç detayı): Bekleyen sekmesi, 5 sn 'Geri al'lı ret ve önerilenleri toplu kadroya alma.
+# Ön koşul: canlı kipte, açık ve en az 2 boş yeri olan kendi maçında güvenilir/yeni en az 2 bekleyen başvurusu olan
+# organizatör hesabıyla oturum açık ve maç detayı açık olmalı.
+# Çalıştırma: maestro test maestro/basvuru-listesi.yaml
+appId: com.nuunmedya.eksikvar
+---
+- scrollUntilVisible:
+    element:
+      id: "basvuru-karti"
+    direction: DOWN
+- assertVisible:
+    id: "basvuru-sekme-bekleyen"
+# Ret geri alınabilir: toast çıkar, 'Geri al' satırı geri getirir
+- tapOn:
+    id: "basvuru-reddet-.*"
+- assertVisible:
+    id: "basvuru-red-toast"
+- tapOn:
+    id: "basvuru-red-geri-al"
+- assertNotVisible:
+    id: "basvuru-red-toast"
+# Önerilenleri tek dokunuşla kadroya al
+- tapOn:
+    id: "basvuru-onerilen-al"
+- extendedWaitUntil:
+    visible: ".*kadroya alındı.*"
+    timeout: 10000
+- tapOn:
+    id: "basvuru-sekme-kadroda"

@@ -27,6 +27,18 @@ export function benimBasvurum(apps, evId) {
   return (apps || []).find((a) => a && a.eventId === evId && a.who === "me" && a.status !== "iptal") || null;
 }
 
+// Yedek teklifinin kalan süresi: "1 sa 40 dk" | "25 dk" | "doldu" | null (süre bilinmiyor)
+export function kalanSure(iso, now = new Date()) {
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return null;
+  const dk = Math.ceil((t - now.getTime()) / 60000);
+  if (dk <= 0) return "doldu";
+  const sa = Math.floor(dk / 60), kalanDk = dk % 60;
+  if (!sa) return `${kalanDk} dk`;
+  return kalanDk ? `${sa} sa ${kalanDk} dk` : `${sa} sa`;
+}
+
 // tone: kit (mavi) | warn (sarı) | danger (kırmızı) | pitch (yeşil) | faint (gri)
 function satirYap(ev, app, bolum, now, rated) {
   const phase = macFazi(ev, now);
@@ -34,7 +46,10 @@ function satirYap(ev, app, bolum, now, rated) {
   if (bolum === "bekliyor") {
     if (app.invited && app.fromWaitlist) {
       sat.chip = { text: "Yedek teklifi", tone: "warn" };
-      sat.alt = app.offerExpiresAt ? `Yedek sırası açıldı · ${app.offerExpiresAt}'ye kadar` : "Yedek sırası açıldı";
+      const kalan = kalanSure(app.offerExpiresIso, now);
+      sat.alt = kalan === "doldu" ? "Teklifin süresi doldu · sıradakine geçiyor"
+        : kalan ? `Yedek sırası açıldı · ${kalan} içinde onayla`
+        : app.offerExpiresAt ? `Yedek sırası açıldı · ${app.offerExpiresAt}'ye kadar` : "Yedek sırası açıldı";
       sat.actions = { accept: "Yeri al", decline: "Geç" };
     } else if (app.invited) {
       sat.chip = { text: "Davet", tone: "kit" };

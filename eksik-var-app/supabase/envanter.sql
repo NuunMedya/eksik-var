@@ -5,7 +5,7 @@
 -- Not: bazı eski düzeltmeler (yetki-anon, koruma-duzelt, guven-duzelt) sonradan setup.sql / guven-vitrini.sql'e
 -- katıldı; izleri o dosyalarla birlikte "var" görünür — bu doğrudur, ayrıca çalıştırmak gerekmez. Aynı nedenle
 -- setup.sql'in güncel hâli yeniden çalıştırılmış bir projede yetki-anon, yoklama-kodu, basvuru-koruma, katilim-gizlilik,
--- kadro-kilit, seri-devam, iptal-bildirim, teklif-koruma, gizlilik-sunucu, mac-gunu ve kullanici-gizli-alanlar da "var" görünür (setup.sql bu düzeltmeleri içerir).
+-- kadro-kilit, seri-devam, iptal-bildirim, teklif-koruma, gizlilik-sunucu, mac-gunu, duzenleme-bildirim ve kullanici-gizli-alanlar da "var" görünür (setup.sql bu düzeltmeleri içerir).
 
 -- 1) Üç kritik nesne (güven puanı ve kısaltılmış organizatör adı bunlara bağlı)
 select
@@ -109,7 +109,16 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and exists (select 1 from fn where proname = 'trg_posts_guncelle')
                                  and exists (select 1 from fn where proname = 'trg_mvp_check' and def like '%new.voted_id) or e.organizer_id = new.voted_id%'),
                                                                                                  'p_posts_update + trg_posts_guncelle() + MVP oy alan kadro içi'),
-  (40, 'kullanici-gizli-alanlar.sql', exists (select 1 from fn where proname = 'me_hesap'),  'me_hesap()')
+  (40, 'duzenleme-bildirim.sql', exists (select 1 from fn where proname = 'event_update_audience')
+                                 and exists (select 1 from fn where proname = 'event_updated_notice' and def like '%degisiklik_bekleyen%'),
+                                                                                                 'event_updated_notice() farkı yazar + event_update_audience()'),
+  (41, 'yedek-terfi.sql',        exists (select 1 from fn where proname = 'yedek_terfi')
+                                 and exists (select 1 from fn where proname = 'withdraw_application')
+                                 and exists (select 1 from fn where proname = 'account_deletion_summary')
+                                 and exists (select 1 from fn where proname = 'trg_application_reapply')
+                                 and exists (select 1 from fn where proname = 'trg_application_after_insert' and def like '%from_waitlist%'),
+                                                                                                 'yedek_terfi() + withdraw_application() + account_deletion_summary() + yeniden başvuru'),
+  (42, 'kullanici-gizli-alanlar.sql', exists (select 1 from fn where proname = 'me_hesap'),  'me_hesap()')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;

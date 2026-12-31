@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
 import {
   View, Text, TouchableOpacity, ScrollView,
-  KeyboardAvoidingView, Platform, StyleSheet, Switch, Modal, TextInput,
+  KeyboardAvoidingView, Platform, StyleSheet, Switch, Modal, TextInput, ActivityIndicator,
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { mesajdanIlan } from "../mesajIlan";
@@ -12,8 +12,9 @@ import { CATEGORIES, nextDates, GUNLER, GUNLER_UZUN, fmtEventDate, TIME_SLOTS, s
 import { ILLER, ilceleri } from "../trIlIlce";
 import { Field, Input, Chip, PickerRow, PickerSheet, BACK_ICON, IconButton } from "../components";
 import VenueSheet from "./VenueSheet";
+import { formFarki, onemliVar, alicilarMetni } from "../degisiklik";
 
-export default function CreateScreen({ user, onBack, onCreate, initial = null, preset = null, repeat = false, onListVenues = null, onAddVenue = null, lastPrice = null }) {
+export default function CreateScreen({ user, onBack, onCreate, initial = null, preset = null, repeat = false, onListVenues = null, onAddVenue = null, lastPrice = null, onAudience = null }) {
   const days = nextDates(14);
   const editing = !!initial && !repeat;
   const [f, setF] = useState(() => initial ? {
@@ -138,9 +139,26 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     price: m === "ucretsiz" ? "" : m === "bol" ? (Number(s.totalCost) > 0 ? s.price : "") : (s.priceMode === "bol" ? "" : s.price),
     totalCost: m === "bol" ? s.totalCost : "",
   }));
-  const submit = () => onCreate(Object.assign(rakip
+  const payload = () => Object.assign(rakip
     ? { ...f, title: f.title.trim() || `${f.format} rakip · ${GUNLER_UZUN[f.weekday]} ${f.time}`, needed: "1", capacity: String(Math.max(1, Math.round((formatPlayers(f.cat, f.format) || 14) / 2))), needs: {}, recurrence: "yok" }
-    : { ...f, price: f.priceMode === "ucretsiz" ? "0" : f.price, totalCost: f.priceMode === "bol" ? f.totalCost : "" }, { preset }));
+    : { ...f, price: f.priceMode === "ucretsiz" ? "0" : f.price, totalCost: f.priceMode === "bol" ? f.totalCost : "" }, { preset });
+  // Düzenleme: kaydetmeden önce "Neler değişti" alt sayfası (fark + kaç kişiye bildirim gideceği)
+  const [ozet, setOzet] = useState(null);          // { satirlar, alici: undefined (yükleniyor) | null | {kadro,bekleyen,yedek} }
+  const [kaydediliyor, setKaydediliyor] = useState(false);
+  const ozetAc = () => {
+    const satirlar = formFarki(initial, payload());
+    setOzet({ satirlar, alici: onAudience && onemliVar(satirlar) ? undefined : null });
+    if (onAudience && onemliVar(satirlar)) {
+      Promise.resolve(onAudience(initial.id)).then((a) => setOzet((o) => (o ? { ...o, alici: a || null } : o)))
+        .catch(() => setOzet((o) => (o ? { ...o, alici: null } : o)));
+    }
+  };
+  const ozetKaydet = async () => {
+    if (kaydediliyor) return;
+    setKaydediliyor(true);
+    try { await onCreate(payload()); } finally { setKaydediliyor(false); setOzet(null); }   // hata olursa form ekranda kalır
+  };
+  const submit = () => (editing ? ozetAc() : onCreate(payload()));
 
   return (
     <KeyboardAvoidingView
@@ -152,7 +170,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         <View>
           <Text style={{ color: "#fff", fontWeight: "900", fontSize: 17 }}>{editing ? "Etkinliği düzenle" : ekip ? "Ekibini getir" : rakip ? "Rakip ilanı aç" : "Eksik talebi aç"}</Text>
           <Text style={{ color: C.mist, fontSize: 11 }}>
-            {editing ? "Değişiklikler kadroya duyurulur" : "30 saniyede yayında, grup sohbeti otomatik kurulur"}
+            {editing ? "Kaydetmeden önce neyin değiştiğini ve kime duyurulacağını görürsün" : "30 saniyede yayında, grup sohbeti otomatik kurulur"}
           </Text>
         </View>
       </View>
@@ -602,7 +620,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>{step === 1 ? "Devam · kadro ve detaylar" : "Devam · özet"}</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : priceMiss ? (setStep(2), setShowPrice(true)) : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]}>
+          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : priceMiss ? (setStep(2), setShowPrice(true)) : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]} testID="create-save">
             <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>
               {editing ? "Değişiklikleri kaydet" : ekip ? "Seriyi aç ve daveti paylaş" : rakip ? "Rakip ilanını yayınla" : "Talebi yayınla"}
             </Text>
@@ -610,6 +628,51 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
         )}
         </View>
       </View>
+      <Modal visible={!!ozet} transparent animationType="slide" onRequestClose={() => !kaydediliyor && setOzet(null)}>
+        <View style={st.backdrop}>
+          <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => !kaydediliyor && setOzet(null)} accessibilityLabel={t("Kapat")} />
+          {ozet && (
+            <View style={st.sheet} testID="duzenle-neler-degisti">
+              <Text style={{ fontSize: 17, fontWeight: "900", color: C.ink, marginBottom: 12 }}>{t("Neler değişti")}</Text>
+              {ozet.satirlar.length === 0 ? (
+                <Text style={{ fontSize: 14, color: C.faint, marginBottom: 6 }}>{t("Değişiklik yok")}</Text>
+              ) : ozet.satirlar.map((r) => (
+                <View key={r.alan} style={st.farkSatir}>
+                  <Text style={{ width: 74, fontSize: 13, fontWeight: "800", color: C.faint }}>{t(r.etiket)}</Text>
+                  <Text style={{ flex: 1, fontSize: 14, color: C.ink }}>
+                    {r.eski ? <Text style={{ color: C.faint, textDecorationLine: "line-through" }}>{r.eski}</Text> : null}
+                    {r.eski ? "  →  " : ""}
+                    <Text style={{ fontWeight: "900", color: C.ink }}>{r.yeni}</Text>
+                  </Text>
+                </View>
+              ))}
+              {ozet.satirlar.length > 0 && (
+                <View style={[st.aliciSerit, !onemliVar(ozet.satirlar) && { backgroundColor: C.chalk }]}>
+                  <Ionicons name={onemliVar(ozet.satirlar) ? "notifications-outline" : "notifications-off-outline"} size={16} color={onemliVar(ozet.satirlar) ? C.kit : C.faint} />
+                  {ozet.alici === undefined ? (
+                    <Text style={{ fontSize: 13, color: C.faint, flex: 1 }}>{t("Alıcılar hesaplanıyor…")}</Text>
+                  ) : (
+                    <Text style={{ fontSize: 13, fontWeight: "800", color: onemliVar(ozet.satirlar) ? C.kit : C.faint, flex: 1 }} testID="duzenle-alicilar">
+                      {t(alicilarMetni(ozet.alici, ozet.satirlar))}
+                    </Text>
+                  )}
+                </View>
+              )}
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
+                <TouchableOpacity disabled={kaydediliyor} onPress={() => setOzet(null)} style={[st.cta, { backgroundColor: C.chalk, flex: 1 }]} accessibilityRole="button">
+                  <Text style={{ color: C.turfText, fontWeight: "900", fontSize: 14 }}>{t("Vazgeç")}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity disabled={kaydediliyor || ozet.satirlar.length === 0} onPress={ozetKaydet} testID="duzenle-kaydet"
+                  accessibilityRole="button" accessibilityState={{ disabled: kaydediliyor || ozet.satirlar.length === 0, busy: kaydediliyor }}
+                  style={[st.cta, { flex: 2, backgroundColor: C.pitchBtn, opacity: ozet.satirlar.length === 0 ? 0.45 : 1, flexDirection: "row", justifyContent: "center", gap: 8 }]}>
+                  {kaydediliyor && <ActivityIndicator size="small" color={C.pitchBtnText} />}
+                  <Text style={{ color: C.pitchBtnText, fontWeight: "900", fontSize: 14 }}>{kaydediliyor ? t("Kaydediliyor…") : t("Kaydet")}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
       <Modal visible={mesaj.acik} transparent animationType="slide" onRequestClose={() => setMesaj((m) => ({ ...m, acik: false }))}>
         <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }} activeOpacity={1} onPress={() => setMesaj((m) => ({ ...m, acik: false }))} />
         <View style={st.mesajSayfa}>
@@ -674,6 +737,10 @@ const mkSt = () => StyleSheet.create({
   priceSegBtn: { flex: 1, alignItems: "center", paddingVertical: 9, paddingHorizontal: 4, borderRadius: 999 },
   lastPriceChip: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.pitchSoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
   stepBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.pitchSoft, alignItems: "center", justifyContent: "center" },
+  backdrop: { flex: 1, backgroundColor: "rgba(11,26,20,0.55)", justifyContent: "flex-end" },
+  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 18, paddingBottom: 28 },
+  farkSatir: { flexDirection: "row", alignItems: "center", paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: C.line },
+  aliciSerit: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.kitSoft, borderRadius: 12, padding: 12, marginTop: 12 },
 });
 let st = mkSt();
 onThemeChange(() => { st = mkSt(); });

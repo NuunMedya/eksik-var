@@ -103,6 +103,11 @@ function EventCard({ ev, onOpen, me }) {
                 <Text style={{ fontSize: 9, fontWeight: "800", color: C.kit }}>{t("SENİN")}</Text>
               </View>
             )}
+            {ev.degisti && !ev.mine && (
+              <View style={[st.mineTag, { backgroundColor: C.kitSoft }]} testID="kart-degisti">
+                <Text style={{ fontSize: 9, fontWeight: "800", color: C.kit }}>{t("DEĞİŞTİ")}</Text>
+              </View>
+            )}
           </View>
           <EksikBadge ev={ev} />
         </View>
