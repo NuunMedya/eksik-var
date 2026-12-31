@@ -97,6 +97,17 @@ run setup.sql > /dev/null 2>&1 || run setup.sql
 run hesap-silme-gercek.sql > /dev/null 2>&1 && run hesap-silme-gercek.sql > /dev/null 2>&1 && echo "✓ hesap-silme-gercek.sql iki kez sorunsuz" || run hesap-silme-gercek.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run test/hesap_silme_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Uygulamasız "Varım": web başvurusu, organizatör listesi/kararı, kayıtta bağlama (iki kez) → testler
+run web-varim.sql > /dev/null 2>&1 && run web-varim.sql > /dev/null 2>&1 && echo "✓ web-varim.sql iki kez sorunsuz" || run web-varim.sql
+run test/web_varim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Keşfet düzenle/arşivle (posts UPDATE kuralı) + MVP oyu kadro içi: göç iki kez → setup.sql yeniden (ezilmemeli) → testler
+run posts-guncelle-mvp.sql > /dev/null 2>&1 && run posts-guncelle-mvp.sql > /dev/null 2>&1 && echo "✓ posts-guncelle-mvp.sql iki kez sorunsuz" || run posts-guncelle-mvp.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/posts_mvp_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Düzenleme bildirimi: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (ezilmemeli) → testler
+run duzenleme-bildirim.sql > /dev/null 2>&1 && run duzenleme-bildirim.sql > /dev/null 2>&1 && echo "✓ duzenleme-bildirim.sql iki kez sorunsuz" || run duzenleme-bildirim.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/duzenleme_bildirim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Eksik Alarmı erişim tahmini: göç iki kez → eski dosyalar (setup/eksik-alarmi/mac-gunu) yeniden (tek kural ezilmemeli) → testler
 run alarm-erisim.sql > /dev/null 2>&1 && run alarm-erisim.sql > /dev/null 2>&1 && echo "✓ alarm-erisim.sql iki kez sorunsuz" || run alarm-erisim.sql
 for f in setup.sql eksik-alarmi.sql mac-gunu.sql; do run $f > /dev/null 2>&1 || run $f; done

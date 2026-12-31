@@ -800,7 +800,7 @@ drop trigger if exists rating_after on public.ratings;
 create trigger rating_after after insert on public.ratings
   for each row execute function public.trg_rating_after();
 
--- MVP oyu: tamamlanan maçta, katılan katılana
+-- MVP oyu: tamamlanan maçta, katılan katılana (oy alan da kadroda; 'gelmedi' olana oy yok — posts-guncelle-mvp.sql)
 create or replace function public.trg_mvp_check() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare e record;
@@ -809,6 +809,12 @@ begin
   if e is null or e.status <> 'tamamlandi' then perform public.hata('mac_tamamlanmadi'); end if;
   if e.mvp_finalized_at is not null then perform public.hata('oylama_kapandi'); end if;
   if not (public.katilimci_mi(new.event_id, new.voter_id) or e.organizer_id = new.voter_id) then perform public.hata('yetki_yok'); end if;
+  if new.voted_id = new.voter_id then return new; end if;   -- kendine oy: tablo kısıtı (check_violation) reddeder
+  if not (public.katilimci_mi(new.event_id, new.voted_id) or e.organizer_id = new.voted_id) then perform public.hata('yetki_yok'); end if;
+  if exists (select 1 from public.participants p
+              where p.event_id = new.event_id and p.user_id = new.voted_id and p.attendance = 'gelmedi') then
+    perform public.hata('yetki_yok');
+  end if;
   return new;
 end $$;
 drop trigger if exists mvp_check on public.mvp_votes;
@@ -1268,16 +1274,126 @@ language sql stable security definer set search_path = public as $$
      and exists (select 1 from public.events e where e.id = p_event and e.organizer_id = auth.uid())
 $$;
 
+-- Maç düzenleme bildirimi: farkı sunucu hesaplar, kadro ∪ bekleyen ∪ yedeğe yazar (duzenleme-bildirim.sql ile aynı tanım)
+alter table public.events add column if not exists degisiklik_bekleyen jsonb;
+
+-- 1) Farkı biriktiren tetikleyici -----------------------------------------------------------------------------
+create or replace function public.trg_event_degisiklik() returns trigger
+language plpgsql set search_path = public as $$
+declare d jsonb := coalesce(new.degisiklik_bekleyen, '{}'::jsonb); k text; o jsonb; n jsonb;
+begin
+  -- yalnız organizatörün kendi düzenlemesi (sunucu içi güncellemeler — dengeleme, yoklama, skor — duyurulmaz)
+  if auth.uid() is null or auth.uid() is distinct from old.organizer_id then return new; end if;
+  if old.status not in ('acik','doldu') then return new; end if;
+  -- bir saatten eski, duyurulmamış fark bayatlamıştır: baştan başla
+  if (d->>'_at') is not null and (d->>'_at')::timestamptz < now() - interval '1 hour' then d := '{}'::jsonb; end if;
+  foreach k in array array['event_date','venue_name','district_id','price_per_person','total_capacity','skill_level'] loop
+    o := to_jsonb(old) -> k; n := to_jsonb(new) -> k;
+    if k = 'price_per_person' then o := to_jsonb((old.price_per_person)::numeric(8,2)); n := to_jsonb((new.price_per_person)::numeric(8,2)); end if;
+    if o is distinct from n then
+      if d ? k then
+        if (d->k->'eski') = n then d := d - k;                       -- eski değere döndü: fark yok
+        else d := jsonb_set(d, array[k, 'yeni'], coalesce(n, 'null'::jsonb)); end if;
+      else
+        d := d || jsonb_build_object(k, jsonb_build_object('eski', o, 'yeni', n));
+      end if;
+    end if;
+  end loop;
+  d := d - '_at';
+  new.degisiklik_bekleyen := case when d = '{}'::jsonb then null else d || jsonb_build_object('_at', now()) end;
+  return new;
+end $$;
+drop trigger if exists zz_event_degisiklik on public.events;   -- zz: diğer BEFORE tetikleyicilerinden (ör. trg_events_price_from_total) sonra çalışır
+create trigger zz_event_degisiklik before update on public.events
+  for each row execute function public.trg_event_degisiklik();
+
+-- 2) Farkı yazan bildirim ----------------------------------------------------------------------------------------
+-- Dönüş türü void → int değiştiği için eski tanım bir kez kaldırılır (yalnız void ise; yeniden çalıştırmada dokunulmaz)
+do $$
+begin
+  if exists (select 1 from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+              where s.nspname = 'public' and p.proname = 'event_updated_notice'
+                and p.proargtypes = '2950'::oidvector and p.prorettype = 'void'::regtype) then
+    drop function public.event_updated_notice(uuid);
+  end if;
+end $$;
+
+-- Bildirim metni (saf fonksiyon: test edilebilir). Saatler Türkiye saatiyle.
+create or replace function public.degisiklik_metni(p_d jsonb) returns text
+language plpgsql stable set search_path = public as $$
+declare parca text[] := '{}'; eski timestamptz; yeni timestamptz; v_ilce text; lv jsonb :=
+  '{"farketmez":"Farketmez","baslangic":"Başlangıç","orta":"Orta","ileri":"İleri"}';
+begin
+  if p_d ? 'event_date' then
+    eski := (p_d->'event_date'->>'eski')::timestamptz; yeni := (p_d->'event_date'->>'yeni')::timestamptz;
+    if (eski at time zone 'Europe/Istanbul')::date = (yeni at time zone 'Europe/Istanbul')::date then
+      parca := parca || ('Yeni saat: ' || public.tr_saat(yeni, 'HH24:MI'));
+    else
+      parca := parca || ('Yeni tarih: ' || public.tr_saat(yeni, 'DD.MM') || ' '
+        || (array['Paz','Pzt','Sal','Çar','Per','Cum','Cmt'])[extract(dow from yeni at time zone 'Europe/Istanbul')::int + 1]
+        || ' ' || public.tr_saat(yeni, 'HH24:MI'));
+    end if;
+  end if;
+  if p_d ? 'venue_name' and coalesce(p_d->'venue_name'->>'yeni', '') <> '' then
+    parca := parca || ('Saha: ' || (p_d->'venue_name'->>'yeni'));
+  end if;
+  if p_d ? 'district_id' and (p_d->'district_id'->>'yeni') is not null then
+    select name into v_ilce from public.districts where id = (p_d->'district_id'->>'yeni')::bigint;
+    if v_ilce is not null then parca := parca || ('İlçe: ' || v_ilce); end if;
+  end if;
+  if p_d ? 'price_per_person' then
+    parca := parca || ('Ücret ' || trim(to_char((p_d->'price_per_person'->>'eski')::numeric, 'FM99990.##'), '.') || '₺ → '
+                                 || trim(to_char((p_d->'price_per_person'->>'yeni')::numeric, 'FM99990.##'), '.') || '₺');
+  end if;
+  if p_d ? 'total_capacity' then
+    parca := parca || ('Kadro ' || (p_d->'total_capacity'->>'eski') || ' → ' || (p_d->'total_capacity'->>'yeni') || ' kişi');
+  end if;
+  if p_d ? 'skill_level' then
+    parca := parca || ('Seviye: ' || coalesce(lv->>(p_d->'skill_level'->>'yeni'), p_d->'skill_level'->>'yeni'));
+  end if;
+  return array_to_string(parca, ' · ');
+end $$;
+
 create or replace function public.event_updated_notice(p_event uuid)
-returns void language plpgsql security definer set search_path = public as $$
+returns int language plpgsql security definer set search_path = public as $$
+declare e record; d jsonb; n int := 0; v_metin text;
+begin
+  select * into e from public.events where id = p_event for update;
+  if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
+  d := coalesce(e.degisiklik_bekleyen, '{}'::jsonb) - '_at';
+  update public.events set degisiklik_bekleyen = null where id = p_event and degisiklik_bekleyen is not null;
+  if d = '{}'::jsonb or e.status not in ('acik','doldu') then return 0; end if;
+  v_metin := public.degisiklik_metni(d);
+  if coalesce(v_metin, '') = '' then return 0; end if;
+  insert into public.notifications (user_id, type, title, body, data)
+  select k.uid, 'hatirlatma', left(e.title, 60) || ' · değişiklik var', v_metin,
+         jsonb_build_object('eventId', p_event, 'kind', 'degisiklik', 'degisiklik', d)
+    from (select p.user_id as uid from public.participants p where p.event_id = p_event
+          union
+          select a.applicant_id from public.applications a where a.event_id = p_event and a.status = 'beklemede'
+          union
+          select w.user_id from public.waitlist w where w.event_id = p_event) k
+   where k.uid is not null and k.uid is distinct from e.organizer_id;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+-- 3) Kaydetmeden önce: kaç kişiye gidecek ----------------------------------------------------------------------
+create or replace function public.event_update_audience(p_event uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare e record;
 begin
   select * into e from public.events where id = p_event;
   if e is null or e.organizer_id is distinct from auth.uid() then perform public.hata('yetki_yok'); end if;
-  insert into public.notifications (user_id, type, title, body, data)
-  select p.user_id, 'hatirlatma', 'Etkinlik güncellendi', e.title || ' · detayları kontrol et', jsonb_build_object('eventId', p_event)
-    from public.participants p where p.event_id = p_event;
+  return jsonb_build_object(
+    'kadro',   (select count(*) from public.participants p where p.event_id = p_event and p.user_id is distinct from e.organizer_id),
+    'bekleyen',(select count(*) from public.applications a where a.event_id = p_event and a.status = 'beklemede' and a.applicant_id is distinct from e.organizer_id),
+    'yedek',   (select count(*) from public.waitlist w where w.event_id = p_event and w.user_id is distinct from e.organizer_id));
 end $$;
+
+revoke execute on function public.event_updated_notice(uuid), public.event_update_audience(uuid) from public, anon;
+grant execute on function public.event_updated_notice(uuid), public.event_update_audience(uuid) to authenticated;
+revoke execute on function public.degisiklik_metni(jsonb), public.trg_event_degisiklik() from public, anon, authenticated;
 
 create or replace function public.pin_message(p_conversation bigint, p_message bigint)
 returns void language plpgsql security definer set search_path = public as $$
@@ -2007,12 +2123,21 @@ alter table public.posts drop constraint if exists posts_icerik;
 alter table public.posts add constraint posts_icerik check (caption is not null or image_url is not null or video_url is not null);
 create index if not exists ix_posts_akis on public.posts (city_id, created_at desc);
 alter table public.posts enable row level security;
-drop policy if exists p_posts_read on public.posts;
-create policy p_posts_read on public.posts for select to authenticated using (true);
+-- Okuma kuralı yalnız yoksa kurulur: icerik-sikayet.sql arşiv/engel/şikayet süzgeçli hâlini yazar; setup.sql yeniden
+-- çalıştırılınca using (true)'ya dönmemeli (yoksa arşivlenen gönderi yeniden herkese görünür)
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'posts' and policyname = 'p_posts_read') then
+    create policy p_posts_read on public.posts for select to authenticated using (true);
+  end if;
+end $$;
 drop policy if exists p_posts_insert on public.posts;
 create policy p_posts_insert on public.posts for insert to authenticated with check (user_id = auth.uid());
 drop policy if exists p_posts_delete on public.posts;
 create policy p_posts_delete on public.posts for delete to authenticated using (user_id = auth.uid());
+-- Düzenle/Arşivle: kural olmadan UPDATE 0 satır etkiliyordu (posts-guncelle-mvp.sql; arşivden çıkarma koruması orada)
+drop policy if exists p_posts_update on public.posts;
+create policy p_posts_update on public.posts for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
 alter table public.posts add column if not exists archived boolean not null default false;
 grant select, insert, delete on public.posts to authenticated;
 grant update (caption, archived) on public.posts to authenticated;
@@ -2055,8 +2180,11 @@ create table if not exists public.post_comments (
 );
 create index if not exists ix_pc_post on public.post_comments (post_id, created_at);
 alter table public.post_comments enable row level security;
-drop policy if exists p_pc_read on public.post_comments;
-create policy p_pc_read on public.post_comments for select to authenticated using (true);
+do $$ begin   -- yalnız yoksa (icerik-sikayet.sql süzgeçli hâlini yazar; yeniden çalıştırmada ezilmemeli)
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'post_comments' and policyname = 'p_pc_read') then
+    create policy p_pc_read on public.post_comments for select to authenticated using (true);
+  end if;
+end $$;
 drop policy if exists p_pc_ins on public.post_comments;
 create policy p_pc_ins on public.post_comments for insert to authenticated with check (user_id = auth.uid());
 drop policy if exists p_pc_del on public.post_comments;

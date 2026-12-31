@@ -33,7 +33,8 @@ end $$;
 
 -- 1) İlan başına "tüm şehre aç" ---------------------------------------------------------------------------
 alter table public.events add column if not exists alarm_tum_il boolean not null default false;
-grant insert (alarm_tum_il) on public.events to authenticated;
+-- insert + update: setup.sql / kurulum-sapma-onar.sql sonradan gelen events sütunlarına ikisini birden verir; envanter ikisini arar
+grant insert (alarm_tum_il), update (alarm_tum_il) on public.events to authenticated;
 
 -- 2) Eşleşme kuralı (tek kaynak)
 create or replace function public.alarm_alicilari(p_organizer uuid, p_city int, p_district bigint, p_category int,

@@ -134,5 +134,12 @@ begin
   if v_s is distinct from 'cok_hizli' or i <> 13 then raise exception 'hız sınırı: % (deneme %)', v_s, i; end if;
   perform pg_temp.yonetici();
   perform pg_temp.gec('dakikada 12 çağrıdan sonra cok_hizli');
-  raise notice '━━━ 9 alarm erişim testi geçti ━━━';
+
+  -- 10) sütun izni: göç tek başına insert + update verir (envanter kurulum-sapma-onar satırı ikisini arar; Codex bulgusu PR #55)
+  if not (has_column_privilege('authenticated', 'public.events', 'alarm_tum_il', 'INSERT')
+          and has_column_privilege('authenticated', 'public.events', 'alarm_tum_il', 'UPDATE')) then
+    raise exception 'events.alarm_tum_il insert/update izni eksik';
+  end if;
+  perform pg_temp.gec('events.alarm_tum_il insert + update izni (envanterle uyumlu)');
+  raise notice '━━━ 10 alarm erişim testi geçti ━━━';
 end $testler$;

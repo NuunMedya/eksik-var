@@ -27,6 +27,12 @@ import * as api from "./api";
 import { DEFAULT_SPONSORS } from "../sponsors";
 import { cloneForRepeat, CATEGORIES, lastOwnPrice, POSITIONS, GUNLER, LEVELS } from "../data";
 import { yanitDurumu, bildirimOlayi, macGunuHatirlatma } from "../bildirim";
+import { kayitSonucu, degisenMaclar } from "../degisiklik";
+// Son 24 saatte saati/sahası değişen maçlara "Değişti" rozeti (bildirimdeki yapısal farktan)
+const degisenleIsaretle = (events, notifs) => {
+  const m = degisenMaclar(notifs);
+  return Object.keys(m).length ? events.map((e) => (m[e.id] ? { ...e, degisti: true } : e)) : events;
+};
 import * as ImagePicker from "expo-image-picker";
 import { ilceleri } from "../trIlIlce";
 import PostComposer from "../screens/PostComposer";
@@ -86,6 +92,7 @@ const HATA_MESAJI = {
   engellendi:           "Bu kişiyle aranızda engel var",
   kadro_dolu:           "Kontenjan doldu — yedek listesine girebilirsin",
   yetki_yok:            "Bu işlem için yetkin yok",
+  kaydedilemedi:        "Kaydedilemedi · Tekrar dene",
   YETKI_YOK:            "Bu işlem için yetkin yok",   // 1-veritabani şeması (27. göç) büyük harf döner
   kapali_hesap:         "Hesabın şu an işlem yapamıyor. Bilgi için destek@eksikvarapp.com",
   kapali_ilan:          "Bu etkinlik başvuruya kapalı",
@@ -354,10 +361,12 @@ export default function LiveApp() {
   const [call, setCall] = useState(null);
   const [memberSheet, setMemberSheet] = useState(null);
   const [toast, setToast] = useState(null);
+  const [toastTon, setToastTon] = useState(null);
   const [promptEl, openPrompt] = usePrompt();
   const [blocked, setBlocked] = useState([]);
   const [ratedEvents, setRatedEvents] = useState([]);
   const [mvpVotes, setMvpVotes] = useState({});
+  const [mvpHaric, setMvpHaric] = useState({});   // eventId → MVP'ye aday olamayan kullanıcılar ('gelmedi')
   const [paymentDetails, setPaymentDetails] = useState(null);
   const [profileBusy, setProfileBusy] = useState(false);
   const [onboarded, setOnboarded] = useState(null); // null = okunuyor
@@ -425,7 +434,7 @@ export default function LiveApp() {
   const [, setUiVersion] = useState(0);
   useEffect(() => { const a = onThemeChange(() => setUiVersion((v) => v + 1)); const b = onLangChange(() => setUiVersion((v) => v + 1)); return () => { a(); b(); }; }, []);
 
-  const showToast = (msg) => { setToast(msg); timers.current.push(setTimeout(() => setToast(null), 3000)); };
+  const showToast = (msg, ton = null) => { setToast(msg); setToastTon(ton); timers.current.push(setTimeout(() => { setToast(null); setToastTon(null); }, 3000)); };
   const fail = (e) => { hata(e); showToast(friendly(e)); };
   const meId = me ? me.id : null;
   const isViewingChat = (chatId) => viewRef.current.name === "chat" && viewRef.current.id === chatId;
@@ -733,6 +742,7 @@ export default function LiveApp() {
       // açık ilan başvurusu tek onaylı: organizatör onayı kadroya alır; yalnız eski/davetli satırda karşı taraf beklenir
       if (!app || app.status === "onaylandi") { await refreshEvents(); showToast(t("Kadroya alındı ✓")); }
       else showToast(t("Onayladın · karşı tarafın cevabı bekleniyor"));
+      return true;
     }
     catch (e) {
       // Eşzamanlı onayda son yer az önce dolduysa sunucu 'kadro_dolu' döner (supabase/kadro-kilit.sql):
@@ -740,12 +750,38 @@ export default function LiveApp() {
       if (((e && e.message) || "").trim() === "kadro_dolu") {
         showToast(t("Kadro az önce doldu — bu başvuru onaylanamadı"));
         try { await Promise.all([refreshApps(), refreshEvents()]); } catch { /* sessiz */ }
-        return;
+        return false;
       }
       fail(e);
+      return false;
     }
   };
-  const rejectApp = async (appId) => { try { await api.setApplication(appId, { status: "reddedildi" }); await refreshApps(); } catch (e) { fail(e); } };
+  // Toplu onay: her başvuru tek tek onaylanır (kadro kilidi sunucuda, kadro-kilit.sql); hata olan satır ekranda işaretlenir
+  const approveMany = async (ids) => {
+    const basarisiz = [];
+    for (const id of ids) {
+      try { await api.setApplication(id, { organizer_approved: true }); }
+      catch (e) { basarisiz.push(id); if (((e && e.message) || "").trim() === "kadro_dolu") { basarisiz.push(...ids.slice(ids.indexOf(id) + 1)); break; } }
+    }
+    try { await Promise.all([refreshApps(), refreshEvents()]); } catch { /* sessiz */ }
+    const tamam = ids.length - basarisiz.length;
+    if (tamam > 0 && !basarisiz.length) showToast(t("{p0} kişi kadroya alındı ✓", { p0: tamam }));
+    else if (tamam > 0) showToast(t("{p0} kişi kadroya alındı · {p1} başvuru alınamadı", { p0: tamam, p1: basarisiz.length }));
+    else showToast(t("Kadroya alınamadı · Tekrar dene"));
+    return basarisiz;
+  };
+  // Ret geri alınamaz (basvuru-koruma.sql); ekran 5 sn 'Geri al' süresinden sonra çağırır.
+  // Hazır gerekçe seçildiyse başvurunun sohbetine kısa bir mesaj olarak yazılır (oyuncuya bildirim gider).
+  const rejectApp = async (appId, sebep = null) => {
+    try {
+      await api.setApplication(appId, { status: "reddedildi" });
+      const app = apps.find((x) => x.id === appId);
+      if (sebep && app && app.conversationId) {
+        try { await api.sendMessage(meId, app.conversationId, t("Başvurun bu kez olmadı · {p0}", { p0: t(sebep) })); } catch { /* gerekçe yazılamazsa ret yine geçerli */ }
+      }
+      await refreshApps();
+    } catch (e) { fail(e); }
+  };
   const creatingRef = useRef(false);          // çift dokunuş kilidi
   const createEvent = async (f) => {
     const baslik = (f.title || "").trim();
@@ -1061,12 +1097,19 @@ export default function LiveApp() {
   const recordScore = async (eventId, home, away) => { try { await api.recordScore(eventId, home, away); await Promise.all([refreshEvents(), refreshChats()]); showToast(t("Skor kaydedildi · {p0} – {p1}", { p0: home, p1: away })); } catch (e) { fail(e); } };
   const submitRatings = async (eventId, ratings, mvpId = null) => {
     try {
-      if (mvpId) { await api.voteMvp(meId, eventId, mvpId); setMvpVotes((v) => ({ ...v, [eventId]: mvpId })); }
+      // Önce puanlar: MVP oyu reddedilse de (ör. 'gelmedi' olana oy) girilen yıldızlar kaybolmasın
       const n = await api.rateTeammates(meId, eventId, ratings);
       if (n > 0) setRatedEvents((r) => [...r, eventId]);
+      let mvpHata = null;
+      if (mvpId) {
+        try { await api.voteMvp(meId, eventId, mvpId); setMvpVotes((v) => ({ ...v, [eventId]: mvpId })); }
+        catch (e) { hata(e); mvpHata = String((e && e.message) || "").trim() === "yetki_yok" ? t("Bu oyuncu MVP seçilemez (maçta yok ya da gelmedi)") : friendly(e); }
+      }
       await refreshEvents();
       await refreshChats();
-      showToast(t("{p0} puan kaydedildi ⭐", { p0: n })); setView({ name: "event", id: eventId });
+      if (mvpHata) showToast(`${t("{p0} puan kaydedildi ⭐", { p0: n })} · ${mvpHata}`, "hata");
+      else showToast(t("{p0} puan kaydedildi ⭐", { p0: n }));
+      setView({ name: "event", id: eventId });
     } catch (e) { hata(e); throw e; } // RateScreen hatayı düğmenin üstünde gösterir, girilen puanlar korunur
   };
   const updateEvent = async (id, f) => {
@@ -1075,7 +1118,19 @@ export default function LiveApp() {
     // eksik arttıysa sunucu ilanı yeniden açar ve eksik alarmını yayar (supabase/eksik-duzenle.sql)
     const once = events.find((e) => e.id === id);
     const artti = !!once && once.kind !== "rakip" && Number(f.needed) > Number(once.needed);
-    try { await api.updateEvent(id, f); await Promise.all([refreshEvents(), refreshChats()]); showToast(artti ? t("Kaydedildi · ilan yeniden duyuruldu") : t("Değişiklikler kaydedildi · kadroya duyuruldu")); setView({ name: "event", id }); }
+    try {
+      const sonuc = kayitSonucu(await api.updateEvent(id, f));
+      await Promise.all([refreshEvents(), refreshChats()]);
+      setView({ name: "event", id });
+      if (sonuc.tekrar) {
+        // Kayıt tamam, bildirim gitmedi: fark sunucuda bekliyor, tekrar gönderilebilir
+        Alert.alert(t("Kaydedildi ama bildirim gönderilemedi"), t("Değişiklikler kaydedildi. Kadroya haber vermek için tekrar gönder."),
+          [{ text: t("Sonra"), style: "cancel" }, { text: t("Tekrar gönder"), onPress: async () => {
+            const r = kayitSonucu(await api.notifyEventUpdate(id));
+            showToast(t(r.tekrar ? "Bildirim yine gönderilemedi" : r.metin.replace(/^Kaydedildi · /, "")));
+          } }]);
+      } else showToast(artti && !/kişiye duyuruldu/.test(sonuc.metin) ? t("Kaydedildi · ilan yeniden duyuruldu") : t(sonuc.metin));
+    }
     catch (e) { fail(e); }
     finally { creatingRef.current = false; }
   };
@@ -1163,7 +1218,7 @@ export default function LiveApp() {
     if (n.type === "teklif") { refreshOffers(); setView({ name: "teklifler" }); return; }
     if (n.type === "yoklama" && evId) { setTab("home"); setView({ name: "attendance", id: evId }); return; }
     if (n.type === "alarm" && evId) { olay("alarm_acildi"); setTab("home"); setView({ name: "event", id: evId }); return; }
-    if ((n.type === "gorev" || n.type === "bos_saat") && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
+    if ((n.type === "gorev" || n.type === "bos_saat" || String(n.type || "").startsWith("web_varim")) && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
     if (n.type === "puanlama" && evId) { setTab("home"); setView({ name: "rate", id: evId }); return; }
     if (n.type === "seri_acilamadi") { seriAc(n); return; }
     if (n.type === "gun_durumu" && evId) {
@@ -1239,6 +1294,12 @@ export default function LiveApp() {
   useEffect(() => { if (meId && user) refreshMarket(); }, [meId, user && user.city]);
   useEffect(() => { if (meId && user) refreshPosts(); }, [meId, user && user.city]);
   useEffect(() => { if (meId && user) { refreshOffers(); api.myTeam(meId).then(setMyTeamRow).catch(() => {}); } }, [meId]);
+  useEffect(() => {   // puanlama ekranı açılınca 'gelmedi' olanları MVP adaylarından çıkar
+    if (view.name !== "rate" || !view.id) return;
+    let iptal = false;
+    api.mvpDisi(view.id).then((ids) => { if (!iptal) setMvpHaric((m) => ({ ...m, [view.id]: ids })); });
+    return () => { iptal = true; };
+  }, [view.name, view.id]);
   useEffect(() => { if (meId) api.listSponsors().then((x) => { if (x.length) setSponsors(x); }).catch(() => { /* tablo yoksa varsayılan */ }); }, [meId]);
   useEffect(() => {
     if (!meId || !me) return;
@@ -1316,7 +1377,7 @@ export default function LiveApp() {
         <ActivityIndicator color="#fff" />
         <Text style={{ color: C.mist, marginTop: 14, textAlign: "center" }}>{t("Profil yükleniyor…")}</Text>
         <TouchableOpacity onPress={logout} style={{ marginTop: 24 }}><Text style={{ color: "#fff", fontWeight: "800" }}>{t("Çıkış yap")}</Text></TouchableOpacity>
-        <Toast text={toast} />
+        <Toast text={toast} ton={toastTon} />
       </View>
     );
 
@@ -1362,7 +1423,7 @@ export default function LiveApp() {
       <SafeAreaView edges={["left", "right", "bottom"]} style={{ flex: 1, backgroundColor: C.surface }}>
         <View style={{ flex: 1, backgroundColor: C.chalk }}>
           {tab === "home" && !ustEkran && view.name !== "event" && (
-            <HomeScreen user={user} events={events} onOpen={(id) => setView({ name: "event", id })}
+            <HomeScreen user={user} events={degisenleIsaretle(events, notifs)} onOpen={(id) => setView({ name: "event", id })}
               onAttendance={(id) => setView({ name: "attendance", id })} onChangeCity={changeCity}
               onNotifications={() => setView({ name: "notifications" })} unreadCount={unreadNotifs} blockedIds={blocked.map((b) => b.id)}
               onCreate={() => setView({ name: "create" })} onCreateRakip={() => setView({ name: "create", preset: "rakip" })} onBringTeam={() => setView({ name: "create", preset: "ekip" })} loading={loading} offline={offline}
@@ -1376,8 +1437,8 @@ export default function LiveApp() {
           {tab === "search" && !ustEkran && (
             <SearchScreen key={searchSeed ? "seed-" + searchSeed.n : "arama"} seed={searchSeed} onSearchUsers={searchUsers} onSearchEvents={searchEvents} suggestions={suggestions}
               onCommentsPost={acYorumlar}
-              onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 2200, initial: p.caption || "" }], onSubmit: async ({ caption }) => { try { await api.updatePostCaption(p.id, caption); refreshPosts(); showToast(t("Kaydedildi ✓")); } catch (e) { fail(e); throw e; } } })}
-              onArchivePost={async (p) => { try { await api.archivePost(p.id); refreshPosts(); showToast(t("Arşivlendi 🗄")); } catch (e) { fail(e); } }}
+              onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 300, counter: true, initial: p.caption || "" }], onSubmit: async ({ caption }) => { try { await api.updatePostCaption(p.id, caption); refreshPosts(); showToast(t("Kaydedildi ✓")); } catch (e) { hata(e); throw new Error(friendly(e)); } } })}
+              onArchivePost={async (p) => { try { await api.archivePost(p.id); refreshPosts(); showToast(t("Arşivlendi 🗄")); } catch (e) { hata(e); showToast(friendly(e), "hata"); } }}
               onReportPost={(p) => setIcerikSikayet({ kind: "post", id: p.id, userId: p.userId, name: p.name })}
               onBlockPost={(p) => icerikEngelle({ id: p.userId, name: p.name, avatar: p.avatar })}
               recent={recentSearches} onAddRecent={addRecent} onOpenUser={openProfile} onOpenEvent={openSearchedEvent}
@@ -1443,6 +1504,8 @@ export default function LiveApp() {
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)} onLeaveWaitlist={leaveWaitlist}
                 onConfirmJoin={(appId) => confirmJoin(appId, { inline: true })} onWithdraw={(ev2) => withdrawApp(ev2)}
                 onSetGunDurumu={gunDurumuYaz} onYerineBul={yerineBirini}
+                onWebVarimListe={api.webVarimListesi}
+                onWebVarimKarar={async (id, k) => { try { await api.webVarimKarar(id, k); if (k === "al") { olay("web_varim_alindi"); showToast(t("Kadroya misafir olarak eklendi")); } await refreshEvents(); } catch (e) { fail(e); throw e; } }}
                 onSwapToWaitlist={(ev2) => withdrawApp(ev2, { baslik: "Yer doldu", mesaj: "Başvurun geri çekilip yedek listesine yazılacaksın. Yer açılınca 2 saatlik onay teklifi gelir.", dugme: "Yedek ol", sonra: () => setWaitEvent(ev2) })}
                 similarEvents={benzerMaclar(activeEvent, events)} onSimilar={(ev2) => {
                   // İlçe varsa Arama ilçe + branşla açılır; ilçesiz maçta şehir adı metin aramasında eşleşmez → şehrin maç akışı (Ana sayfa)
@@ -1451,14 +1514,14 @@ export default function LiveApp() {
                   setView({ name: "root" });
                 }}
                 onBack={() => setView({ name: "root" })} onApply={() => setView({ name: "apply", id: activeEvent.id })}
-                onApprove={approveApp} onReject={rejectApp} onGoChat={(id) => { if (chats.some((c) => c.id === id)) { openChat(id); return; } const g = groupFor(activeEvent); openChat(g ? g.id : id); }} />
+                onApprove={approveApp} onApproveMany={approveMany} onReject={rejectApp} onGoChat={(id) => { if (chats.some((c) => c.id === id)) { openChat(id); return; } const g = groupFor(activeEvent); openChat(g ? g.id : id); }} />
             </View>
           )}
           {view.name === "create" && (
             <View style={StyleSheet.absoluteFill}>
               <CreateScreen user={user} preset={view.preset || null} lastPrice={view.id ? null : lastOwnPrice(events)} initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => { slotRef.current = null; setView(view.id ? { name: "event", id: view.id } : { name: "root" }); }}
-                onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))}
+                onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))} onAudience={(id) => api.eventUpdateAudience(id)}
                 onReach={view.id ? null : (f) => api.alarmErisim(f)}
                 onListVenues={(city, cat, q) => api.listVenues(city, cat, q)}
                 onAddVenue={(city, cat, name, lat, lng) => api.addVenue(meId, city, cat, name, lat, lng)} />
@@ -1517,7 +1580,7 @@ export default function LiveApp() {
           )}
           {rateEvent && (
             <View style={StyleSheet.absoluteFill}>
-              <RateScreen event={rateEvent} people={peopleFor(rateEvent)} myMvpVote={mvpVotes[rateEvent.id] || null} onBack={() => setView({ name: "event", id: rateEvent.id })} onSubmit={(r, mvpId) => submitRatings(rateEvent.id, r, mvpId)} />
+              <RateScreen event={rateEvent} people={peopleFor(rateEvent)} myMvpVote={mvpVotes[rateEvent.id] || null} mvpHaric={mvpHaric[rateEvent.id] || []} onBack={() => setView({ name: "event", id: rateEvent.id })} onSubmit={(r, mvpId) => submitRatings(rateEvent.id, r, mvpId)} />
             </View>
           )}
           {view.name === "profile" && profile && (
@@ -1745,7 +1808,7 @@ export default function LiveApp() {
             onCopy={(v) => copyText(v)} onPickProof={pickPhoto} onClaim={odemeOnayla}
             onAskGroup={() => { const g = odemeEv && groupFor(odemeEv); setOdemeEv(null); if (g) openChat(g.id); else showToast(friendly({ message: "grup_yok" })); }} />
           {promptEl}
-          <Toast text={toast} />
+          <Toast text={toast} ton={toastTon} />
 
           {!hideTabs && (
             <View style={st.tabbar}>

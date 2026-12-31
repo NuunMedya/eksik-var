@@ -983,7 +983,7 @@ export default function DemoApp() {
           {tab === "search" && !ustEkran && (
             <SearchScreen onSearchUsers={searchUsers} onSearchEvents={searchEvents} suggestions={suggestions}
               onCommentsPost={(p) => setYorumlar({ post: p, rows: demoYorum[p.id] || [], busy: false })}
-              onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 2200, initial: p.caption || "" }], onSubmit: ({ caption }) => setPosts((ps) => ps.map((pp) => pp.id === p.id ? { ...pp, caption } : pp)) })}
+              onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 300, counter: true, initial: p.caption || "" }], onSubmit: ({ caption }) => setPosts((ps) => ps.map((pp) => pp.id === p.id ? { ...pp, caption } : pp)) })}
               onArchivePost={(p) => { setPosts((ps) => ps.filter((pp) => pp.id !== p.id)); showToast(t("Arşivlendi 🗄")); }}
               posts={posts} onLikePost={likePost} onDeletePost={removePost} onCompose={() => setComposer(true)}
               onOfferPost={() => showToast(t("💌 Teklif DM olarak iletildi (demo)"))}

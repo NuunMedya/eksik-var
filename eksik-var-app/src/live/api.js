@@ -118,7 +118,7 @@ export function mapApplication(a, meId) {
     id: a.id, eventId: a.event_id, conversationId: a.conversation_id,
     who: a.applicant_id === meId ? "me" : mapUser(a.applicant), position: a.position || null, invited: !!a.invited_by,
     fromWaitlist: !!a.from_waitlist, offerExpiresAt: a.offer_expires_at ? fmtDeadline(a.offer_expires_at) : null,
-    note: a.message || "", status: mapApplicationStatus(a),
+    note: a.message || "", status: mapApplicationStatus(a), createdAt: a.created_at || null,
     organizerApproved: !!a.organizer_approved, applicantApproved: !!a.applicant_approved,
   };
 }
@@ -475,7 +475,7 @@ export async function alarmErisim(f) {
 }
 
 /* ---------- başvurular ---------- */
-const APP_COLS = "*, applicant:users!applicant_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct)";
+const APP_COLS = "*, applicant:users!applicant_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, skill_level, cat_levels, team_name, kurucu)";
 export async function listApplications(meId) {
   const { data, error } = await supabase.from("applications").select(APP_COLS).order("created_at", { ascending: false });
   if (error) throw error;   // RLS: yalnızca başvuranı ya da organizatörü olduğum başvurular gelir
@@ -631,13 +631,17 @@ export async function updateEventDesc(id, desc) {
   const { error } = await supabase.from("events").update({ description: (desc || "").trim() || null }).eq("id", id);
   if (error) throw error;
 }
-export async function updatePostCaption(id, caption) {
-  const { error } = await supabase.from("posts").update({ caption: caption || null }).eq("id", id);
+// RLS satırı süzerse PostgREST hata vermez, 0 satır döner: güncellenen satırı geri isteyip boşsa hata fırlat
+// (aksi hâlde "Kaydedildi" yazıp hiçbir şey değiştirmeyiz — posts-guncelle-mvp.sql)
+const tekSatir = ({ data, error }) => {
   if (error) throw error;
+  if (!Array.isArray(data) || data.length === 0) throw new Error("kaydedilemedi");
+};
+export async function updatePostCaption(id, caption) {
+  tekSatir(await supabase.from("posts").update({ caption: caption || null }).eq("id", id).select("id"));
 }
 export async function archivePost(id) {
-  const { error } = await supabase.from("posts").update({ archived: true }).eq("id", id);
-  if (error) throw error;
+  tekSatir(await supabase.from("posts").update({ archived: true }).eq("id", id).select("id"));
 }
 export async function listComments(postId) {
   const { data, error } = await supabase.from("post_comments")
@@ -1080,7 +1084,20 @@ export async function updateEvent(eventId, f) {
     hizli_katilim: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
   }).eq("id", eventId);
   if (error) throw error;
-  await supabase.rpc("event_updated_notice", { p_event: eventId });
+  return notifyEventUpdate(eventId);
+}
+// Düzenleme bildirimi: farkı sunucu hesaplar (duzenleme-bildirim.sql). Atmaz; { n, hata } döner.
+// n: bildirim giden kişi sayısı (0 = önemli değişiklik yok, sessiz kayıt); eski sunucuda (dönüş void) null.
+export async function notifyEventUpdate(eventId) {
+  const { data, error } = await supabase.rpc("event_updated_notice", { p_event: eventId });
+  if (error) return { n: null, hata: error };
+  return { n: typeof data === "number" ? data : null, hata: null };
+}
+// Kaydetmeden önce: bildirimin kaç kişiye gideceği { kadro, bekleyen, yedek }. RPC yoksa/hata: null.
+export async function eventUpdateAudience(eventId) {
+  const { data, error } = await supabase.rpc("event_update_audience", { p_event: eventId });
+  if (error || !data) return null;
+  return { kadro: Number(data.kadro) || 0, bekleyen: Number(data.bekleyen) || 0, yedek: Number(data.yedek) || 0 };
 }
 export async function davetKaydet(kod) {
   const { data, error } = await supabase.rpc("davet_kaydet", { p_kod: kod });
@@ -1245,6 +1262,13 @@ export async function voteMvp(meId, eventId, votedId) {
   const { error } = await supabase.from("mvp_votes").insert({ event_id: eventId, voter_id: meId, voted_id: votedId });
   if (error) throw error;
 }
+// MVP'ye aday olamayanlar: yoklamada 'gelmedi' işaretlenenler (sunucu trg_mvp_check de reddeder — posts-guncelle-mvp.sql).
+// Kadrodaki herkes kendi maçının katılım satırlarını okuyabilir (katilim-gizlilik.sql). Hata olursa süzgeçsiz döner.
+export async function mvpDisi(eventId) {
+  const { data, error } = await supabase.from("participants").select("user_id").eq("event_id", eventId).eq("attendance", "gelmedi");
+  if (error) return [];
+  return (data || []).map((r) => r.user_id);
+}
 export async function myMvpVotes(meId) {
   const { data, error } = await supabase.from("mvp_votes").select("event_id, voted_id").eq("voter_id", meId);
   if (error) throw error;
@@ -1320,6 +1344,17 @@ export async function updateProfileInfo(uid, f) {
 }
 
 /* ---------- misafir (uygulamasız) oyuncular ---------- */
+/* Uygulamasız "Varım" (web-varim.sql): organizatörün listesi ve kararı */
+export async function webVarimListesi(eventId) {
+  const { data, error } = await supabase.rpc("web_varim_listesi", { p_event: eventId });
+  if (error) { if (/web_varim_listesi/.test(error.message || "") || error.code === "PGRST202") return []; throw error; }   // göç kurulmadıysa kart görünmez
+  return (data || []).map((r) => ({ id: r.id, ad: r.ad, tel: r.tel, mevki: r.mevki, durum: r.durum, uygulamada: !!r.uygulamada, createdAt: r.created_at }));
+}
+export async function webVarimKarar(id, karar) {
+  const { data, error } = await supabase.rpc("web_varim_karar", { p_id: id, p_karar: karar });
+  if (error) throw error;
+  return data;
+}
 export async function addGuest(meId, ev, name, position = null) {
   const row = ev.seriesId ? { owner_id: meId, series_id: ev.seriesId, name, position } : { owner_id: meId, event_id: ev.id, name, position };
   const { error } = await supabase.from("guests").insert(row);
