@@ -872,6 +872,39 @@ t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () =>
   assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
   assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
 });
+t("akisUygunluk: mevki eşleşmesi, onaysız katıl, mevkin dolu, Bana uygun süzgeci", () => {
+  const kaleci = { positions: ["kaleci"], joined: 10, noShow: 0 };
+  const ev = { id: "e1", cat: 1, status: "acik", needed: 2, filled: 0, needs: { kaleci: 1, forvet: 1 }, filledPos: {} };
+  const u1 = d.akisUygunluk(ev, kaleci);
+  assert.deepEqual(u1.eslesen, ["Kaleci"]); assert.equal(u1.hizli, false); assert.equal(u1.uygun, true); assert.equal(u1.mevkiDolu, false);
+  assert.equal(d.akisUygunluk({ ...ev, hizli: true }, kaleci).hizli, true);                       // güvenilir oyuncu, açık yer
+  assert.equal(d.akisUygunluk({ ...ev, hizli: true }, { positions: ["kaleci"], joined: 1, noShow: 0 }).hizli, false);   // yeni oyuncu
+  const dolu = d.akisUygunluk({ ...ev, filled: 1, filledPos: { kaleci: 1 } }, kaleci);
+  assert.deepEqual(dolu.eslesen, []); assert.equal(dolu.mevkiDolu, true); assert.equal(dolu.uygun, false);
+  const serbest = d.akisUygunluk({ ...ev, needed: 3 }, { positions: ["defans"] });                // farketmez yeri açık
+  assert.equal(serbest.uygun, true); assert.equal(serbest.mevkiDolu, false); assert.deepEqual(serbest.eslesen, []);
+  assert.equal(d.akisUygunluk(ev, { positions: [] }).uygun, false);                                // mevkisiz: süzgeç yok
+  // mevkisiz katılımcı son serbest yeri doldurmuş (filledPos onu saymaz): defansçıya uygun değil, kaleci yeri hâlâ açık
+  const sonSerbest = d.akisUygunluk({ ...ev, needed: 2, filled: 1, needs: { kaleci: 1 }, filledPos: {} }, { positions: ["defans"] });
+  assert.equal(sonSerbest.uygun, false); assert.equal(sonSerbest.mevkiDolu, true);
+  for (const x of [{ ...ev, mine: true }, { ...ev, joined: true }, { ...ev, kind: "rakip" }, { ...ev, status: "doldu" }]) assert.equal(d.akisUygunluk(x, kaleci).eslesen.length, 0);
+});
+t("uygunlariOneAl: başlık grupları içinde mevkisi arananlar öne, saat sırası korunur", () => {
+  const me = { positions: ["kaleci"] };
+  const k = (id, needs) => ({ id, cat: 1, status: "acik", needed: 1, filled: 0, needs, filledPos: {} });
+  const gruplu = [{ kind: "baslik", id: "b1" }, k("a", { forvet: 1 }), k("b", { kaleci: 1 }), k("c", { forvet: 1 }), k("d", { kaleci: 1 }),
+    { kind: "baslik", id: "b2" }, k("e", { forvet: 1 }), k("f", { kaleci: 1 })];
+  assert.deepEqual(d.uygunlariOneAl(gruplu, me).map((x) => x.id), ["b1", "b", "d", "a", "c", "b2", "f", "e"]);
+  assert.deepEqual(d.uygunlariOneAl(gruplu, { positions: [] }).map((x) => x.id), gruplu.map((x) => x.id));
+});
+t("akisaEkle: öne çıkan lig ve boş saat 3. maç kartından sonra, az kartta sona, kartsızda eklenmez", () => {
+  const lig = { id: "L", kind: "lig" }, bs = { id: "S", kind: "bossaat" };
+  const g = [{ kind: "baslik", id: "b" }, { id: "1" }, { id: "2" }, { kind: "baslik", id: "b2" }, { id: "3" }, { id: "4" }];
+  assert.deepEqual(d.akisaEkle(g, [lig, bs]).map((x) => x.id), ["b", "1", "2", "b2", "3", "L", "S", "4"]);
+  assert.deepEqual(d.akisaEkle(g.slice(0, 3), [lig, false]).map((x) => x.id), ["b", "1", "2", "L"]);
+  assert.deepEqual(d.akisaEkle([], [lig]), []);
+  assert.equal(d.akisaEkle(g, []), g);
+});
 
 // WhatsApp mesajından ilan (src/mesajIlan.js): data.js'i yine geçici kopyayla çöz
 const tmpD = path.join(here, "_data_m.mjs"), tmpM = path.join(here, "_mesaj.mjs");
