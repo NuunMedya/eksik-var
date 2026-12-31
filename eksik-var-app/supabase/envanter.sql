@@ -97,7 +97,15 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ratings'
                                                   and policyname = 'p_ratings_read' and qual = 'true'),
                                                                                                  'public_reviews() + reports.rating_id + ratings okuma kuralı'),
-  (37, 'posts-guncelle-mvp.sql', exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'posts' and policyname = 'p_posts_update')
+  (37, 'hesap-silme-gercek.sql', exists (select 1 from fn where proname = '_hesap_icerik_sil')
+                                 and exists (select 1 from pg_trigger where tgname = 'on_auth_user_deleted')
+                                 and not exists (select 1 from pg_constraint where conrelid = 'public.users'::regclass
+                                                  and confrelid = 'auth.users'::regclass),
+                                                                                                 '_hesap_icerik_sil() + auth silme tetikleyicisi (FK yok)'),
+  (38, 'web-varim.sql',          exists (select 1 from fn where proname = 'web_varim_gonder')
+                                 and to_regclass('public.web_varim') is not null,
+                                                                                                 'web_varim tablosu + web_varim_gonder() (uygulamasız Varım)'),
+  (39, 'posts-guncelle-mvp.sql', exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'posts' and policyname = 'p_posts_update')
                                  and exists (select 1 from fn where proname = 'trg_posts_guncelle')
                                  and exists (select 1 from fn where proname = 'trg_mvp_check' and def like '%new.voted_id) or e.organizer_id = new.voted_id%'),
                                                                                                  'p_posts_update + trg_posts_guncelle() + MVP oy alan kadro içi')

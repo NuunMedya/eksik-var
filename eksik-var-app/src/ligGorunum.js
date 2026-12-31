@@ -1,5 +1,5 @@
 /* Lig ilanı gösterimi: kart gerçekten görünür olduğunda sayılır (ücretli ilan raporu).
-   Akıştaki kartlar FlatList görünürlük ayarıyla, başlıktaki öne çıkan kart kaydırma konumuyla izlenir. */
+   Akıştaki kartlar (3. maçtan sonraki öne çıkan kart dahil) FlatList görünürlük ayarıyla izlenir; gorunurOran listede olmayan öğeler için kalır. */
 export const LIG_GORUNUR_ORAN = 0.5;   // kartın en az yarısı
 export const LIG_GORUNUR_MS = 1000;    // en az 1 saniye ekranda
 export const LIG_GORUNURLUK = { itemVisiblePercentThreshold: LIG_GORUNUR_ORAN * 100, minimumViewTime: LIG_GORUNUR_MS };

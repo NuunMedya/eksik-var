@@ -60,6 +60,8 @@ teklif-koruma.sql
 gizlilik-sunucu.sql
 mac-gunu.sql               # eksik-alarmi.sql'den SONRA (eksik_alarm_yay alarm tercihlerini okur)
 eksik-duzenle.sql          # mac-gunu.sql'den SONRA (eksik artınca eksik_alarm_yay)
+web-varim.sql              # uygulamasız "Varım" (setup.sql'den sonra herhangi bir yer)
 puan-yorum-koruma.sql      # icerik-sikayet.sql'den SONRA (reports.rating_id, public_reviews). 2. aşama puan-yorum-anonim.sql
                            # yeni istemci yayıldıktan sonra elle çalıştırılır; o zamana dek bu listede YOK.
+hesap-silme-gercek.sql     # iptal-bildirim.sql'den SONRA (_iptal_bildir); auth kaydı + kova dosyaları: functions/delete-account
 posts-guncelle-mvp.sql      # icerik-sikayet.sql'den SONRA (icerik_yonetici); posts UPDATE kuralı + MVP oyu kadro içi
