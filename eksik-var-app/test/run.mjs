@@ -536,6 +536,31 @@ t("arama: belirtme eki ve ilçe önerileri", () => {
   assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
   assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
 });
+t("derin bağlantı doğrulama dosyaları app.json ile uyumlu (docs/ canlı, site/ yedek)", () => {
+  const app = JSON.parse(fs.readFileSync(path.join(here, "../app.json"), "utf8")).expo;
+  const bid = app.ios.bundleIdentifier, pkg = app.android.package;
+  const host = app.ios.associatedDomains.find((x) => x.startsWith("applinks:")).slice(9);
+  const onekler = app.android.intentFilters.flatMap((f) => f.data).filter((x) => x.host === host).map((x) => x.pathPrefix);
+  assert.ok(onekler.includes("/e/") && onekler.includes("/d/"));
+  const kok = path.join(here, "../..");
+  assert.equal(fs.readFileSync(path.join(kok, "docs/CNAME"), "utf8").trim(), host);
+  assert.ok(fs.existsSync(path.join(kok, "docs/.nojekyll")), "GitHub Pages .well-known'ı yayınlasın");
+  for (const yer of ["docs", "site"]) {
+    const aasa = JSON.parse(fs.readFileSync(path.join(kok, yer, ".well-known/apple-app-site-association"), "utf8"));
+    const det = aasa.applinks.details;
+    assert.ok(det.length >= 1, yer);
+    for (const dd of det) {
+      for (const id of [...(dd.appIDs || []), dd.appID].filter(Boolean)) assert.match(id, new RegExp("^[A-Z0-9]{10}\\." + bid.replace(/\./g, "\\.") + "$"), yer + " appID");
+      const yollar = (dd.components || []).map((c) => c["/"]);
+      for (const o of onekler) { assert.ok(yollar.includes(o + "*"), yer + " components " + o); assert.ok(dd.paths.includes(o + "*"), yer + " paths " + o); }
+    }
+    const al = JSON.parse(fs.readFileSync(path.join(kok, yer, ".well-known/assetlinks.json"), "utf8"));
+    assert.equal(al[0].target.package_name, pkg, yer + " assetlinks paket");
+    assert.ok(al[0].relation.includes("delegate_permission/common.handle_all_urls"));
+    assert.ok(al[0].target.sha256_cert_fingerprints.length >= 1);
+  }
+  assert.ok(/^\/d\/\*\s/m.test(fs.readFileSync(path.join(kok, "site/_redirects"), "utf8")), "site/_redirects /d/*");
+});
 t("hizliUygun: sunucuyla aynı eşik (en az 5 maç, yumuşatılmış %85)", () => {
   assert.equal(d.hizliUygun({ joined: 9, noShow: 1 }), true);    // 13/14 = %93
   assert.equal(d.hizliUygun({ joined: 5, noShow: 3 }), false);    // 9/12 = %75
@@ -705,6 +730,23 @@ t("bildirim şeridi: kapatılınca 7 gün gizli, izinliyken hiç yok", () => {
   assert.equal(bi.seritGoster("izinli", null, now), false);
   assert.equal(bi.seritGoster("hata", null, now), false);
 });
+const mk = await import("../src/maskele.js");
+t("maskele: Sentry olaylarında telefon, e-posta ve IBAN gizlenir", () => {
+  for (const tel of ["+90 532 123 45 67", "+905321234567", "0532 123 45 67", "05321234567", "905321234567", "532-123-45-67"]) assert.equal(mk.maskeleMetin(`giriş ${tel} başarısız`), "giriş [telefon] başarısız", tel);
+  assert.equal(mk.maskeleMetin("ali.veli+x@ornek.com.tr hata"), "[eposta] hata");
+  assert.equal(mk.maskeleMetin("IBAN: TR12 0006 4000 0011 2345 6789 01"), "IBAN: [iban]");
+  assert.equal(mk.maskeleMetin("event 1234 için kadro 14/14"), "event 1234 için kadro 14/14");
+  const e = mk.maskeleOlay({ message: "otp +905321234567", user: { id: "u-1", phone: "+905321234567", email: "a@b.co" },
+    exception: { values: [{ value: "a@b.co bulunamadı" }] }, extra: { phone: "x", body: { tel: "05321234567", n: 3 } },
+    request: { url: "https://x.supabase.co/rest/v1/users?phone=eq.%2B905321234567&email=eq.a@b.co" },
+    breadcrumbs: [{ message: "sms 0532 123 45 67" }] });
+  assert.deepEqual(e.user, { id: "u-1" });
+  assert.equal(e.message, "otp [telefon]"); assert.equal(e.exception.values[0].value, "[eposta] bulunamadı");
+  assert.equal(e.extra.phone, "[gizli]"); assert.equal(e.extra.body.tel, "[gizli]"); assert.equal(e.extra.body.n, 3);
+  assert.ok(!e.request.url.includes("a@b.co")); assert.ok(!e.request.url.includes("5321234567"), e.request.url); assert.equal(e.breadcrumbs[0].message, "sms [telefon]");
+  assert.equal(mk.maskeleBreadcrumb({ category: "fetch", data: { url: "/auth/v1/otp", phone: "+905321234567" } }).data.phone, "[gizli]");
+  assert.equal(mk.maskeleOlay(null), null);
+});
 t("Ücret: yeni ilan boş başlar, seçim yapılmadan Devam pasif (priceMissing)", () => {
   const src = fs.readFileSync(path.join(here, "../src/screens/CreateScreen.js"), "utf8");
   assert.doesNotMatch(src, /price: "150"/, "varsayılan 150₺ kaldırılmalı");
@@ -829,6 +871,48 @@ t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () =>
   assert.equal(d.sahaKarti({ ...ev, price: 0 }).ucret, "Ücretsiz");
   assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
   assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
+});
+
+// WhatsApp mesajından ilan (src/mesajIlan.js): data.js'i yine geçici kopyayla çöz
+const tmpD = path.join(here, "_data_m.mjs"), tmpM = path.join(here, "_mesaj.mjs");
+fs.writeFileSync(tmpD, fs.readFileSync(path.join(here, "../src/data.js"), "utf8").replace('from "./theme"', 'from "../src/theme.js"').replace('from "./i18n"', 'from "../src/i18n.js"').replace('from "./config"', 'from "../src/config.js"'));
+fs.writeFileSync(tmpM, fs.readFileSync(path.join(here, "../src/mesajIlan.js"), "utf8").replace('from "./data"', 'from "./_data_m.mjs"'));
+const mi = await import(tmpM); fs.unlinkSync(tmpM); fs.unlinkSync(tmpD);
+const mOpt = { simdi: new Date("2026-12-31T15:00:00"), il: "Ankara", ilceler: ["Çankaya", "Keçiören", "Yenimahalle", "Etimesgut", "Mamak", "Sincan"], iller: ["Ankara", "İstanbul", "İzmir"], ilcelerOf: (il) => (il === "İzmir" ? ["Bornova", "Karşıyaka"] : []) };
+const mA = (metin) => mi.mesajdanIlan(metin, mOpt).alanlar;
+t("mesajdanIlan: tipik mesaj — gün, saat, ilçe, saha, eksik, mevki, kişi başı", () => {
+  const a = mA("Yarın 21:00 Çankaya Yıldız Halı Saha, 2 kişi eksik, 1 kaleci lazım, kişi başı 150 tl");
+  assert.equal(a.dateISO, "2027-01-01"); assert.equal(a.time, "21:00"); assert.equal(a.district, "Çankaya"); assert.equal(a.venue, "Yıldız Halı Saha");
+  assert.equal(a.needed, "2"); assert.deepEqual(a.needs, { kaleci: 1 }); assert.equal(a.priceMode, "kisi"); assert.equal(a.price, "150");
+  assert.equal(a.title, "Cuma 21:00 maçı"); assert.match(a.desc, /Yıldız/);
+});
+t("mesajdanIlan: 'akşam 9', hafta günü, 7'ye 7, adam başı, ilçe+Arena", () => {
+  const a = mA("Arkadaşlar cuma akşam 9 Keçiören Arena'da maç var 3 kişi eksiğiz 7'ye 7 adam başı 175");
+  assert.equal(a.time, "21:00"); assert.equal(a.dateISO, "2027-01-01"); assert.equal(a.venue, "Keçiören Arena"); assert.equal(a.format, "7v7"); assert.equal(a.needed, "3"); assert.equal(a.price, "175");
+});
+t("mesajdanIlan: 'saha 2100' toplamı böl; 'halı saha 150 tl' kişi başı kalır", () => {
+  const a = mA("bu akşam 22.30 etimesgut gol park halı saha 1 kaleci lazım saha 2100 bölüşülecek");
+  assert.equal(a.priceMode, "bol"); assert.equal(a.totalCost, "2100"); assert.equal(a.venue, "Gol Park Halı Saha"); assert.equal(a.time, "22:30"); assert.equal(a.dateISO, "2026-12-31");
+  const b = mA("Yarın 20.30 halı saha 150 tl 2 kişi");
+  assert.equal(b.priceMode, "kisi"); assert.equal(b.price, "150"); assert.equal(b.venue, undefined); assert.equal(b.needed, "2");
+});
+t("mesajdanIlan: mevki sayıları toplam eksiği belirler, ücretsiz", () => {
+  const a = mA("Cumartesi saat 23'te Yenimahalle Şampiyon Halısaha'da 2 forvet 1 defans aranıyor ücretsiz");
+  assert.deepEqual(a.needs, { defans: 1, forvet: 2 }); assert.equal(a.needed, "3"); assert.equal(a.priceMode, "ucretsiz"); assert.equal(a.venue, "Şampiyon Halısaha");
+});
+t("mesajdanIlan: gece yarısı seansı ertesi güne yazılır, başlık 'Pazar gecesi'; 6+1 = 7v7", () => {
+  const a = mA("Pazar gece 00:30 Mamak Kartal Spor Tesisi bir kişi eksik 6+1 orta seviye 200₺");
+  assert.equal(a.time, "00:30"); assert.equal(a.dateISO, "2027-01-04"); assert.equal(a.title, "Pazar gecesi 00:30 maçı");
+  assert.equal(a.format, "7v7"); assert.equal(a.needed, "1"); assert.equal(a.level, "Orta"); assert.equal(a.price, "200");
+});
+t("mesajdanIlan: başka şehir + ay adıyla tarih + basketbol", () => {
+  const a = mA("2 Ocak 20:00 İzmir Bornova Ege Arena basket 5v5 2 kişi lazım");
+  assert.equal(a.city, "İzmir"); assert.equal(a.district, "Bornova"); assert.equal(a.cat, 2); assert.equal(a.dateISO, "2027-01-02"); assert.equal(a.venue, "Ege Arena"); assert.equal(a.capacity, "10");
+});
+t("mesajdanIlan: '31.12' tarih, '20.30' saat; boş/anlamsız metin boş döner", () => {
+  const a = mA("31.12 20.30 maç 2 eksik"); assert.equal(a.dateISO, "2026-12-31"); assert.equal(a.time, "20:30");
+  assert.deepEqual(mi.mesajdanIlan("", mOpt).bulunan, []);
+  assert.equal(mi.mesajdanIlan("merhaba nasılsınız", mOpt).alanlar.time, undefined);
 });
 const dz = await import("../src/degisiklik.js");
 const dzEv = { id: "e1", dateISO: "2027-01-07", time: "20:00", venue: "Moda Arena", district: "Kadıköy", price: 150, capacity: 14, needed: 3, level: "Orta", title: "Perşembe maçı", desc: "Detaylar için mesaj atabilirsin." };

@@ -1022,10 +1022,22 @@ export async function rateTeammates(meId, eventId, ratings) {
   if (error) throw error;
   return rows.length;
 }
+// Sunucuda RPC henüz yoksa (göç çalışmamış) eski yola düşülür
+const rpcYok = (e) => !!e && (e.code === "PGRST202" || e.code === "42883");
 export async function listRatedEventIds(meId) {
+  // puan-yorum-koruma.sql: rater_id sütununu okumadan (2. aşamada bu sütun istemciye kapanır)
+  const r = await supabase.rpc("my_rated_event_ids");
+  if (!r.error) return [...new Set((r.data || []).map((x) => (typeof x === "string" ? x : x && x.my_rated_event_ids)).filter(Boolean))];
+  if (!rpcYok(r.error)) throw r.error;
   const { data, error } = await supabase.from("ratings").select("event_id").eq("rater_id", meId);
   if (error) throw error;
-  return [...new Set(data.map((r) => r.event_id))];
+  return [...new Set(data.map((x) => x.event_id))];
+}
+// Puan yorumu şikayeti (Apple 1.2): şikayet edilen kişi sunucuda puanı verenden alınır; yorum şikayet edene gizlenir.
+export async function reportRating(meId, { ratingId, authorId }, reason) {
+  const { error } = await supabase.from("reports").insert({ reporter_id: meId, reported_user_id: authorId, reason,
+    rating_id: ratingId });
+  if (error) throw error;
 }
 export async function updateEvent(eventId, f) {
   const cityId = PLAKA[f.city];
@@ -1081,17 +1093,26 @@ export async function leaveEvent(eventId) {
 }
 
 /* ---------- başkasının profili + aldığı yorumlar ---------- */
+// Yorumlar public_reviews() RPC'sinden: yalnız yorumu dolu satırlar, engel ve şikayet süzgeci sunucuda;
+// yalnız yıldız verenlerin kimliği dönmez. RPC yoksa (göç çalışmamış) eski tablo okumasına düşer.
+const mapReview = (r) => ({ id: r.id, fromId: r.rater_id || null, from: r.rater_name || "Silinmiş oyuncu", avatar: r.rater_avatar || null,
+  stars: r.score, text: r.comment, event: r.event_title || "", time: fmtTime(r.created_at) });
+export async function publicReviews(userId) {
+  const r = await supabase.rpc("public_reviews", { p_user: userId });
+  if (!r.error) return (r.data || []).map(mapReview);
+  if (!rpcYok(r.error)) throw r.error;
+  const { data: rs, error } = await supabase.from("ratings")
+    .select("id, score, comment, created_at, rater_id, rater:users!ratings_rater_id_fkey(full_name, avatar_url), event:events(title)")
+    .eq("rated_id", userId).order("created_at", { ascending: false }).limit(30);
+  if (error) throw error;
+  return (rs || []).map((x) => mapReview({ id: x.id, rater_id: x.rater_id, rater_name: x.rater ? x.rater.full_name : null,
+    rater_avatar: x.rater ? x.rater.avatar_url : null, score: x.score, comment: x.comment, created_at: x.created_at,
+    event_title: x.event ? x.event.title : "" }));
+}
 export async function getPublicProfile(userId) {
   const { data: u, error } = await supabase.from("users").select(USER_COLS).eq("id", userId).maybeSingle();
   if (error) throw error;
-  const { data: rs } = await supabase.from("ratings")
-    .select("score, comment, created_at, rater:users!ratings_rater_id_fkey(full_name, avatar_url), event:events(title)")
-    .eq("rated_id", userId).order("created_at", { ascending: false }).limit(30);
-  return {
-    user: mapUser(u),
-    comments: (rs || []).map((r) => ({ from: r.rater ? r.rater.full_name : "Silinmiş oyuncu", avatar: r.rater ? r.rater.avatar_url : null,
-      stars: r.score, text: r.comment, event: r.event ? r.event.title : "", time: fmtTime(r.created_at) })),
-  };
+  return { user: mapUser(u), comments: await publicReviews(userId) };
 }
 
 /* ---------- arama ---------- */
