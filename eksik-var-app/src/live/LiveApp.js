@@ -86,6 +86,7 @@ const HATA_MESAJI = {
   engellendi:           "Bu kişiyle aranızda engel var",
   kadro_dolu:           "Kontenjan doldu — yedek listesine girebilirsin",
   yetki_yok:            "Bu işlem için yetkin yok",
+  kaydedilemedi:        "Kaydedilemedi · Tekrar dene",
   YETKI_YOK:            "Bu işlem için yetkin yok",   // 1-veritabani şeması (27. göç) büyük harf döner
   kapali_hesap:         "Hesabın şu an işlem yapamıyor. Bilgi için destek@eksikvarapp.com",
   kapali_ilan:          "Bu etkinlik başvuruya kapalı",
@@ -353,6 +354,7 @@ export default function LiveApp() {
   const [call, setCall] = useState(null);
   const [memberSheet, setMemberSheet] = useState(null);
   const [toast, setToast] = useState(null);
+  const [toastTon, setToastTon] = useState(null);
   const [promptEl, openPrompt] = usePrompt();
   const [blocked, setBlocked] = useState([]);
   const [ratedEvents, setRatedEvents] = useState([]);
@@ -420,7 +422,7 @@ export default function LiveApp() {
   const [, setUiVersion] = useState(0);
   useEffect(() => { const a = onThemeChange(() => setUiVersion((v) => v + 1)); const b = onLangChange(() => setUiVersion((v) => v + 1)); return () => { a(); b(); }; }, []);
 
-  const showToast = (msg) => { setToast(msg); timers.current.push(setTimeout(() => setToast(null), 3000)); };
+  const showToast = (msg, ton = null) => { setToast(msg); setToastTon(ton); timers.current.push(setTimeout(() => { setToast(null); setToastTon(null); }, 3000)); };
   const fail = (e) => { hata(e); showToast(friendly(e)); };
   const meId = me ? me.id : null;
   const isViewingChat = (chatId) => viewRef.current.name === "chat" && viewRef.current.id === chatId;
@@ -1285,7 +1287,7 @@ export default function LiveApp() {
         <ActivityIndicator color="#fff" />
         <Text style={{ color: C.mist, marginTop: 14, textAlign: "center" }}>{t("Profil yükleniyor…")}</Text>
         <TouchableOpacity onPress={logout} style={{ marginTop: 24 }}><Text style={{ color: "#fff", fontWeight: "800" }}>{t("Çıkış yap")}</Text></TouchableOpacity>
-        <Toast text={toast} />
+        <Toast text={toast} ton={toastTon} />
       </View>
     );
 
@@ -1345,8 +1347,8 @@ export default function LiveApp() {
           {tab === "search" && !ustEkran && (
             <SearchScreen key={searchSeed ? "seed-" + searchSeed.n : "arama"} seed={searchSeed} onSearchUsers={searchUsers} onSearchEvents={searchEvents} suggestions={suggestions}
               onCommentsPost={acYorumlar}
-              onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 2200, initial: p.caption || "" }], onSubmit: async ({ caption }) => { try { await api.updatePostCaption(p.id, caption); refreshPosts(); showToast(t("Kaydedildi ✓")); } catch (e) { fail(e); throw e; } } })}
-              onArchivePost={async (p) => { try { await api.archivePost(p.id); refreshPosts(); showToast(t("Arşivlendi 🗄")); } catch (e) { fail(e); } }}
+              onEditPost={(p) => openPrompt({ title: t("Düzenle"), message: t("Açıklamayı güncelle"), fields: [{ key: "caption", multiline: true, maxLength: 300, counter: true, initial: p.caption || "" }], onSubmit: async ({ caption }) => { try { await api.updatePostCaption(p.id, caption); refreshPosts(); showToast(t("Kaydedildi ✓")); } catch (e) { hata(e); throw new Error(friendly(e)); } } })}
+              onArchivePost={async (p) => { try { await api.archivePost(p.id); refreshPosts(); showToast(t("Arşivlendi 🗄")); } catch (e) { hata(e); showToast(friendly(e), "hata"); } }}
               onReportPost={(p) => setIcerikSikayet({ kind: "post", id: p.id, userId: p.userId, name: p.name })}
               onBlockPost={(p) => icerikEngelle({ id: p.userId, name: p.name, avatar: p.avatar })}
               recent={recentSearches} onAddRecent={addRecent} onOpenUser={openProfile} onOpenEvent={openSearchedEvent}
@@ -1709,7 +1711,7 @@ export default function LiveApp() {
             onCopy={(v) => copyText(v)} onPickProof={pickPhoto} onClaim={odemeOnayla}
             onAskGroup={() => { const g = odemeEv && groupFor(odemeEv); setOdemeEv(null); if (g) openChat(g.id); else showToast(friendly({ message: "grup_yok" })); }} />
           {promptEl}
-          <Toast text={toast} />
+          <Toast text={toast} ton={toastTon} />
 
           {!hideTabs && (
             <View style={st.tabbar}>

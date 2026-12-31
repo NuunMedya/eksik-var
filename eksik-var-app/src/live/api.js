@@ -604,13 +604,17 @@ export async function updateEventDesc(id, desc) {
   const { error } = await supabase.from("events").update({ description: (desc || "").trim() || null }).eq("id", id);
   if (error) throw error;
 }
-export async function updatePostCaption(id, caption) {
-  const { error } = await supabase.from("posts").update({ caption: caption || null }).eq("id", id);
+// RLS satırı süzerse PostgREST hata vermez, 0 satır döner: güncellenen satırı geri isteyip boşsa hata fırlat
+// (aksi hâlde "Kaydedildi" yazıp hiçbir şey değiştirmeyiz — posts-guncelle-mvp.sql)
+const tekSatir = ({ data, error }) => {
   if (error) throw error;
+  if (!Array.isArray(data) || data.length === 0) throw new Error("kaydedilemedi");
+};
+export async function updatePostCaption(id, caption) {
+  tekSatir(await supabase.from("posts").update({ caption: caption || null }).eq("id", id).select("id"));
 }
 export async function archivePost(id) {
-  const { error } = await supabase.from("posts").update({ archived: true }).eq("id", id);
-  if (error) throw error;
+  tekSatir(await supabase.from("posts").update({ archived: true }).eq("id", id).select("id"));
 }
 export async function listComments(postId) {
   const { data, error } = await supabase.from("post_comments")

@@ -82,5 +82,9 @@ run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
 run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Keşfet düzenle/arşivle (posts UPDATE kuralı) + MVP oyu kadro içi: göç iki kez → setup.sql yeniden (ezilmemeli) → testler
+run posts-guncelle-mvp.sql > /dev/null 2>&1 && run posts-guncelle-mvp.sql > /dev/null 2>&1 && echo "✓ posts-guncelle-mvp.sql iki kez sorunsuz" || run posts-guncelle-mvp.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/posts_mvp_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh

@@ -366,6 +366,8 @@ const EN_TEXT = {
 "Profil yükleniyor…": "Loading profile…",
 "Profili düzenle": "Edit profile",
 "Kaydedildi ✓": "Saved ✓",
+"Kaydedilemedi · Tekrar dene": "Couldn't save · Try again",
+"{p0} / {p1} karakter": "{p0} / {p1} characters",
 "🔁 Son ilanın kopyalandı — tarihi seç": "🔁 Your last post was copied — pick a date",
 "Oyuncu arıyorum": "Looking for players",
 "Rakip arıyorum": "Looking for a rival",

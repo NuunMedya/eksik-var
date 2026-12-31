@@ -800,7 +800,7 @@ drop trigger if exists rating_after on public.ratings;
 create trigger rating_after after insert on public.ratings
   for each row execute function public.trg_rating_after();
 
--- MVP oyu: tamamlanan maçta, katılan katılana
+-- MVP oyu: tamamlanan maçta, katılan katılana (oy alan da kadroda; 'gelmedi' olana oy yok — posts-guncelle-mvp.sql)
 create or replace function public.trg_mvp_check() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare e record;
@@ -809,6 +809,12 @@ begin
   if e is null or e.status <> 'tamamlandi' then perform public.hata('mac_tamamlanmadi'); end if;
   if e.mvp_finalized_at is not null then perform public.hata('oylama_kapandi'); end if;
   if not (public.katilimci_mi(new.event_id, new.voter_id) or e.organizer_id = new.voter_id) then perform public.hata('yetki_yok'); end if;
+  if new.voted_id = new.voter_id then return new; end if;   -- kendine oy: tablo kısıtı (check_violation) reddeder
+  if not (public.katilimci_mi(new.event_id, new.voted_id) or e.organizer_id = new.voted_id) then perform public.hata('yetki_yok'); end if;
+  if exists (select 1 from public.participants p
+              where p.event_id = new.event_id and p.user_id = new.voted_id and p.attendance = 'gelmedi') then
+    perform public.hata('yetki_yok');
+  end if;
   return new;
 end $$;
 drop trigger if exists mvp_check on public.mvp_votes;
@@ -1980,12 +1986,21 @@ alter table public.posts drop constraint if exists posts_icerik;
 alter table public.posts add constraint posts_icerik check (caption is not null or image_url is not null or video_url is not null);
 create index if not exists ix_posts_akis on public.posts (city_id, created_at desc);
 alter table public.posts enable row level security;
-drop policy if exists p_posts_read on public.posts;
-create policy p_posts_read on public.posts for select to authenticated using (true);
+-- Okuma kuralı yalnız yoksa kurulur: icerik-sikayet.sql arşiv/engel/şikayet süzgeçli hâlini yazar; setup.sql yeniden
+-- çalıştırılınca using (true)'ya dönmemeli (yoksa arşivlenen gönderi yeniden herkese görünür)
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'posts' and policyname = 'p_posts_read') then
+    create policy p_posts_read on public.posts for select to authenticated using (true);
+  end if;
+end $$;
 drop policy if exists p_posts_insert on public.posts;
 create policy p_posts_insert on public.posts for insert to authenticated with check (user_id = auth.uid());
 drop policy if exists p_posts_delete on public.posts;
 create policy p_posts_delete on public.posts for delete to authenticated using (user_id = auth.uid());
+-- Düzenle/Arşivle: kural olmadan UPDATE 0 satır etkiliyordu (posts-guncelle-mvp.sql; arşivden çıkarma koruması orada)
+drop policy if exists p_posts_update on public.posts;
+create policy p_posts_update on public.posts for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
 alter table public.posts add column if not exists archived boolean not null default false;
 grant select, insert, delete on public.posts to authenticated;
 grant update (caption, archived) on public.posts to authenticated;
@@ -2028,8 +2043,11 @@ create table if not exists public.post_comments (
 );
 create index if not exists ix_pc_post on public.post_comments (post_id, created_at);
 alter table public.post_comments enable row level security;
-drop policy if exists p_pc_read on public.post_comments;
-create policy p_pc_read on public.post_comments for select to authenticated using (true);
+do $$ begin   -- yalnız yoksa (icerik-sikayet.sql süzgeçli hâlini yazar; yeniden çalıştırmada ezilmemeli)
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'post_comments' and policyname = 'p_pc_read') then
+    create policy p_pc_read on public.post_comments for select to authenticated using (true);
+  end if;
+end $$;
 drop policy if exists p_pc_ins on public.post_comments;
 create policy p_pc_ins on public.post_comments for insert to authenticated with check (user_id = auth.uid());
 drop policy if exists p_pc_del on public.post_comments;

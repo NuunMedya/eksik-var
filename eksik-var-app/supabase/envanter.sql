@@ -87,7 +87,11 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                                                                                  'iletisim_izinli() + my_waitlist_rank() + waitlist okuma kuralı'),
   (34, 'mac-gunu.sql',           exists (select 1 from fn where proname = 'set_match_day_status')
                                  and exists (select 1 from fn where proname = 'send_event_reminders' and def like '%mac_gunu%'),
-                                                                                                 'set_match_day_status() + send_event_reminders()')
+                                                                                                 'set_match_day_status() + send_event_reminders()'),
+  (35, 'posts-guncelle-mvp.sql', exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'posts' and policyname = 'p_posts_update')
+                                 and exists (select 1 from fn where proname = 'trg_posts_guncelle')
+                                 and exists (select 1 from fn where proname = 'trg_mvp_check' and def like '%new.voted_id) or e.organizer_id = new.voted_id%'),
+                                                                                                 'p_posts_update + trg_posts_guncelle() + MVP oy alan kadro içi')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;
