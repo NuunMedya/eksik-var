@@ -5,6 +5,7 @@ import { PLAKA, ILCELER } from "../trIlIlce";
 import { metindekiIlce } from "../aramaDurum";
 import { fmtEventDate, toDateISO, chatYolu } from "../data";
 import { sikistir, BOYUT } from "../sikistir";
+import { hesapOzelOku, hesapBirlestir } from "./hesapOzel";
 
 /* ---------- eşleme yardımcıları ---------- */
 const LEVEL_TO_UI = { farketmez: "Farketmez", baslangic: "Başlangıç", orta: "Orta", ileri: "İleri" };
@@ -33,7 +34,9 @@ export const fmtDeadline = (iso) => {
   return `${d.getDate()}.${pad(d.getMonth() + 1)} ${hhmm(d)}`;
 };
 
-const USER_COLS = "id, full_name, username, bio, skill_level, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, events_organized, no_show_count, city_id, district_id, positions, fav_cat, fav_cats, cat_levels, team_name, mvp_count, is_verified, status, status_reason, suspended_until, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end, notif_basvuru, notif_mesaj, notif_hatirlatma, notif_yakin, hesap_turu, hesap_onay, alarm_gunler, alarm_saat_bas, alarm_saat_bit, alarm_tum_il, odeme_pct, odeme_sayisi, katilim_seri, guven_puani, kurucu, davet_sayisi, cities(name), districts(name)";
+// Başkalarına kapalı sütunlar (OZEL_COLS, supabase/kullanici-gizli-alanlar.sql) USER_COLS'ta OLMAMALI: yoksa her
+// profil/sohbet sorgusu 42501 alır. Kişi kendi değerlerini getProfile → me_hesap() ile okur (hesapOzel.js).
+export const USER_COLS = "id, full_name, username, bio, skill_level, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, events_organized, no_show_count, city_id, district_id, positions, fav_cat, fav_cats, cat_levels, team_name, mvp_count, is_verified, status, contact_mode, contact_scope, hesap_turu, hesap_onay, alarm_gunler, alarm_saat_bas, alarm_saat_bit, alarm_tum_il, odeme_pct, odeme_sayisi, katilim_seri, guven_puani, kurucu, davet_sayisi, cities(name), districts(name)";
 
 export function mapUser(u) {
   if (!u) return null;
@@ -282,12 +285,13 @@ export const onAuthChange = (cb) => supabase.auth.onAuthStateChange((_e, session
 export async function getProfile(uid) {
   const { data, error } = await supabase.from("users").select(USER_COLS).eq("id", uid).maybeSingle();
   if (error) throw error;
+  if (!data) return null;
   // Hafta sonu alarm penceresi ayrı sorguda: sütun canlıda henüz yoksa (alarm-hafta-sonu.sql) profil yine yüklenir
-  if (data) {
-    const { data: hs, error: hsErr } = await supabase.from("users").select("alarm_hs_bas, alarm_hs_bit").eq("id", uid).maybeSingle();
-    if (!hsErr && hs) Object.assign(data, hs);
-  }
-  return mapUser(data);
+  const { data: hs, error: hsErr } = await supabase.from("users").select("alarm_hs_bas, alarm_hs_bit").eq("id", uid).maybeSingle();
+  if (!hsErr && hs) Object.assign(data, hs);
+  const { satir, yuklenemedi } = hesapBirlestir(data, await hesapOzelOku(supabase, uid));
+  // Gizli alanlar okunamadıysa ayarlar "yüklenemedi" kalır: varsayılan değerlerle üzerine yazılmasın diye işaretlenir
+  return { ...mapUser(satir), ayarYuklenemedi: yuklenemedi };
 }
 export async function updateSettings(uid, settings) {
   const c = settings.contact, n = settings.notif;
@@ -345,7 +349,7 @@ export async function signOutAfterDelete() {
 /* ---------- etkinlikler ---------- */
 // "*" değil: yoklama kodu gibi istemciye inmemesi gereken sütunlar yanlışlıkla çekilmesin (checkin_code bilerek yok)
 const EVENT_BASE_COLS = "id, organizer_id, category_id, city_id, district_id, title, description, venue_name, event_date, total_capacity, needed_count, filled_count, price_per_person, total_cost, skill_level, status, recurrence, recurrence_until, series_id, needed_positions, kind, team_name, format, venue_mode, venue_lat, venue_lng, cost_mode, offline_regulars, availability_asked_at, availability_poll_id, score_home, score_away, score_label, mvp_user_id, mvp_finalized_at, checkin_opened_at, completed_at, cancelled_reason, created_at, gorev_hakem, gorev_medya, hakem_id, medya_id, hizli_katilim";
-const EVENT_COLS = EVENT_BASE_COLS + ", organizer:users!organizer_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, kurucu, odeme_pct, contact_mode, contact_scope, quiet_enabled, quiet_start, quiet_end), hakem:users!events_hakem_id_fkey(id, full_name, username, avatar_url), medya:users!events_medya_id_fkey(id, full_name, username, avatar_url), district:districts(name), city:cities(name)";
+const EVENT_COLS = EVENT_BASE_COLS + ", organizer:users!organizer_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, kurucu, odeme_pct, contact_mode, contact_scope), hakem:users!events_hakem_id_fkey(id, full_name, username, avatar_url), medya:users!events_medya_id_fkey(id, full_name, username, avatar_url), district:districts(name), city:cities(name)";
 
 export async function listEvents(meId, cityId) {
   const since = new Date(Date.now() - 3 * 86400000).toISOString();
@@ -472,10 +476,26 @@ export async function createEvent(meId, f) {
     venue_lat: f.venueLat ?? null, venue_lng: f.venueLng ?? null,
     gorev_hakem: !!f.gorevHakem, gorev_medya: !!f.gorevMedya,
     hizli_katilim: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
+    // "Tüm şehre aç" (alarm-erisim.sql): yalnız seçildiyse gönderilir — seçenek ancak erişim RPC'si çalışınca
+    // görünür, yani sütun o zaman sunucuda vardır; göç kurulmamış sunucuda eski istemci yükü aynı kalır
+    ...(f.alarmTumIl && (f.kind || "oyuncu") === "oyuncu" ? { alarm_tum_il: true } : {}),
   }).select("id").single();
   if (error) throw error;
   if (f.kind === "rakip" && f.teamName) await supabase.from("users").update({ team_name: f.teamName }).eq("id", meId);
   return data.id;
+}
+
+/* "Önizle ve yayınla": Eksik Alarmı'nın kaç kişiye gideceği (supabase/alarm-erisim.sql). Dönüş { ilce, il }:
+   kaba kovalar ("0" | "1-4" | "5-9" | "10+" | "50+" | "100+"); il = ilan tüm şehre açılırsa. */
+export async function alarmErisim(f) {
+  const cityId = PLAKA[f.city];
+  if (!cityId || !f.dateISO || !f.time) throw new Error("gecersiz");
+  const { data, error } = await supabase.rpc("alarm_erisim_tahmini", {
+    p_city: cityId, p_district: f.district || null, p_category: Number(f.cat),
+    p_event_date: new Date(`${f.dateISO}T${f.time}:00`).toISOString(), p_positions: f.needs || {},
+  });
+  if (error) throw error;
+  return { ilce: data && data.ilce, il: data && data.il };
 }
 
 /* ---------- başvurular ---------- */

@@ -5,13 +5,14 @@
 -- Not: bazı eski düzeltmeler (yetki-anon, koruma-duzelt, guven-duzelt) sonradan setup.sql / guven-vitrini.sql'e
 -- katıldı; izleri o dosyalarla birlikte "var" görünür — bu doğrudur, ayrıca çalıştırmak gerekmez. Aynı nedenle
 -- setup.sql'in güncel hâli yeniden çalıştırılmış bir projede yetki-anon, yoklama-kodu, basvuru-koruma, katilim-gizlilik,
--- kadro-kilit, seri-devam, iptal-bildirim, teklif-koruma, gizlilik-sunucu, mac-gunu ve duzenleme-bildirim de "var" görünür (setup.sql bu düzeltmeleri içerir).
+-- kadro-kilit, seri-devam, iptal-bildirim, teklif-koruma, gizlilik-sunucu, mac-gunu, duzenleme-bildirim ve kullanici-gizli-alanlar da "var" görünür (setup.sql bu düzeltmeleri içerir).
 
 -- 1) Üç kritik nesne (güven puanı ve kısaltılmış organizatör adı bunlara bağlı)
 select
   to_regprocedure('public.guven_hesapla(uuid)') is not null                         as guven_hesapla_var,
   to_regprocedure('public.kisa_ad(text)') is not null                               as kisa_ad_var,
   to_regprocedure('public.public_event(uuid)') is not null                          as public_event_var,
+  to_regprocedure('public.tr_saat(timestamptz,text)') is not null                   as tr_saat_var,
   coalesce(pg_get_functiondef(to_regprocedure('public.public_event(uuid)')) like '%kisa_ad(u.full_name)%', false)
                                                                                     as public_event_ad_kisaltiyor,
   to_regprocedure('public.guven_hesapla(uuid)') is not null
@@ -64,9 +65,11 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                       and not has_column_privilege('authenticated', 'public.users', k.column_name, 'SELECT'))
                                   or (k.table_name = 'users' and k.column_name in ('alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','alarm_hs_bas','alarm_hs_bit')
                                       and not has_column_privilege('authenticated', 'public.users', k.column_name, 'UPDATE'))
-                                  or (k.table_name = 'events' and k.column_name in ('gorev_hakem','gorev_medya','total_cost')
-                                      and not (has_column_privilege('authenticated', 'public.events', k.column_name, 'INSERT')
-                                           and has_column_privilege('authenticated', 'public.events', k.column_name, 'UPDATE'))))),
+                                  -- case: has_column_privilege yok olan sütunda hata verir (users.alarm_tum_il satırında events'e bakmasın)
+                                  or case when k.table_name = 'events' and k.column_name in ('gorev_hakem','gorev_medya','total_cost','alarm_tum_il')
+                                      then not (has_column_privilege('authenticated', 'public.events', k.column_name, 'INSERT')
+                                            and has_column_privilege('authenticated', 'public.events', k.column_name, 'UPDATE'))
+                                      else false end)),
                                                                                                  'kisa_ad ters bölüsüz + yoklama→guven_hesapla + sütun izinleri'),
   (25, 'basvuru-koruma.sql',     exists (select 1 from fn where proname = 'trg_application_party_guard' and def like '%new.status is distinct from old.status%'),
                                                                                                  'party_guard status denetimi'),
@@ -118,9 +121,14 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and exists (select 1 from fn where proname = 'trg_application_reapply')
                                  and exists (select 1 from fn where proname = 'trg_application_after_insert' and def like '%from_waitlist%'),
                                                                                                  'yedek_terfi() + withdraw_application() + account_deletion_summary() + yeniden başvuru'),
-  (42, 'alarm-hafta-sonu.sql',   exists (select 1 from kol where ad = 'users.alarm_hs_bas')
+  (42, 'alarm-erisim.sql',       exists (select 1 from fn where proname = 'alarm_erisim_tahmini')
+                                 and exists (select 1 from fn where proname = 'trg_event_alarm' and def like '%alarm_alicilari%')
+                                 and exists (select 1 from fn where proname = 'eksik_alarm_yay' and def like '%alarm_alicilari%'),
+                                                                                                 'alarm_erisim_tahmini() + alarm_alicilari() tek kural'),
+  (43, 'kullanici-gizli-alanlar.sql', exists (select 1 from fn where proname = 'me_hesap'),  'me_hesap()'),
+  (44, 'alarm-hafta-sonu.sql',   exists (select 1 from kol where ad = 'users.alarm_hs_bas')
                                  and exists (select 1 from fn where proname = 'alarm_son_cagri')
-                                 and exists (select 1 from fn where proname = 'trg_event_alarm' and def like '%alarm_pencerede%'),
+                                 and exists (select 1 from fn where proname = 'alarm_alicilari' and def like '%alarm_pencerede%'),
                                                                                                  'users.alarm_hs_bas + alarm_son_cagri() + hafta sonu penceresi')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama

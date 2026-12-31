@@ -879,6 +879,21 @@ t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () =>
   assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
   assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
 });
+t("Gizli alanlar: USER_COLS ve organizatör seçimi status_reason/quiet_*/notif_* istemez (kullanici-gizli-alanlar.sql)", () => {
+  const api = fs.readFileSync(path.join(here, "../src/live/api.js"), "utf8");
+  const sabit = (ad) => { const m = api.match(new RegExp(`const ${ad} = "([^"]+)"`)); assert.ok(m, ad + " bulunamadı"); return m[1]; };
+  const ozel = fs.readFileSync(path.join(here, "../src/live/hesapOzel.js"), "utf8").match(/OZEL_COLS = "([^"]+)"/)[1].split(",").map((x) => x.trim());
+  assert.deepEqual(ozel.slice().sort(), ["notif_basvuru", "notif_hatirlatma", "notif_mesaj", "notif_yakin", "quiet_enabled", "quiet_end", "quiet_start", "status_reason", "suspended_until"]);
+  const user = sabit("USER_COLS").split(/[,()]/).map((x) => x.trim());
+  for (const c of ozel) assert.ok(!user.includes(c), "USER_COLS gizli sütun istiyor: " + c);
+  const org = api.match(/organizer:users!organizer_id\(([^)]*)\)/); assert.ok(org, "EVENT_COLS organizatör seçimi bulunamadı");
+  for (const c of ozel) assert.ok(!org[1].split(",").map((x) => x.trim()).includes(c), "EVENT_COLS organizatörde gizli sütun: " + c);
+  // SQL testi aynı listeyi yetki altında okur: iki liste ayrışmasın
+  const sql = fs.readFileSync(path.join(here, "../supabase/test/gizli_alanlar_testleri.sql"), "utf8").match(/user_cols text := '([^']+)'/)[1];
+  const duz = sabit("USER_COLS").split(",").map((x) => x.trim()).filter((x) => !x.includes("("));
+  assert.deepEqual(sql.split(",").map((x) => x.trim()), duz, "gizli_alanlar_testleri.sql user_cols, api.js USER_COLS ile aynı değil");
+  assert.ok(/hesapOzelOku\(supabase, uid\)/.test(api), "getProfile gizli alanları hesapOzelOku ile okumuyor");
+});
 t("basvuruGuven: profildeki güven puanıyla aynı sayı; yeni oyuncuya yıldız/0 yok", () => {
   const guvenilir = { guven: 92, joined: 17, noShow: 1, rating: 4.7, count: 9 };
   const g = d.basvuruGuven(guvenilir);
@@ -1037,6 +1052,31 @@ t("'Değişti' rozeti: yalnız son 24 saatte saati/sahası değişen maçlar", (
     { at: new Date(now).toISOString(), data: { eventId: "d" } },
   ], now);
   assert.deepEqual(m, { a: true });
+});
+t("Önizle ve yayınla: önizleme kartı verisi formdan, oyuncunun gözünden", () => {
+  const f = { kind: "oyuncu", title: " Cumartesi sabah 7'ye 7 ", cat: 1, format: "7v7", level: "Orta", city: "İstanbul", district: "Kadıköy", venue: "Moda Arena",
+    dateISO: "2027-01-02", time: "10:00", weekday: 6, recurrence: "yok", capacity: "14", needed: "2", needs: { kaleci: 1 }, priceMode: "kisi", price: "120" };
+  const ev = d.onizlemeEv(f, { name: "Gaye", rating: 0, count: 0 });
+  assert.equal(ev.title, "Cumartesi sabah 7'ye 7"); assert.equal(ev.price, 120); assert.equal(ev.needed, 2); assert.equal(ev.filled, 0);
+  assert.equal(ev.mine, false); assert.equal(ev.org.name, "Gaye"); assert.equal(ev.status, "acik");
+  assert.equal(d.needsSummary(ev), "🧤 1 kaleci");
+  assert.equal(d.onizlemeEv({ ...f, priceMode: "ucretsiz", price: "120" }, null).price, 0);
+  const r = d.onizlemeEv({ ...f, kind: "rakip", teamName: "Kartallar", needs: { kaleci: 1 } }, null);
+  assert.equal(r.kind, "rakip"); assert.equal(r.needed, 1); assert.deepEqual(r.needs, {});
+});
+t("Erişim tahmini: kova metni, az erişim ve 'tüm şehre aç' önerisi", () => {
+  assert.equal(d.erisimBilgi("5-9").metin, "~5–9"); assert.equal(d.erisimBilgi("5-9").az, true);
+  assert.equal(d.erisimBilgi("10+").az, false); assert.equal(d.erisimBilgi("10+").metin, "~10+");
+  assert.equal(d.erisimBilgi("0").sifir, true); assert.equal(d.erisimBilgi("0").az, true);
+  assert.equal(d.erisimBilgi("38"), null); assert.equal(d.erisimBilgi(undefined), null);
+  assert.equal(d.erisimArtar("5-9", "50+"), true); assert.equal(d.erisimArtar("10+", "10+"), false);
+  assert.deepEqual(d.demoErisim({ time: "10:00" }), { ilce: "5-9", il: "50+" });
+  assert.equal(d.erisimBilgi(d.demoErisim({ time: "21:00" }).ilce).az, false);
+});
+t("yonelme: il adına doğru yönelme eki", () => {
+  assert.equal(d.yonelme("İstanbul"), "İstanbul'a"); assert.equal(d.yonelme("Ankara"), "Ankara'ya");
+  assert.equal(d.yonelme("İzmir"), "İzmir'e"); assert.equal(d.yonelme("Düzce"), "Düzce'ye"); assert.equal(d.yonelme("Muğla"), "Muğla'ya");
+  assert.equal(d.yonelme("Kars"), "Kars'a"); assert.equal(d.yonelme("Bitlis"), "Bitlis'e");
 });
 const sc = await import("../src/sonCagri.js");
 t("son çağrı şeridi: yalnız organizatörün 12 saat içindeki eksik açık ilanı", () => {

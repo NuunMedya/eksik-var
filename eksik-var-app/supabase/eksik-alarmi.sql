@@ -34,32 +34,16 @@ alter table public.users add column if not exists alarm_saat_bit smallint not nu
 alter table public.users add column if not exists alarm_tum_il boolean not null default false;                    -- false = yalnız kendi ilçem
 grant update (alarm_gunler, alarm_saat_bas, alarm_saat_bit, alarm_tum_il) on public.users to authenticated;
 
--- alarm_pencerede(kullanıcı, maç zamanı): Eksik Alarmı'nın gün + saat penceresi kuralı (maçın Türkiye saatiyle).
--- Cumartesi/Pazar maçları alarm_hs_bas/bit (varsayılan 08–24, alarm-hafta-sonu.sql), diğer günler alarm_saat_bas/bit
--- (varsayılan 17–24). Sütunlar to_jsonb ile okunur: göç sırası ne olursa olsun tanım ve çağıranlar derlenir; sütunu
--- henüz olmayan kurulumda hafta sonu da hafta içi penceresini kullanır (eski davranış). AYNI tanım: setup.sql, eksik-alarmi.sql, mac-gunu.sql,
--- alarm-hafta-sonu.sql (test_local.sh dördünün aynı olduğunu denetler).
-create or replace function public.alarm_pencerede(p_u public.users, p_tarih timestamptz)
-returns boolean language sql stable set search_path = pg_catalog as $$
-  with j as (select to_jsonb(p_u) as u),
-       y as (select extract(dow from p_tarih at time zone 'Europe/Istanbul')::int as gun,
-                    extract(hour from p_tarih at time zone 'Europe/Istanbul')::int as saat)
-  select (not (j.u ? 'alarm_gunler') or jsonb_typeof(j.u->'alarm_gunler') <> 'array'
-          or (j.u->'alarm_gunler') @> to_jsonb(y.gun))
-     and case when y.gun in (0, 6)
-              then y.saat >= coalesce((j.u->>'alarm_hs_bas')::int, (j.u->>'alarm_saat_bas')::int, 8)
-                   and y.saat <  coalesce((j.u->>'alarm_hs_bit')::int, (j.u->>'alarm_saat_bit')::int, 24)
-              else y.saat >= coalesce((j.u->>'alarm_saat_bas')::int, 17) and y.saat < coalesce((j.u->>'alarm_saat_bit')::int, 24) end
-    from j, y
-$$;
-
 -- Yeni ilan → eşleşen oyunculara bildirim (en çok 300 kişi, organizatör hariç)
+-- Eşleşme kuralı tek yerde: alarm_alicilari() (alarm-erisim.sql). O göç kurulmadan bu tetikleyici bildirim üretmez;
+-- temiz kurulumda KURULUM_SIRASI.txt alarm-erisim.sql'i de kurar. Gövde alarm-erisim.sql'dekiyle aynıdır.
 create or replace function public.trg_event_alarm() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
   yerel timestamptz; ilce text; il text; mevki_metin text;
 begin
   if new.kind is distinct from 'oyuncu' or coalesce(new.needed_count, 0) <= 0 or new.status <> 'acik' then return new; end if;
+  if to_regprocedure('public.alarm_alicilari(uuid, integer, bigint, integer, timestamp with time zone, jsonb, boolean)') is null then return new; end if;
   yerel := new.event_date at time zone 'Europe/Istanbul';
   select d.name into ilce from public.districts d where d.id = new.district_id;
   select c.name into il from public.cities c where c.id = new.city_id;
@@ -67,30 +51,16 @@ begin
     from jsonb_each_text(coalesce(new.needed_positions, '{}'::jsonb)) as t(k, v);
 
   insert into public.notifications (user_id, type, title, body, data)
-  select u.id, 'alarm',
-         '⚡ Yakınında eksik var · ' || coalesce(ilce, il, ''),
+  select a.user_id, 'alarm',
+         '⚡ Yakınında eksik var · ' || case when coalesce(new.alarm_tum_il, false) then coalesce(il, '') else coalesce(ilce, il, '') end,
          to_char(yerel, 'DD Mon HH24:MI') || ' · ' || new.needed_count || ' eksik' ||
            case when mevki_metin is not null then ' (' || mevki_metin || ')' else '' end ||
            case when coalesce(new.price_per_person, 0) > 0 then ' · ' || new.price_per_person::int || '₺' else ' · ücretsiz' end ||
            ' · ' || left(new.title, 40),
          jsonb_build_object('eventId', new.id, 'alarm', true)
-    from public.users u
-   where u.id <> new.organizer_id
-     and u.status = 'aktif'
-     and u.notif_yakin
-     and u.push_token is not null
-     and u.city_id = new.city_id
-     and (u.alarm_tum_il or u.district_id is null or new.district_id is null or u.district_id = new.district_id)
-     and (u.fav_cats = '[]'::jsonb or u.fav_cats @> to_jsonb(new.category_id))
-     and public.alarm_pencerede(u, new.event_date)                -- gün + saat (hafta içi / hafta sonu penceresi)
-     and (
-       coalesce(new.needed_positions, '{}'::jsonb) = '{}'::jsonb
-       or u.positions = '[]'::jsonb
-       or exists (select 1 from jsonb_object_keys(new.needed_positions) k where u.positions ? k)
-     )
-     and (select count(*) from public.notifications nn where nn.user_id = u.id and nn.type = 'alarm' and nn.created_at >= now() - interval '24 hours') < 2
-     and not exists (select 1 from public.blocks b where (b.blocker_id = u.id and b.blocked_id = new.organizer_id) or (b.blocker_id = new.organizer_id and b.blocked_id = u.id))
-   order by (u.district_id = new.district_id) desc, u.reliability_pct desc nulls last
+    from public.alarm_alicilari(new.organizer_id, new.city_id, new.district_id, new.category_id, new.event_date,
+                                new.needed_positions, coalesce(new.alarm_tum_il, false)) a
+   order by a.ayni_ilce desc, a.guven desc nulls last
    limit 300;
   return new;
 end $$;

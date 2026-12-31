@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View, Text, TouchableOpacity, ScrollView,
   KeyboardAvoidingView, Platform, StyleSheet, Switch, Modal, TextInput, ActivityIndicator,
@@ -8,13 +8,14 @@ import { mesajdanIlan } from "../mesajIlan";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, nextDates, GUNLER, GUNLER_UZUN, fmtEventDate, TIME_SLOTS, slotOfTime, isAfterMidnight, matchDateISO, pickerDayISO, isPastSlot, fmtLongDate, calendarWeeks, addDays, toDateISO, POSITIONS, VENUE_MODES, COST_MODES, PRICE_MODES, priceModeOf, priceMissing, sportFormats, formatPlayers, inferFormat, DEFAULT_FORMAT } from "../data";
+import { CATEGORIES, nextDates, GUNLER, GUNLER_UZUN, fmtEventDate, TIME_SLOTS, slotOfTime, isAfterMidnight, matchDateISO, pickerDayISO, isPastSlot, fmtLongDate, calendarWeeks, addDays, toDateISO, POSITIONS, VENUE_MODES, COST_MODES, PRICE_MODES, priceModeOf, priceMissing, sportFormats, formatPlayers, inferFormat, DEFAULT_FORMAT, onizlemeEv, erisimBilgi, erisimArtar, yonelme } from "../data";
 import { ILLER, ilceleri } from "../trIlIlce";
 import { Field, Input, Chip, PickerRow, PickerSheet, BACK_ICON, IconButton } from "../components";
 import VenueSheet from "./VenueSheet";
+import { EventCard, RakipCard } from "../components/AkisKart";
 import { formFarki, onemliVar, alicilarMetni } from "../degisiklik";
 
-export default function CreateScreen({ user, onBack, onCreate, initial = null, preset = null, repeat = false, onListVenues = null, onAddVenue = null, lastPrice = null, onAudience = null }) {
+export default function CreateScreen({ user, onBack, onCreate, initial = null, preset = null, repeat = false, onListVenues = null, onAddVenue = null, lastPrice = null, onAudience = null, onReach = null }) {
   const days = nextDates(14);
   const editing = !!initial && !repeat;
   const [f, setF] = useState(() => initial ? {
@@ -81,7 +82,7 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     if (first != null && scrollRef.current) setTimeout(() => scrollRef.current && scrollRef.current.scrollTo({ y: Math.max(0, y - 12), animated: true }), 50);
   };
   const err = (k) => showMissing && isMissing(k);
-  const STEPS = ["Ne · nerede · ne zaman", "Kadro ve detaylar", "Özet ve yayın"];
+  const STEPS = ["Ne · nerede · ne zaman", "Kadro ve detaylar", "Önizle ve yayınla"];
   const posList = POSITIONS[Number(f.cat)] || [];
   const specified = Object.values(f.needs).reduce((a, b) => a + b, 0);
   const freeSlots = Math.max(0, Number(f.needed) - specified);
@@ -139,6 +140,28 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
     price: m === "ucretsiz" ? "" : m === "bol" ? (Number(s.totalCost) > 0 ? s.price : "") : (s.priceMode === "bol" ? "" : s.price),
     totalCost: m === "bol" ? s.totalCost : "",
   }));
+  // 3. adım: Eksik Alarmı erişim tahmini (yalnız yeni oyuncu ilanı; düzenlemede ve rakip ilanında gösterilmez)
+  const [ayrinti, setAyrinti] = useState(false);
+  const erisimGoster = step === 3 && !editing && !rakip && typeof onReach === "function";
+  const erisimAnahtar = [f.city, f.district, f.cat, f.dateISO, f.time, JSON.stringify(f.needs || {})].join("|");
+  const [erisim, setErisim] = useState({ durum: "bos" });
+  useEffect(() => {
+    if (!erisimGoster) return undefined;
+    let iptal = false;
+    setErisim({ durum: "yukleniyor" });
+    Promise.resolve()
+      .then(() => onReach(f))
+      .then((r) => {
+        if (iptal) return;
+        const ilce = erisimBilgi(r && r.ilce), il = erisimBilgi(r && r.il);
+        if (!ilce) { setErisim({ durum: "hata" }); return; }
+        setErisim({ durum: "tamam", ilce, il });
+        // tüm şehre açmak sayıyı artırmıyorsa seçim anlamsız: kaldır
+        if (!il || !erisimArtar(ilce.kova, il.kova)) setF((x) => (x.alarmTumIl ? { ...x, alarmTumIl: false } : x));
+      })
+      .catch(() => { if (!iptal) setErisim({ durum: "hata" }); });
+    return () => { iptal = true; };
+  }, [erisimGoster, erisimAnahtar]);
   const payload = () => Object.assign(rakip
     ? { ...f, title: f.title.trim() || `${f.format} rakip · ${GUNLER_UZUN[f.weekday]} ${f.time}`, needed: "1", capacity: String(Math.max(1, Math.round((formatPlayers(f.cat, f.format) || 14) / 2))), needs: {}, recurrence: "yok" }
     : { ...f, price: f.priceMode === "ucretsiz" ? "0" : f.price, totalCost: f.priceMode === "bol" ? f.totalCost : "" }, { preset });
@@ -535,31 +558,110 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             {t("Aranan mevkilerin toplamı eksik sayısını aşamaz.")}
           </Text>
         )}</View>)}
-        {step === 3 && (
-          <View style={st.summaryCard}>
-            <Text style={{ fontSize: 11, fontWeight: "900", letterSpacing: 0.8, color: C.turfText }}>{t("ÖZET")}</Text>
-            {[
-              [rakip ? "Takım" : "Başlık", rakip ? f.teamName : f.title],
-              ["Spor", `${(CATEGORIES.find((c) => c.id === Number(f.cat)) || {}).name || ""} · ${f.format || ""}`],
-              ["Yer", `${f.venue || (rakip ? (VENUE_MODES.find(([id]) => id === f.venueMode) || [null, ""])[1] : "")} · ${f.district}, ${f.city}`],
-              ["Zaman", `${fmtEventDate(f.dateISO, f.time)}${!rakip && f.recurrence === "haftalik" ? ` · her ${GUNLER_UZUN[f.weekday]}` : ""}`],
-              rakip ? ["Ücret", (COST_MODES.find(([id]) => id === f.costMode) || [null, ""])[1]] : ["Kadro", `${f.capacity} kişi · ${f.needed} eksik${Object.keys(f.needs || {}).length ? ` · ${Object.entries(f.needs).map(([k, v]) => `${v} ${k}`).join(", ")}` : ""}`],
-              !rakip ? ["Ücret", f.priceMode === "ucretsiz" || !(Number(f.price) > 0) ? "Ücretsiz" : `${f.price}₺/kişi${f.priceMode === "bol" && Number(f.totalCost) > 0 ? ` · toplam ${f.totalCost}₺ ÷ ${f.capacity}` : ""}`] : null,
-              ["Seviye", f.level],
-              !rakip && f.hizli ? ["Katılım", "⚡ Hızlı katılım · %85+ onaysız girer"] : null,
-              f.gorevHakem || f.gorevMedya ? ["Destek", [f.gorevHakem && "Hakem", f.gorevMedya && "Kameraman"].filter(Boolean).join(" + ") + " aranıyor"] : null,
-            ].filter(Boolean).map(([k, v]) => (
-              <View key={k} style={{ flexDirection: "row", paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line }}>
-                <Text style={{ width: 70, fontSize: 12, fontWeight: "800", color: C.faint }}>{k}</Text>
-                <Text testID={k === "Ücret" ? "summary-price" : undefined} style={[{ flex: 1, fontSize: 13, color: C.ink }, k === "Ücret" && { fontSize: 15, fontWeight: "900" }]}>{v}</Text>
+        {step === 3 && (() => {
+          const satirlar = [
+            [rakip ? "Takım" : "Başlık", rakip ? f.teamName : f.title, 1],
+            ["Spor", `${(CATEGORIES.find((c) => c.id === Number(f.cat)) || {}).name || ""} · ${f.format || ""}`, 1],
+            ["Yer", `${f.venue || (rakip ? (VENUE_MODES.find(([id]) => id === f.venueMode) || [null, ""])[1] : "")} · ${f.district}, ${f.city}`, 1],
+            ["Zaman", `${fmtEventDate(f.dateISO, f.time)}${!rakip && f.recurrence === "haftalik" ? ` · her ${GUNLER_UZUN[f.weekday]}` : ""}`, 1, true],
+            rakip ? ["Ücret", (COST_MODES.find(([id]) => id === f.costMode) || [null, ""])[1], 1, true] : ["Kadro", `${f.capacity} kişi · ${f.needed} eksik${Object.keys(f.needs || {}).length ? ` · ${Object.entries(f.needs).map(([k, v]) => `${v} ${k}`).join(", ")}` : ""}`, 2, true],
+            !rakip ? ["Ücret", f.priceMode === "ucretsiz" || !(Number(f.price) > 0) ? "Ücretsiz" : `${f.price}₺/kişi${f.priceMode === "bol" && Number(f.totalCost) > 0 ? ` · toplam ${f.totalCost}₺ ÷ ${f.capacity}` : ""}`, 2, true] : null,
+            ["Seviye", f.level, 2],
+            !rakip && f.hizli ? ["Katılım", "⚡ Hızlı katılım · %85+ onaysız girer", 2] : null,
+            f.gorevHakem || f.gorevMedya ? ["Destek", [f.gorevHakem && "Hakem", f.gorevMedya && "Kameraman"].filter(Boolean).join(" + ") + " aranıyor", 2] : null,
+          ].filter(Boolean);
+          const gorunen = ayrinti ? satirlar : satirlar.filter((r) => r[3]);
+          const e = erisim.durum === "tamam" ? erisim : null;
+          const tumIl = !!(f.alarmTumIl && e && e.il);
+          const goster = e ? (tumIl ? e.il : e.ilce) : null;
+          const az = !!(goster && goster.az);
+          const tumIlOner = !!(e && e.il && erisimArtar(e.ilce.kova, e.il.kova));
+          const saat = Number(String(f.time || "").split(":")[0]);
+          return (
+            <View>
+              <Text style={st.bolum}>{t("OYUNCULAR BÖYLE GÖRECEK")}</Text>
+              <View pointerEvents="none" testID="onizle-kart" accessibilityLabel={t("İlan önizlemesi")}>
+                {rakip
+                  ? <RakipCard ev={onizlemeEv(f, user)} onOpen={() => {}} />
+                  : <EventCard ev={onizlemeEv(f, user)} onOpen={() => {}} me={null} testID="onizle-akis-kart" />}
               </View>
-            ))}
-            {f.desc ? <Text style={{ fontSize: 12, color: C.faint, marginTop: 8 }}>{f.desc}</Text> : null}
-            <Text style={{ fontSize: 12, color: C.faint, marginTop: 10, lineHeight: 17 }}>
-              {rakip ? "Yayınlanınca şehrindeki takım kaptanlarına bildirim gider." : "Yayınlanınca ilçendeki uygun oyunculara bildirim gider; grup sohbeti kurulur."}
-            </Text>
-          </View>
-        )}
+
+              {erisimGoster && (
+                <View testID="onizle-erisim" accessibilityLiveRegion="polite"
+                  style={[st.erisimKart, erisim.durum === "hata" && { backgroundColor: C.surface, borderColor: C.line }, az && { borderColor: C.danger, borderWidth: 1.5 }]}>
+                  {erisim.durum === "hata" ? (
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: C.faint }}>{t("Erişim hesaplanamadı · yine de yayınlayabilirsin")}</Text>
+                  ) : !e ? (
+                    <View>
+                      <View style={{ height: 26, width: "55%", borderRadius: 8, backgroundColor: C.isDark ? C.turfLight : C.line }} />
+                      <Text style={{ fontSize: 12, color: C.faint, marginTop: 8 }}>{t("Hesaplanıyor…")}</Text>
+                    </View>
+                  ) : (
+                    <View>
+                      {goster.sifir ? (
+                        <Text style={{ fontSize: 16, fontWeight: "900", color: C.ink }} testID="onizle-erisim-sayi">{t("Şu an bu filtreye uyan kimse yok")}</Text>
+                      ) : (
+                        <Text style={{ fontSize: 15, fontWeight: "800", color: C.ink }}>
+                          <Text style={{ fontSize: 30, fontWeight: "900", color: C.turfText, letterSpacing: -0.5 }} testID="onizle-erisim-sayi">{goster.metin}</Text>
+                          {"  "}{t("oyuncuya bildirim gidecek")}
+                        </Text>
+                      )}
+                      <Text style={{ fontSize: 12.5, fontWeight: "600", color: C.faint, marginTop: 6, lineHeight: 18 }}>
+                        {`${tumIl ? t("Tüm {p0}", { p0: f.city }) : f.district || f.city} · ${t("alarmı bu saate açık olanlar")}.`}
+                        {saat < 17 && az ? ` ${t("Çoğu oyuncunun alarmı 17:00 sonrası için açık.")}` : ""}
+                      </Text>
+                      {az && !goster.sifir ? (
+                        <Text style={{ fontSize: 13, fontWeight: "800", color: C.danger, marginTop: 10 }}>{t("⚠ Bu saatte az kişiye ulaşıyor")}</Text>
+                      ) : null}
+                      {(az || tumIl) && (
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+                          {(tumIlOner || tumIl) && (
+                            <TouchableOpacity testID="onizle-tum-sehir" accessibilityRole="switch" accessibilityState={{ checked: tumIl }}
+                              onPress={() => setF((x) => ({ ...x, alarmTumIl: !x.alarmTumIl }))}
+                              style={[st.erisimCip, { backgroundColor: C.pitchBtn, borderColor: C.pitchBtn }]}>
+                              <Text style={{ fontSize: 13, fontWeight: "900", color: C.pitchBtnText }}>
+                                {tumIl ? t("✓ Tüm {p0} açık · geri al", { p0: f.city }) : `${t("Tüm {p0} aç", { p0: yonelme(f.city) })} · ${e.il.metin}`}
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+                          <TouchableOpacity testID="onizle-whatsapp" accessibilityRole="switch" accessibilityState={{ checked: !!f.paylas }}
+                            onPress={() => setF((x) => ({ ...x, paylas: !x.paylas }))}
+                            style={[st.erisimCip, f.paylas && { borderColor: C.pitch }]}>
+                            <Text style={{ fontSize: 13, fontWeight: "900", color: f.paylas ? C.turfText : C.ink }}>{f.paylas ? t("✓ Yayınlayınca paylaş") : t("WhatsApp'a at")}</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                      {f.paylas && (az || tumIl) ? (
+                        <Text style={{ fontSize: 11.5, color: C.faint, marginTop: 6 }}>{t("Yayınlanınca paylaşım menüsü açılır; ilan bağlantısını gruba at.")}</Text>
+                      ) : null}
+                    </View>
+                  )}
+                </View>
+              )}
+
+              <View style={st.summaryCard}>
+                {gorunen.map(([k, v, adim]) => (
+                  <View key={k} style={st.ozetSatir}>
+                    <Text style={{ width: 70, fontSize: 12, fontWeight: "800", color: C.faint }}>{t(k)}</Text>
+                    <Text testID={k === "Ücret" ? "summary-price" : undefined} style={[{ flex: 1, fontSize: 13, color: C.ink }, k === "Ücret" && { fontSize: 15, fontWeight: "900" }]}>{v}</Text>
+                    <TouchableOpacity onPress={() => setStep(adim)} accessibilityRole="button" accessibilityLabel={t("{p0} düzenle", { p0: t(k) })} hitSlop={8}>
+                      <Text style={{ fontSize: 12.5, fontWeight: "900", color: C.kit }}>{t("Düzenle")}</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+                {ayrinti && f.desc ? <Text style={{ fontSize: 12, color: C.faint, marginTop: 8 }}>{f.desc}</Text> : null}
+                <TouchableOpacity testID="onizle-ayrinti" onPress={() => setAyrinti((x) => !x)} accessibilityRole="button" accessibilityState={{ expanded: ayrinti }} style={{ alignItems: "center", paddingTop: 10 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: "800", color: C.faint }}>{ayrinti ? t("Daha az ▴") : t("Tüm ayrıntılar ▾")}</Text>
+                </TouchableOpacity>
+                {!erisimGoster && !editing ? (
+                  <Text style={{ fontSize: 12, color: C.faint, marginTop: 6, lineHeight: 17 }}>
+                    {rakip ? t("Yayınlanınca şehrindeki takım kaptanlarına bildirim gider.") : t("Yayınlanınca ilçendeki uygun oyunculara bildirim gider; grup sohbeti kurulur.")}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          );
+        })()}
 
       </ScrollView>
 
@@ -617,11 +719,11 @@ export default function CreateScreen({ user, onBack, onCreate, initial = null, p
             onPress={() => (!step1Ok ? revealMissing() : step === 2 && priceMiss ? setShowPrice(true) : setStep(step + 1))}
             accessibilityState={{ disabled: step === 1 ? !step1Ok : !valid }}
             style={[st.cta, { flex: 2, opacity: (step === 1 ? step1Ok : valid) ? 1 : 0.45 }]}>
-            <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>{step === 1 ? "Devam · kadro ve detaylar" : "Devam · özet"}</Text>
+            <Text style={{ color: C.pitchBtnText, fontWeight: "900", fontSize: 14 }}>{step === 1 ? "Devam · kadro ve detaylar" : "Devam · önizle"}</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : priceMiss ? (setStep(2), setShowPrice(true)) : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]} testID="create-save">
-            <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>
+          <TouchableOpacity disabled={step1Ok && !valid} onPress={() => (!step1Ok || isPastSlot(pickerDayISO(f.dateISO, f.time), f.time) ? revealMissing() : priceMiss ? (setStep(2), setShowPrice(true)) : submit())} style={[st.cta, { flex: 2, opacity: valid ? 1 : 0.45 }]} testID={editing ? "create-save" : "talep-yayinla"}>
+            <Text style={{ color: C.pitchBtnText, fontWeight: "900", fontSize: 14 }}>
               {editing ? "Değişiklikleri kaydet" : ekip ? "Seriyi aç ve daveti paylaş" : rakip ? "Rakip ilanını yayınla" : "Talebi yayınla"}
             </Text>
           </TouchableOpacity>
@@ -714,12 +816,16 @@ const mkSt = () => StyleSheet.create({
     position: "absolute", bottom: 0, left: 0, right: 0,
     backgroundColor: C.surface, borderTopWidth: 1, borderTopColor: C.line, padding: 14,
   },
-  cta: { backgroundColor: C.pitch, borderRadius: 14, alignItems: "center", paddingVertical: 14 },
+  cta: { backgroundColor: C.pitchBtn, borderRadius: 14, alignItems: "center", paddingVertical: 14 },
   ekipBox: { backgroundColor: C.pitchSoft, borderRadius: 14, padding: 12, marginBottom: 14 },
   steps: { flexDirection: "row", marginBottom: 16, backgroundColor: C.surface, borderRadius: 14, padding: 10, borderWidth: 1, borderColor: C.line },
   stepDot: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.line, alignItems: "center", justifyContent: "center" },
   stepOn: { backgroundColor: C.turf },
   summaryCard: { backgroundColor: C.surface, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: C.line },
+  ozetSatir: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.line },
+  bolum: { fontSize: 11.5, fontWeight: "900", letterSpacing: 0.8, color: C.turfText, marginBottom: 8 },
+  erisimKart: { backgroundColor: C.pitchSoft, borderRadius: 16, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: C.pitchSoft },
+  erisimCip: { borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, minHeight: 44, justifyContent: "center", backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },
   hizliRow: { flexDirection: "row", alignItems: "center", backgroundColor: C.surface, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: C.line },
   readonly: { backgroundColor: C.chalk, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   kindRow: { flexDirection: "row", gap: 8, marginBottom: 14 },

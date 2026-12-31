@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { C, onThemeChange } from "../theme";
-import { contactRules, DEFAULT_SETTINGS, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, buildMatchSummary, REPORT_REASONS, CONTENT_REPORT_REASONS, engelliSuz, memberFromOrg, openPositions, isPastEvent } from "../data";
+import { contactRules, DEFAULT_SETTINGS, buildShareText, buildInviteText, buildTeamInvite, extractIban, guestPlayers, buildMatchSummary, REPORT_REASONS, CONTENT_REPORT_REASONS, engelliSuz, memberFromOrg, openPositions, isPastEvent, onizlemeEv } from "../data";
 import { useDeepLink, bekleyenDavet, davetTemizle } from "../deeplink";
 import { copyText } from "../clipboard";
 import { pickPhoto } from "../avatar";
@@ -453,9 +453,14 @@ export default function LiveApp() {
     const p = await api.getProfile(uid);
     if (!p) throw new Error("Profil bulunamadı — kayıt tamamlanmamış olabilir");
     setMe(p);
-    setSettings({ contact: p.contact, notif: p.notif });
+    setSettings({ contact: p.contact, notif: p.notif, yuklenemedi: !!p.ayarYuklenemedi });
     return p;
   }, []);
+  // Ayarlar yüklenemediyse (me_hesap hatası) profili yeniden yükle; başarılıysa anahtarlar açılır
+  const ayarlariYenile = useCallback(async () => {
+    if (!meId) return false;
+    try { const p = await loadProfile(meId); return !p.ayarYuklenemedi; } catch { return false; }
+  }, [meId, loadProfile]);
 
   const refreshEvents = useCallback(async (p) => {
     const prof = p || me; if (!prof) return;
@@ -808,6 +813,8 @@ export default function LiveApp() {
       showToast(f.kind === "rakip" ? "Rakip ilanın yayında 🆚" : f.recurrence === "haftalik" ? "Haftalık seri yayında 🔁" : "Talebin yayında 🚀");
       setTimeout(askPush, 1500);
       if (f.preset === "ekip") { const ev = { id, title: f.title, date: `${f.dateISO} ${f.time}`, venue: f.venue, weekday: f.weekday, time: f.time }; setTimeout(() => Share.share({ message: buildTeamInvite(ev, me) }).catch(() => {}), 600); }
+      // "Önizle ve yayınla" → "WhatsApp'a at": ilan yayında olunca paylaşım menüsü (bağlantı ilan kimliğini taşır)
+      else if (f.paylas) { const ev = { ...onizlemeEv(f, me), id }; setTimeout(() => Share.share({ message: buildShareText(ev, me) }).catch(() => {}), 600); }
       if (f.kind === "rakip" && f.teamName) setMe((m) => ({ ...m, teamName: f.teamName }));
     } catch (e) { fail(e); }
     finally { creatingRef.current = false; }
@@ -929,7 +936,8 @@ export default function LiveApp() {
     try { await api.disputeAttendance(meId, eventId, ev && ev.org ? ev.org.id : null); setEvents((es) => es.map((e) => (e.id === eventId ? { ...e, disputed: true } : e))); showToast(t("İtirazın iletildi")); }
     catch (e) { fail(e); }
   };
-  const changeSettings = async (s) => { setSettings(s); try { await api.updateSettings(meId, s); } catch (e) { fail(e); } };
+  // Gizli alanlar okunamadıysa yazma yok: varsayılan değerler kayıtlı tercihlerin üzerine yazılmasın
+  const changeSettings = async (s) => { if (settings.yuklenemedi) return; setSettings(s); try { await api.updateSettings(meId, s); } catch (e) { fail(e); } };
   const changeAvatar = async (uri) => {
     try { const url = await api.uploadAvatar(meId, uri); setMe((m) => ({ ...m, avatar: url })); showToast(url ? "Fotoğrafın güncellendi 📸" : "Fotoğraf kaldırıldı"); }
     catch (e) { fail(e); }
@@ -1532,6 +1540,7 @@ export default function LiveApp() {
               <CreateScreen user={user} preset={view.preset || null} lastPrice={view.id ? null : lastOwnPrice(events)} initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => { slotRef.current = null; setView(view.id ? { name: "event", id: view.id } : { name: "root" }); }}
                 onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))} onAudience={(id) => api.eventUpdateAudience(id)}
+                onReach={view.id ? null : (f) => api.alarmErisim(f)}
                 onListVenues={(city, cat, q) => api.listVenues(city, cat, q)}
                 onAddVenue={(city, cat, name, lat, lng) => api.addVenue(meId, city, cat, name, lat, lng)} />
             </View>
@@ -1583,7 +1592,7 @@ export default function LiveApp() {
           {view.name === "settings" && (
             <View style={StyleSheet.absoluteFill}>
               <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setView({ name: "root" })} onDeleteAccount={deleteAccount} onDeleted={afterDelete} onDeletePreview={api.accountDeletionSummary}
-                blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang} bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari} onBildirimTekrar={pushYenile} onBildirimDeneme={bildirimDeneme}
+                blockedCount={blocked.length} onBlocked={() => setView({ name: "blocked" })} paymentDetails={paymentDetails} onSaveIban={saveIban} onTheme={saveTheme} onLang={saveLang} bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari} onBildirimTekrar={pushYenile} onBildirimDeneme={bildirimDeneme} onAyarTekrar={ayarlariYenile}
                 authEmail={emailState.email} pendingEmail={emailState.pending} onChangePassword={changePassword} onChangeEmail={changeEmail} onVerifyEmail={verifyEmail} />
             </View>
           )}
