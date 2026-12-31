@@ -3,6 +3,11 @@
 -- biri "Ben yönetirim / Ben çekerim" der → maça atanır, grup sohbetine eklenir, organizatöre bildirim.
 set search_path = public;
 
+-- Hesap türü/onay sütunları canlı şemada var; temiz kurulumda burada eklenir (varsa dokunulmaz) → bos-saat.sql
+-- ve gorev_al bunlara bakar. İstemci yazamaz: setup.sql users için yalnız sayılı sütunlara update izni verir.
+alter table public.users add column if not exists hesap_turu text;
+alter table public.users add column if not exists hesap_onay text;
+
 alter table public.events add column if not exists gorev_hakem boolean not null default false;
 alter table public.events add column if not exists gorev_medya boolean not null default false;
 alter table public.events add column if not exists hakem_id uuid references public.users(id) on delete set null;

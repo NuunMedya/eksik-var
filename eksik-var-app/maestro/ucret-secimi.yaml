@@ -1,0 +1,24 @@
+# Talep oluştur — ücret bilinçli seçilir (varsayılan 150₺ yok).
+# Ön koşul: "Eksik talebi aç" ekranında 1. adım (başlık, ilçe, saha, saat) doldurulmuş, 2. adıma geçilmiş olmalı.
+# Çalıştırma: maestro test maestro/ucret-secimi.yaml
+appId: com.nuunmedya.eksikvar
+---
+# Seçim yapılmadan Devam ilerletmez, eksik ipucu 'Ücret' der
+- tapOn:
+    id: "create-next"
+- assertVisible:
+    id: "missing-hint-2"
+- assertVisible:
+    id: "price-ucretsiz"
+# Kişi başı seçilip tutar yazılınca ilerler
+- tapOn:
+    id: "price-kisi"
+- tapOn:
+    id: "create-price"
+- inputText: "120"
+- hideKeyboard
+- tapOn:
+    id: "create-next"
+- assertVisible:
+    id: "summary-price"
+- assertVisible: "120₺/kişi"

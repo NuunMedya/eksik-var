@@ -1,0 +1,20 @@
+# Saha kartı (maç detayı) — saha, ücret ve 'Yol tarifi' kaydırmadan ilk ekranda.
+# Ön koşul: sahası belli, yaklaşan bir maçın detayı açık (oyuncu ya da organizatör).
+# Çalıştırma: maestro test maestro/saha-kart.yaml
+appId: com.nuunmedya.eksikvar
+---
+- assertVisible:
+    id: "serit-TARİH"
+- assertVisible:
+    id: "serit-FORMAT"
+- assertVisible:
+    id: "saha-kart"
+- assertVisible:
+    id: "saha-kart-ad"
+- assertVisible:
+    id: "saha-kart-ucret"
+# Kaydırmadan görünür ve dokunulabilir olmalı (harita uygulaması açılır)
+- assertVisible:
+    id: "saha-kart-yol"
+- tapOn:
+    id: "saha-kart-yol"

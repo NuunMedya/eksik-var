@@ -1,6 +1,6 @@
 -- ============================================================================
 -- EKSİK VAR · Supabase kurulumu (şema + güvenlik)
--- Sıra: 1) bu dosya  2) seed_iller.sql
+-- Sıra: KURULUM_SIRASI.txt (1) bu dosya 2) seed_iller.sql 3) seed_sahalar.sql 4) göçler, listedeki sırayla)
 -- Supabase SQL Editor'e yapıştırıp çalıştırın. Yeniden çalıştırılabilir
 -- olacak şekilde yazılmıştır (drop/create if exists).
 --
@@ -46,6 +46,35 @@ language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.blocks
                   where (blocker_id = a and blocked_id = b) or (blocker_id = b and blocked_id = a))
 $$;
+
+-- Ortak kadro: aynı maçın kadrosu (ya da biri organizatör, öteki kadroda) veya aynı takım (üye/sahip).
+-- 'Sadece kadromdakiler' (contact_scope='kadro') ayarı sunucuda bununla denetlenir (gizlilik-sunucu.sql).
+create or replace function public.ortak_kadro_mu(a uuid, b uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if a is null or b is null then return false; end if;
+  return exists (select 1 from public.participants p1 join public.participants p2 on p2.event_id = p1.event_id
+                  where p1.user_id = a and p2.user_id = b)
+      or exists (select 1 from public.events e join public.participants p on p.event_id = e.id
+                  where (e.organizer_id = a and p.user_id = b) or (e.organizer_id = b and p.user_id = a))
+      or exists (select 1 from public.teams t
+                  where (t.owner_id = a and exists (select 1 from public.team_members m where m.team_id = t.id and m.user_id = b))
+                     or (t.owner_id = b and exists (select 1 from public.team_members m where m.team_id = t.id and m.user_id = a))
+                     or (exists (select 1 from public.team_members m where m.team_id = t.id and m.user_id = a)
+                         and exists (select 1 from public.team_members m where m.team_id = t.id and m.user_id = b)));
+end $$;
+-- a, b'yi sohbete ekleyebilir / b'ye yazabilir mi: engel yok ve b herkese açık ya da ortak kadro var
+create or replace function public.iletisim_izinli(a uuid, b uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if a is null or b is null then return false; end if;
+  if a = b then return true; end if;
+  if public.engel_var(a, b) then return false; end if;
+  return coalesce((select contact_scope from public.users where id = b), 'herkes') <> 'kadro'
+      or public.ortak_kadro_mu(a, b);
+end $$;
+revoke all on function public.ortak_kadro_mu(uuid, uuid), public.iletisim_izinli(uuid, uuid) from public, anon;
+grant execute on function public.ortak_kadro_mu(uuid, uuid), public.iletisim_izinli(uuid, uuid) to authenticated;
 
 create or replace function public.uyesi_mi(p_conv bigint, p_user uuid) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -237,7 +266,8 @@ begin
   insert into public.conversations (type, name, created_by) values ('grup', trim(p_name), auth.uid()) returning id into v_id;
   insert into public.conversation_members (conversation_id, user_id, role) values (v_id, auth.uid(), 'yonetici');
   foreach v_u in array coalesce(p_members, '{}') loop
-    if v_u is not null and v_u <> auth.uid() then
+    -- engel ya da 'Sadece kadromdakiler' ayarı: eklenmez (istemci üyelikten eklenemeyenleri hesaplar)
+    if v_u is not null and v_u <> auth.uid() and public.iletisim_izinli(auth.uid(), v_u) then
       insert into public.conversation_members (conversation_id, user_id) values (v_id, v_u) on conflict do nothing;
     end if;
   end loop;
@@ -655,14 +685,18 @@ begin
   if new.attendance is distinct from old.attendance or new.payment_status is distinct from old.payment_status then
     if to_regprocedure('public.guven_hesapla(uuid)') is not null then
       execute 'select public.guven_hesapla($1)' using new.user_id;
-    elsif new.attendance is distinct from old.attendance then
-      update public.users u set
-        events_joined  = s.j, no_show_count = s.n,
-        reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
-      from (select count(*) filter (where attendance = 'katildi') j,
-                   count(*) filter (where attendance = 'gelmedi') n
-              from public.participants where user_id = new.user_id) s
-      where u.id = new.user_id;
+    else
+      -- Sessiz kalma: güven puanı bu durumda NULL kalır, profilde deneyimli oyuncu "Yeni" görünür.
+      raise warning 'guven_hesapla kurulu değil: guven_puani güncellenmedi (KURULUM_SIRASI.txt: guven-vitrini.sql, guven-duzelt.sql)';
+      if new.attendance is distinct from old.attendance then
+        update public.users u set
+          events_joined  = s.j, no_show_count = s.n,
+          reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
+        from (select count(*) filter (where attendance = 'katildi') j,
+                     count(*) filter (where attendance = 'gelmedi') n
+                from public.participants where user_id = new.user_id) s
+        where u.id = new.user_id;
+      end if;
     end if;
   end if;
   return new;
@@ -686,6 +720,14 @@ begin
     select user_id into v_other from public.conversation_members
      where conversation_id = c.id and user_id <> new.sender_id limit 1;
     if v_other is not null and public.engel_var(new.sender_id, v_other) then perform public.hata('engellendi'); end if;
+  elsif c.event_id is null and c.series_id is null and (to_jsonb(c) ->> 'team_id') is null then
+    -- kişilerin kurduğu grup: gönderen, gruptaki herhangi bir üyece engellendiyse yazamaz
+    -- (maç/seri/takım grupları organizatör düzenidir; orada engel mesajı durdurmaz)
+    if exists (select 1 from public.conversation_members m join public.blocks b
+                 on b.blocker_id = m.user_id and b.blocked_id = new.sender_id
+                where m.conversation_id = c.id) then
+      perform public.hata('engellendi');
+    end if;
   end if;
   if (select count(*) from public.messages
        where sender_id = new.sender_id and created_at > now() - interval '1 minute') >= 20 then
@@ -815,7 +857,7 @@ create view public.v_event_position_fill as
     from public.participants where position is not null group by event_id, position;
 
 drop view if exists public.v_event_waitlist_count;
-create view public.v_event_waitlist_count with (security_invoker = true) as
+create view public.v_event_waitlist_count with (security_invoker = false) as   -- yalnız sayı; kişi yok (gizlilik-sunucu.sql)
   select event_id, count(*)::int as waiting from public.waitlist group by event_id;
 
 -- Ödeme alanları tablodan okunamaz (sütun izni yok); yalnız bu görünümden, organizatöre
@@ -1368,7 +1410,7 @@ create policy p_cm_insert on public.conversation_members for insert to authentic
   with check (exists (select 1 from public.conversations c
                        where c.id = conversation_id and c.type = 'birebir'
                          and c.created_by = auth.uid()
-                         and not public.engel_var(auth.uid(), user_id)));
+                         and public.iletisim_izinli(auth.uid(), user_id)));   -- engel + 'Sadece kadromdakiler'
 drop policy if exists p_cm_update on public.conversation_members;
 create policy p_cm_update on public.conversation_members for update to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
@@ -1438,7 +1480,23 @@ create policy p_ratings_insert on public.ratings for insert to authenticated
 
 -- yedek listesi
 drop policy if exists p_wait_read on public.waitlist;
-create policy p_wait_read on public.waitlist for select to authenticated using (true);
+create policy p_wait_read on public.waitlist for select to authenticated
+  using (user_id = auth.uid() or public.organizatoru_mu(event_id, auth.uid()));
+-- Kartlardaki yedek sayısı herkese: görünüm sahibinin yetkisiyle sayar (kişi bilgisi yok)
+alter view public.v_event_waitlist_count set (security_invoker = false);
+-- Oyuncunun kendi yedek sırası (p_event boşsa bütün yedek kayıtları): sira = kayıt sırası, toplam = listedeki kişi
+create or replace function public.my_waitlist_rank(p_event uuid default null)
+returns table (event_id uuid, sira int, toplam int)
+language sql stable security definer set search_path = public as $$
+  select w.event_id,
+         (select count(*)::int from public.waitlist x where x.event_id = w.event_id
+           and (x.created_at, x.user_id) <= (w.created_at, w.user_id)),
+         (select count(*)::int from public.waitlist x where x.event_id = w.event_id)
+    from public.waitlist w
+   where w.user_id = auth.uid() and (p_event is null or w.event_id = p_event)
+$$;
+revoke all on function public.my_waitlist_rank(uuid) from public, anon;
+grant execute on function public.my_waitlist_rank(uuid) to authenticated;
 drop policy if exists p_wait_insert on public.waitlist;
 create policy p_wait_insert on public.waitlist for insert to authenticated with check (user_id = auth.uid());
 drop policy if exists p_wait_delete on public.waitlist;
@@ -1836,18 +1894,43 @@ drop policy if exists p_of_read on public.offers;
 create policy p_of_read on public.offers for select to authenticated
   using (from_user = auth.uid() or to_user = auth.uid());
 drop policy if exists p_of_ins on public.offers;
-create policy p_of_ins on public.offers for insert to authenticated with check (from_user = auth.uid());
+-- Teklif koruması (teklif-koruma.sql ile aynı): takım daveti yalnız takım sahibinden, kulüp başvurusu yalnız
+-- takım sahibine; oyuncu teklifinde takım yok; engelli kişiler arasında teklif yok; yeni teklif hep 'bekliyor'.
+create policy p_of_ins on public.offers for insert to authenticated with check (
+  from_user = auth.uid()
+  and status = 'bekliyor' and decided_at is null
+  and not public.engel_var(from_user, to_user)
+  and case kind
+        when 'takim'  then team_id is not null and exists (select 1 from public.teams t where t.id = team_id and t.owner_id = auth.uid())
+        when 'kulup'  then team_id is not null and exists (select 1 from public.teams t where t.id = team_id and t.owner_id = to_user)
+        when 'oyuncu' then team_id is null
+        else false
+      end);
 drop policy if exists p_of_upd on public.offers;
 create policy p_of_upd on public.offers for update to authenticated
-  using (to_user = auth.uid() or from_user = auth.uid());
-grant select, insert, update on public.offers to authenticated;
+  using (to_user = auth.uid() or from_user = auth.uid())
+  with check (to_user = auth.uid() or from_user = auth.uid());
+revoke update on public.offers from authenticated;
+grant select, insert on public.offers to authenticated;
+grant update (status) on public.offers to authenticated;   -- yalnız karar; kind/team_id/taraflar değişmez
 
 create or replace function public.offer_karari() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if old.status <> 'bekliyor' then raise exception 'teklif_kapali'; end if;
+  -- teklifin kimliği değişmez (sütun yetkisi yalnız status'a açık; bu satır yönetici/eski kurulum için de korur)
+  if (new.kind, new.team_id, new.from_user, new.to_user, new.created_at)
+     is distinct from (old.kind, old.team_id, old.from_user, old.to_user, old.created_at) then
+    raise exception 'yetki_yok';
+  end if;
   if new.status in ('kabul','ret') and auth.uid() <> old.to_user then raise exception 'yetki_yok'; end if;
   if new.status = 'iptal' and auth.uid() <> old.from_user then raise exception 'yetki_yok'; end if;
+  -- kabul anında takım sahipliği yeniden denetlenir (kural öncesi yazılmış ya da sahibi değişmiş teklifler)
+  if new.status = 'kabul' and new.kind in ('takim','kulup') and not exists (
+       select 1 from public.teams t where t.id = new.team_id
+          and t.owner_id = case when new.kind = 'takim' then new.from_user else new.to_user end) then
+    raise exception 'yetki_yok';
+  end if;
   new.decided_at := now();
   if new.status = 'kabul' and new.team_id is not null and new.kind in ('takim','kulup') then
     insert into public.team_members (team_id, user_id)
@@ -2259,4 +2342,193 @@ begin
   end if;
 end $$;
 
--- Bitti. Sıradaki adımlar: seed_iller.sql, ardından chat-gizli.sql (chat kovası okuma kuralı)
+-- ---------------------------------------------------------------------------
+-- Maç günü durumu + 2 saat önce hatırlatma (aynısı mac-gunu.sql)
+-- ---------------------------------------------------------------------------
+-- 1) Sütunlar ------------------------------------------------------------------------------------------
+alter table public.participants add column if not exists gun_durumu text;
+alter table public.participants add column if not exists gun_gecikme_dk smallint;
+alter table public.participants add column if not exists gun_durumu_at timestamptz;
+alter table public.participants add column if not exists gun_yerine_acildi boolean not null default false;
+alter table public.participants drop constraint if exists participants_gun_durumu_chk;
+alter table public.participants add constraint participants_gun_durumu_chk
+  check (gun_durumu is null or gun_durumu in ('geliyor','gec','gelemiyor'));
+alter table public.participants drop constraint if exists participants_gun_gecikme_chk;
+alter table public.participants add constraint participants_gun_gecikme_chk
+  check (gun_gecikme_dk is null or gun_gecikme_dk between 5 and 120);
+-- okuma: kadro ve organizatör (p_part_read kuralı aynen geçerli); yazma yalnız RPC'den
+grant select (gun_durumu, gun_gecikme_dk, gun_durumu_at, gun_yerine_acildi) on public.participants to authenticated;
+
+alter table public.events add column if not exists reminded_at timestamptz;
+alter table public.events add column if not exists attendance_reminded_at timestamptz;
+
+-- 2) Oyuncu: maç günü durumu -----------------------------------------------------------------------------
+create or replace function public.set_match_day_status(p_event uuid, p_durum text, p_gecikme int default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); e record; v_onceki text; v_ad text; v_eksik int; v_dk int;
+begin
+  if v_uid is null then perform public.hata('yetki_yok'); end if;
+  if p_durum is null or p_durum not in ('geliyor','gec','gelemiyor') then perform public.hata('gecersiz'); end if;
+  select id, organizer_id, title, event_date, status into e from public.events where id = p_event;
+  if not found then perform public.hata('bulunamadi'); end if;
+  select gun_durumu into v_onceki from public.participants where event_id = p_event and user_id = v_uid for update;
+  if not found then perform public.hata('yetki_yok'); end if;           -- yalnız kadrodaki kişi
+  if e.status not in ('acik','doldu') then perform public.hata('kapali_ilan'); end if;
+  if now() < e.event_date - interval '6 hours' then perform public.hata('gun_erken'); end if;
+  if now() > e.event_date then perform public.hata('gun_gecti'); end if;
+  v_dk := case when p_durum = 'gec' then greatest(5, least(coalesce(p_gecikme, 10), 120)) end;
+
+  update public.participants set gun_durumu = p_durum, gun_gecikme_dk = v_dk, gun_durumu_at = now()
+   where event_id = p_event and user_id = v_uid;
+
+  -- organizatöre yalnız 'gelemiyor'a GEÇİŞTE bir kez haber (aynı cevabı tekrarlamak yeni bildirim üretmez)
+  if p_durum = 'gelemiyor' and v_onceki is distinct from 'gelemiyor' and e.organizer_id is distinct from v_uid then
+    select split_part(coalesce(nullif(trim(full_name), ''), 'Bir oyuncu'), ' ', 1) into v_ad from public.users where id = v_uid;
+    select count(*) into v_eksik from public.participants where event_id = p_event and gun_durumu = 'gelemiyor';
+    insert into public.notifications (user_id, type, title, body, data)
+    values (e.organizer_id, 'gun_durumu',
+            '✕ ' || coalesce(v_ad, 'Bir oyuncu') || ' gelemiyor · ' || v_eksik || ' kişi eksik',
+            left(e.title, 40) || ' · ' || public.tr_saat(e.event_date, 'HH24:MI') || ' — yerine birini bulmak için dokun',
+            jsonb_build_object('eventId', p_event, 'event_id', p_event, 'user_id', v_uid, 'durum', 'gelemiyor'));
+  end if;
+  return jsonb_build_object('durum', p_durum, 'gecikme', v_dk);
+end $$;
+
+-- 3) Eksik alarmı (yeniden yayın) — eksik-alarmi.sql'deki eşleşme kuralıyla aynı; kadrodakiler ve hariç tutulan atlanır
+create or replace function public.eksik_alarm_yay(p_event uuid, p_haric uuid default null)
+returns int language plpgsql security definer set search_path = public as $$
+declare e record; yerel timestamptz; gun int; saat int; ilce text; il text; n int := 0;
+begin
+  -- eksik-alarmi.sql kurulmamışsa (alarm tercih sütunları yok) sessizce 0 döner; eksik sayısı yine artmıştır
+  if to_regprocedure('public.trg_event_alarm()') is null then return 0; end if;
+  -- iç yardımcı: istemci yetkisi kaldırıldı; yetki yeniden verilse bile yalnız sistem (cron) ya da maçın organizatörü
+  if auth.uid() is not null and not coalesce(public.organizatoru_mu(p_event, auth.uid()), false) then perform public.hata('yetki_yok'); end if;
+  select * into e from public.events where id = p_event;
+  if not found or e.kind is distinct from 'oyuncu' or e.status <> 'acik' or coalesce(e.needed_count, 0) <= coalesce(e.filled_count, 0) then
+    return 0;
+  end if;
+  yerel := e.event_date at time zone 'Europe/Istanbul';
+  gun := extract(dow from yerel)::int; saat := extract(hour from yerel)::int;
+  select d.name into ilce from public.districts d where d.id = e.district_id;
+  select c.name into il from public.cities c where c.id = e.city_id;
+  insert into public.notifications (user_id, type, title, body, data)
+  select u.id, 'alarm',
+         '⚡ Son dakika eksik · ' || coalesce(ilce, il, ''),
+         to_char(yerel, 'DD Mon HH24:MI') || ' · ' || (e.needed_count - e.filled_count) || ' eksik' ||
+           case when coalesce(e.price_per_person, 0) > 0 then ' · ' || e.price_per_person::int || '₺' else ' · ücretsiz' end ||
+           ' · ' || left(e.title, 40),
+         jsonb_build_object('eventId', e.id, 'alarm', true)
+    from public.users u
+   where u.id <> e.organizer_id
+     and u.id is distinct from p_haric
+     and not exists (select 1 from public.participants p where p.event_id = e.id and p.user_id = u.id)
+     and u.status = 'aktif'
+     and u.notif_yakin
+     and u.push_token is not null
+     and u.city_id = e.city_id
+     and (u.alarm_tum_il or u.district_id is null or e.district_id is null or u.district_id = e.district_id)
+     and (u.fav_cats = '[]'::jsonb or u.fav_cats @> to_jsonb(e.category_id))
+     and gun = any(u.alarm_gunler)
+     and saat >= u.alarm_saat_bas and saat < u.alarm_saat_bit
+     and (   -- eksik-alarmi.sql ile aynı mevki eşleşmesi: yalnız aranan mevkiye uyan (ya da mevki seçmemiş) oyuncu
+       coalesce(e.needed_positions, '{}'::jsonb) = '{}'::jsonb
+       or u.positions = '[]'::jsonb
+       or exists (select 1 from jsonb_object_keys(e.needed_positions) k where u.positions ? k)
+     )
+     and (select count(*) from public.notifications nn where nn.user_id = u.id and nn.type = 'alarm' and nn.created_at >= now() - interval '24 hours') < 2
+     and not exists (select 1 from public.blocks b where (b.blocker_id = u.id and b.blocked_id = e.organizer_id) or (b.blocker_id = e.organizer_id and b.blocked_id = u.id))
+   order by (u.district_id = e.district_id) desc, u.reliability_pct desc nulls last
+   limit 300;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+-- 4) Organizatör: 'gelemiyor' diyenin yerine ilanı aç -------------------------------------------------------
+create or replace function public.yerine_birini_bul(p_event uuid, p_user uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); e record; p record; v_mevki jsonb; v_alarm int := 0;
+begin
+  if v_uid is null or not coalesce(public.organizatoru_mu(p_event, v_uid), false) then perform public.hata('yetki_yok'); end if;
+  select * into e from public.events where id = p_event for update;
+  if not found then perform public.hata('bulunamadi'); end if;
+  if e.status not in ('acik','doldu') or e.event_date < now() then perform public.hata('kapali_ilan'); end if;
+  select * into p from public.participants where event_id = p_event and user_id = p_user for update;
+  if not found or p.gun_durumu is distinct from 'gelemiyor' then perform public.hata('gecersiz'); end if;
+  if p.gun_yerine_acildi then
+    return jsonb_build_object('needed', e.needed_count, 'alarm', 0, 'zaten', true);
+  end if;
+  if e.needed_count + 1 >= e.total_capacity or e.needed_count + 1 > 29 then perform public.hata('yerine_acilamaz'); end if;
+
+  v_mevki := coalesce(e.needed_positions, '{}'::jsonb);
+  if p.position is not null and v_mevki <> '{}'::jsonb then
+    v_mevki := v_mevki || jsonb_build_object(p.position, coalesce((v_mevki ->> p.position)::int, 0) + 1);
+  end if;
+  update public.events
+     set needed_count = needed_count + 1,
+         needed_positions = v_mevki,
+         status = case when filled_count >= needed_count + 1 then 'doldu' else 'acik' end
+   where id = p_event;
+  update public.participants set gun_yerine_acildi = true where event_id = p_event and user_id = p_user;
+  v_alarm := public.eksik_alarm_yay(p_event, p_user);
+  return jsonb_build_object('needed', e.needed_count + 1, 'alarm', v_alarm, 'zaten', false);
+end $$;
+
+-- 5) 2 saat önce hatırlatma + yoklama hatırlatması (cron) -------------------------------------------------
+create or replace function public.send_event_reminders() returns int
+language plpgsql security definer set search_path = public as $$
+declare e record; n int := 0; v_govde text;
+begin
+  for e in select id, organizer_id, title, venue_name, event_date from public.events
+            where status in ('acik','doldu') and reminded_at is null
+              and event_date between now() + interval '90 minutes' and now() + interval '3 hours'
+            for update skip locked loop
+    v_govde := left(e.title, 40) || case when coalesce(e.venue_name, '') <> '' then ' · ' || e.venue_name else '' end
+               || ' · ' || public.tr_saat(e.event_date, 'HH24:MI');
+    insert into public.notifications (user_id, type, title, body, data)
+    values (e.organizer_id, 'hatirlatma', 'Maç 2 saat sonra', v_govde, jsonb_build_object('eventId', e.id, 'event_id', e.id));
+    insert into public.notifications (user_id, type, title, body, data)
+    select p.user_id, 'hatirlatma', 'Maç 2 saat sonra · geliyor musun?', v_govde,
+           jsonb_build_object('eventId', e.id, 'event_id', e.id, 'kategori', 'mac_gunu')
+      from public.participants p
+     where p.event_id = e.id and p.user_id <> e.organizer_id and p.gun_durumu is distinct from 'gelemiyor';
+    update public.events set reminded_at = now() where id = e.id;
+    n := n + 1;
+  end loop;
+  for e in select id, organizer_id, title from public.events
+            where status in ('acik','doldu') and attendance_reminded_at is null
+              and event_date < now() - interval '3 hours' and event_date > now() - interval '48 hours'
+            for update skip locked loop
+    insert into public.notifications (user_id, type, title, body, data)
+    values (e.organizer_id, 'yoklama', 'Yoklama bekliyor', left(e.title, 40) || ' oynandı — gelmeyenleri işaretle, maçı tamamla',
+            jsonb_build_object('eventId', e.id, 'event_id', e.id));
+    update public.events set attendance_reminded_at = now() where id = e.id;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- Göç anı: geçmişteki maçlara toplu "Yoklama bekliyor" yağmasın (yalnız bundan sonra oynananlar)
+update public.events set attendance_reminded_at = now()
+ where attendance_reminded_at is null and event_date < now() - interval '3 hours';
+
+grant execute on function public.set_match_day_status(uuid, text, int), public.yerine_birini_bul(uuid, uuid) to authenticated;
+revoke execute on function public.set_match_day_status(uuid, text, int), public.yerine_birini_bul(uuid, uuid) from public, anon;
+revoke execute on function public.eksik_alarm_yay(uuid, uuid), public.send_event_reminders() from public, anon, authenticated;
+
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('eksikvar-hatirlatma', '15 * * * *', 'select public.send_event_reminders()');
+  else
+    raise warning 'pg_cron kurulu değil: maç hatırlatmaları GİTMEZ. Supabase → Database → Extensions → pg_cron''u açıp bu dosyayı yeniden çalıştırın (kontrol: select * from cron.job where jobname = ''eksikvar-hatirlatma'').';
+  end if;
+end $$;
+
+-- Kurulum sırası: bu dosya tek başına yetmez. Göçlerin tamamı ve sırası KURULUM_SIRASI.txt'te
+-- (yerelde: bash kur.sh --yerel <veritabani>; canlıda: önce envanter.sql ile eksikleri bulun).
+do $$ begin
+  if to_regprocedure('public.guven_hesapla(uuid)') is null or to_regprocedure('public.kisa_ad(text)') is null
+     or to_regprocedure('public.public_event(uuid)') is null then
+    raise warning 'Kurulum eksik: guven_hesapla / kisa_ad / public_event yok. KURULUM_SIRASI.txt''e göre sonraki göçleri çalıştırın.';
+  end if;
+end $$;
+-- Bitti.

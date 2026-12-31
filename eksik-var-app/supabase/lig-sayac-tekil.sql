@@ -13,6 +13,13 @@
 --   · Eski (şişik) sayıları olan ilanlara tekil_sayim_baslangic yazılır; panel "yeni sayım şu tarihten beri" der.
 set search_path = public;
 
+-- Ön koşul (KURULUM_SIRASI.txt): eksikse hiçbir şey yazmadan durur.
+do $$ begin
+  if to_regclass('public.lig_ilanlari') is null then
+    raise exception 'Önce lig-vitrini.sql çalıştırın (lig_ilanlari yok)';
+  end if;
+end $$;
+
 create table if not exists public.lig_etkilesim (
   lig_id     uuid not null references public.lig_ilanlari(id) on delete cascade,
   user_id    uuid not null references auth.users(id) on delete cascade,

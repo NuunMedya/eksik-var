@@ -25,8 +25,8 @@ import { OfferSheet } from "../screens/sheets";
 import { Alert } from "react-native";
 import * as api from "./api";
 import { DEFAULT_SPONSORS } from "../sponsors";
-import { cloneForRepeat, CATEGORIES, POSITIONS, GUNLER, LEVELS } from "../data";
-import { yanitDurumu, bildirimOlayi } from "../bildirim";
+import { cloneForRepeat, CATEGORIES, lastOwnPrice, POSITIONS, GUNLER, LEVELS } from "../data";
+import { yanitDurumu, bildirimOlayi, macGunuHatirlatma } from "../bildirim";
 import * as ImagePicker from "expo-image-picker";
 import { ilceleri } from "../trIlIlce";
 import PostComposer from "../screens/PostComposer";
@@ -48,7 +48,8 @@ import CommentsSheet from "../screens/CommentsSheet";
 import NewChatModal from "../screens/NewChatModal";
 import VolleyScreen from "../screens/VolleyScreen";
 import TennisScreen from "../screens/TennisScreen";
-import { registerForPush, onNotificationTap, denemeBildirimi } from "../push";
+import { registerForPush, onNotificationTap, denemeBildirimi, bildirimKategorileriniKur } from "../push";
+import { eylemDurumu, orgGunKartiAcik } from "../macGunu";
 import { kartDurumu } from "../bildirimIzni";
 import AuthScreen from "../screens/AuthScreen";
 import HomeScreen from "../screens/HomeScreen";
@@ -109,7 +110,12 @@ const HATA_MESAJI = {
   gecersiz_dekont:      "Dekont yüklenemedi, fotoğrafı yeniden seçip tekrar dene",
   misafir_yetki_yok:    "Bu maça yalnız organizatör misafir ekleyebilir",
   basvuru_geri_cekilemez: "Bu başvuru artık geri çekilemez",
+  gun_erken:            "Maç günü durumu maçtan 6 saat önce açılır",
+  gun_gecti:            "Maç saati geçti — durum değiştirilemez",
+  yerine_acilamaz:      "Kapasite dolu — eksik sayısı artırılamaz",
   BASVURU_YOK:          "Başvurun bulunamadı",
+  teklif_takim_yetki:   "Bu takım adına teklif gönderemezsin",
+  iletisim_kapali:      "Bu kişi gizlilik ayarı nedeniyle yalnızca kadrosundakilerden mesaj alıyor",
 };
 
 // Ağ hatası mı? (fetch düştü / zaman aşımı) — sunucu hatalarından ayrı gösterilir
@@ -520,7 +526,7 @@ export default function LiveApp() {
           const next = cs.slice(); next.splice(idx, 1); return [updated, ...next];
         });
       },
-      onChange: async (what) => {
+      onChange: async (what, p) => {
         const { refreshChats, refreshEvents, refreshPosts, refreshOffers } = canliRef.current;
         if (what === "posts") { refreshPosts(); return; }
         if (what === "offers") { refreshOffers(); try { setNotifs(await api.listNotifications()); } catch { /* sessiz */ } return; }
@@ -528,7 +534,11 @@ export default function LiveApp() {
         try {
           if (what === "applications") { const a = await refreshApps(); await Promise.all([refreshEvents(), refreshChats(undefined, a)]); }
           else if (what === "events") await refreshEvents();
-          else if (what === "notifications") setNotifs(await api.listNotifications());
+          else if (what === "notifications") {
+            setNotifs(await api.listNotifications());
+            // "Ali gelemiyor": organizatörün açık maç günü kartı hemen güncellensin (participants yayında değil)
+            if (p && p.new && p.new.type === "gun_durumu") await refreshEvents();
+          }
         } catch { /* sessiz */ }
       },
     });
@@ -574,12 +584,17 @@ export default function LiveApp() {
     // Kullanıcı Ayarlar'dan dönünce izin yeniden okunur; kart kendiliğinden yeşile döner ve belirteç kaydedilir
     const sub = AppState.addEventListener("change", (s) => { if (s === "active") pushYenile(); });
     const off = onNotificationTap((data) => setPushTap({ ...data, t: Date.now() }));
+    bildirimKategorileriniKur();   // "Geliyorum / Gelemiyorum" düğmeleri (maç günü hatırlatması)
     return () => { sub.remove(); off(); };
   }, [meId]);
   const bildirimDurumu = kartDurumu(pushIzin);
   useEffect(() => { if (!pushIzin.yukleniyor) olay("bildirim_durumu", { durum: bildirimDurumu }); }, [bildirimDurumu]);
   useEffect(() => {
     if (!pushTap || !meId) return;
+    // Maç günü hatırlatmasındaki düğme: cevabı gönder, maçı aç (gönderim hatası toast'la görünür)
+    const durum = pushTap._eylem ? eylemDurumu(pushTap._eylem) : null;
+    const evId = pushTap.event_id || pushTap.eventId;
+    if (durum && evId) gunDurumuYaz(evId, durum).catch(() => {});
     openNotif({ id: "push", type: pushTap.type, data: pushTap });
     setPushTap(null);
   }, [pushTap, meId, chats, events]);  
@@ -643,36 +658,39 @@ export default function LiveApp() {
 
   /* ---------- akışlar ---------- */
   const applyingRef = useRef(false);          // çift dokunuş kilidi (başvuru)
+  // Dönüş (ApplySheet için): "ok" | "ag" (bağlantı koptu — sayfa açık, not korunur) | "dolu" (son yer gitti — sayfa
+  // yedek düğmesi gösterir) | "hata" (toast gösterildi, sayfa açık) | "mesgul" (önceki istek sürüyor)
   const applyToEvent = async (ev, note, position = null) => {
-    if (applyingRef.current) return;
+    if (applyingRef.current) return "mesgul";
     applyingRef.current = true;
     try {
       const r = await api.applyToEvent(meId, ev.id, note, position);
       olay("basvuru", { brans: ev.cat, mevki: position || null, ucretli: ev.price > 0, hizli: r.status === "onaylandi" });
       if (r.status === "onaylandi") {          // hızlı katılım: sunucu onaysız kadroya aldı (supabase/hizli-katilim.sql)
-        const a = await refreshApps();
-        await Promise.all([refreshEvents(), refreshChats(undefined, a)]);
+        const a = await refreshApps().catch(() => null);
+        await Promise.all([refreshEvents(), refreshChats(undefined, a || undefined)]).catch(() => {});
         setView({ name: "event", id: ev.id });
         showToast(t("Kadrodasın 🎉 · yerin kesin"));
         setTimeout(askPush, 1200);
-        return;
+        return "ok";
       }
-      const a = await refreshApps();
-      await refreshChats(undefined, a);
+      // Başvuru sunucuya yazıldı: liste yenilemesi düşse bile sayfa kapanır (aksi hâlde tekrar denemek çift başvuru olur)
+      const a = await refreshApps().catch(() => null);
+      await refreshChats(undefined, a || undefined).catch(() => {});
       // Maç ekranında kal: "Başvuru durumu" kartı güncellenir; sohbet kartın içinden ikincil bağlantı
       setView({ name: "event", id: ev.id });
       showToast(t("Başvurun iletildi 👋"));
+      return "ok";
     } catch (e) {
       const m = String((e && e.message) || e).trim();
-      if (m === "kadro_dolu" && ev.kind !== "rakip") {   // son yer az önce gitti → yedek önerisi
+      if (m === "kadro_dolu" && ev.kind !== "rakip") {   // son yer az önce gitti → sayfada yedek önerisi
         hata(e);
-        setView({ name: "event", id: ev.id });
         await refreshEvents().catch(() => {});
-        Alert.alert(t("Bu maç az önce doldu"), t("Yedek listesine girersen yer açılınca ilk sana teklif gider."), [
-          { text: t("Vazgeç"), style: "cancel" },
-          { text: t("Yedek ol"), onPress: () => setWaitEvent(ev) },
-        ]);
-      } else fail(e);
+        return "dolu";
+      }
+      if (agHatasi(e)) { hata(e); return "ag"; }         // sayfa içinde "Bağlantı koptu — notun duruyor" gösterilir
+      fail(e);
+      return "hata";
     }
     finally { applyingRef.current = false; }
   };
@@ -1117,6 +1135,11 @@ export default function LiveApp() {
     if ((n.type === "gorev" || n.type === "bos_saat") && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
     if (n.type === "puanlama" && evId) { setTab("home"); setView({ name: "rate", id: evId }); return; }
     if (n.type === "seri_acilamadi") { seriAc(n); return; }
+    if (n.type === "gun_durumu" && evId) {
+      // önbellekteki maç eski olabilir: durumu tazeleyip aç ("Yerine birini bul" düğmesi görünsün)
+      refreshEvents().catch(() => {}).finally(() => { setTab("home"); setView({ name: "event", id: evId }); });
+      return;
+    }
     if (chId && chats.some((c) => c.id === chId)) { openChat(chId); return; }
     if (evId && events.some((e) => e.id === evId)) { setTab("home"); setView({ name: "event", id: evId }); return; }
     setView({ name: "root" });
@@ -1135,11 +1158,38 @@ export default function LiveApp() {
     if (n.type === "varmisin") { const av = ev ? availabilityFor(ev) : null; return yanitDurumu(n, { ev, myAnswer: av ? av.myAnswer : null, pollClosed: !!(av && av.pollClosed) }); }
     return yanitDurumu(n, { ev, app: inviteAppFor(n) });
   };
+  // Organizatör maç günü kartına bakarken geliyor / geç bildirimleri bildirim üretmez: açılışta ve 60 sn'de bir tazele
+  const gunKartiAcikId = view.name === "event" && events.some((e) => e.id === view.id && e.gunDestek && orgGunKartiAcik(e)) ? view.id : null;
+  useEffect(() => {
+    if (!gunKartiAcikId) return undefined;
+    refreshEvents().catch(() => {});
+    const id = setInterval(() => { refreshEvents().catch(() => {}); }, 60000);
+    return () => clearInterval(id);
+  }, [gunKartiAcikId]);
+  // Maç günü durumu (supabase/mac-gunu.sql): oyuncu cevabı ve organizatörün "Yerine birini bul"u
+  const gunDurumuYaz = async (evId, durum, gecikme = null) => {
+    try {
+      await api.setMatchDayStatus(evId, durum, gecikme);
+      await refreshEvents();
+      showToast(durum === "gelemiyor" ? t("Organizatöre haber verildi — teşekkürler, yerine biri aranabilir")
+        : durum === "gec" ? t("Geç kalacağın organizatöre iletildi ⏱") : t("Geliyorum olarak işaretlendin ✓"));
+    } catch (e) { fail(e); throw e; }
+  };
+  const yerineBirini = async (evId, kisi) => {
+    try {
+      const r = await api.findReplacement(evId, kisi.id);
+      await refreshEvents();
+      showToast(r.zaten ? t("Bu oyuncu için ilan zaten açıldı")
+        : r.alarm > 0 ? t("Eksik 1 arttı · yakındaki {p0} oyuncuya alarm gitti ⚡", { p0: r.alarm }) : t("Eksik 1 arttı · ilan yeniden açık"));
+    } catch (e) { fail(e); throw e; }
+  };
   const respondNotif = async (n, answer) => {
     setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
     if (n.dbId) api.markNotifRead(n.dbId);
     try {
-      if (n.type === "varmisin") {
+      if (macGunuHatirlatma(n)) {
+        await gunDurumuYaz(bildirimOlayi(n), answer === "varim" ? "geliyor" : "gelemiyor");
+      } else if (n.type === "varmisin") {
         const ev = events.find((e) => e.id === bildirimOlayi(n)); const av = ev ? availabilityFor(ev) : null;
         const pollId = (n.data && n.data.poll_id) || (av && av.pollId);
         if (!pollId) throw new Error("Anket bulunamadı");
@@ -1175,7 +1225,7 @@ export default function LiveApp() {
     setTab("home");
     setView({ name: "create", initial: {
       title: "", cat: s.cat, city: s.city || me.city, district: s.district || "", venue: s.venue, dateISO: s.dateISO, weekday: s.weekday, time: s.time,
-      capacity: 14, needed: 2, price: s.toplam > 0 ? Math.ceil(s.toplam / 14) : 0, totalCost: s.toplam > 0 ? s.toplam : null, level: "Farketmez",
+      capacity: 14, needed: 2, price: s.toplam > 0 ? Math.ceil(s.toplam / 14) : null, totalCost: s.toplam > 0 ? s.toplam : null, level: "Farketmez",
       desc: s.not ? `Saha notu: ${s.not}` : "", kind: "oyuncu", recurrence: "yok",
     }, repeat: true });
     showToast(t("Saha, saat ve ücret dolu geldi — eksik sayısını yaz, yayınla"));
@@ -1359,6 +1409,7 @@ export default function LiveApp() {
                 checkinCode={checkinCodes[activeEvent.id] || null} onOpenCode={openCode} onCheckInWithCode={checkInWithCode}
                 onJoinWaitlist={(id) => setWaitEvent(events.find((e) => e.id === id) || null)} onLeaveWaitlist={leaveWaitlist}
                 onConfirmJoin={(appId) => confirmJoin(appId, { inline: true })} onWithdraw={(ev2) => withdrawApp(ev2)}
+                onSetGunDurumu={gunDurumuYaz} onYerineBul={yerineBirini}
                 onSwapToWaitlist={(ev2) => withdrawApp(ev2, { baslik: "Yer doldu", mesaj: "Başvurun geri çekilip yedek listesine yazılacaksın. Yer açılınca 2 saatlik onay teklifi gelir.", dugme: "Yedek ol", sonra: () => setWaitEvent(ev2) })}
                 similarEvents={benzerMaclar(activeEvent, events)} onSimilar={(ev2) => {
                   // İlçe varsa Arama ilçe + branşla açılır; ilçesiz maçta şehir adı metin aramasında eşleşmez → şehrin maç akışı (Ana sayfa)
@@ -1372,7 +1423,7 @@ export default function LiveApp() {
           )}
           {view.name === "create" && (
             <View style={StyleSheet.absoluteFill}>
-              <CreateScreen user={user} preset={view.preset || null} initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
+              <CreateScreen user={user} preset={view.preset || null} lastPrice={view.id ? null : lastOwnPrice(events)} initial={view.id ? events.find((e) => e.id === view.id) : (view.initial || null)} repeat={!!view.repeat}
                 onBack={() => { slotRef.current = null; setView(view.id ? { name: "event", id: view.id } : { name: "root" }); }}
                 onCreate={(f) => (view.id ? updateEvent(view.id, f) : createEvent(f))}
                 onListVenues={(city, cat, q) => api.listVenues(city, cat, q)}
@@ -1640,7 +1691,7 @@ export default function LiveApp() {
               onClose={() => setYeniSohbet(null)}
               onSearch={(q) => api.searchUsers(q)}
               onCreateDirect={async (u) => { try { setSohbetBusy(true); const cid = await api.openDirectChat(meId, u.id); await refreshChats(); setYeniSohbet(null); setTab("chats"); setView({ name: "chat", id: cid }); } catch (e) { fail(e); } finally { setSohbetBusy(false); } }}
-              onCreateGroup={async (ad, users) => { try { setSohbetBusy(true); const cid = await api.createGroupChat(ad, users.map((u) => u.id)); await refreshChats(); setYeniSohbet(null); setTab("chats"); setView({ name: "chat", id: cid }); showToast(t("Grup kuruldu 👥")); } catch (e) { fail(e); } finally { setSohbetBusy(false); } }} />
+              onCreateGroup={async (ad, users) => { try { setSohbetBusy(true); const { id: cid, eklenemeyen } = await api.createGroupChat(ad, users.map((u) => u.id)); await refreshChats(); setYeniSohbet(null); setTab("chats"); setView({ name: "chat", id: cid }); showToast(eklenemeyen > 0 ? t("Grup kuruldu 👥 · {p0} kişi gizlilik ayarı nedeniyle eklenemedi", { p0: eklenemeyen }) : t("Grup kuruldu 👥")); } catch (e) { fail(e); } finally { setSohbetBusy(false); } }} />
           )}
           {yorumlar && (
             <CommentsSheet post={yorumlar.post} rows={engelliSuz(yorumlar.rows, blocked.map((b) => b.id))} meId={meId} busy={yorumlar.busy}
@@ -1692,6 +1743,7 @@ export default function LiveApp() {
           <ApplySheet visible={view.name === "apply"} ev={applyEvent}
             onClose={() => applyEvent && setView({ name: "event", id: applyEvent.id })}
             myPositions={me.positions || []} me={me}
+            onYedek={(ev) => { setView({ name: "event", id: ev.id }); setWaitEvent(ev); }}
             onSend={(note, position) => applyEvent && applyToEvent(applyEvent, note, position)} />
         </View>
       </SafeAreaView>

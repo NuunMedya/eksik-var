@@ -22,6 +22,7 @@ export const LIGHT = {
   dangerSoft: "#FBE6E6", dangerInk: "#B03636",
   warn: "#8A5A00", warnSoft: "#FBF0D3",
   kitInk: "#2A63B8", pitchInk: "#1D7A4C",
+  pitchBtn: "#237F55", pitchBtnText: "#FFFFFF",      // dolu yeşil düğme (Saha kartı 'Yol tarifi'): beyaz metin 4.9:1 (pitch üstünde 3.4:1 kalıyordu)
   isDark: false,
 };
 export const DARK = {
@@ -41,6 +42,7 @@ export const DARK = {
   dangerSoft: "rgba(255,123,123,0.16)", dangerInk: "#FF7B7B",
   warn: "#F2C14E", warnSoft: "rgba(232,173,28,0.16)",
   kitInk: "#6B9BFF", pitchInk: "#3DBF7A",
+  pitchBtn: "#3DBF7A", pitchBtnText: "#0F1620",      // 7.7:1
   isDark: true,
 };
 

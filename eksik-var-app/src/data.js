@@ -477,6 +477,7 @@ export const NOTIF_META = {
   doldu:      { icon: "trophy",              color: "turf",    bg: "pitchSoft" },
   mesaj:      { icon: "chatbubble-ellipses", color: "#1D5FBF", bg: "#E8F0FF" },
   hatirlatma: { icon: "alarm",               color: "kit",     bg: "kitSoft" },
+  gun_durumu: { icon: "person-remove",       color: "kit",     bg: "kitSoft" },
   yoklama:    { icon: "clipboard",           color: "kit",     bg: "kitSoft" },
   puanlama:   { icon: "star",                color: "star", bg: "kitSoft" },
   tekrar:     { icon: "repeat",              color: "turf",    bg: "pitchSoft" },
@@ -686,9 +687,65 @@ export const positionAvailable = (ev, pos) => { const s = positionSlots(ev).find
 export const FORMATS = ["5v5", "6v6", "7v7", "8v8", "11v11"];
 export const VENUE_MODES = [["bizde", "Saha bizde"], ["sizde", "Saha sizde"], ["farketmez", "Farketmez"]];
 export const COST_MODES = [["yari_yariya", "Ücret yarı yarıya"], ["biz", "Biz karşılarız"], ["siz", "Siz karşılarsınız"], ["ucretsiz", "Ücretsiz"]];
+// Oyuncu ilanında ücret biçimi: organizatör bilerek seçer (varsayılan yok)
+export const PRICE_MODES = [["ucretsiz", "Ücretsiz"], ["kisi", "Kişi başı ₺"], ["bol", "Toplamı böl"]];
+// Düzenleme/tekrarda mevcut ilandan biçim çıkarılır; yeni ilanda null (seçilmemiş)
+export const priceModeOf = (ev) => {
+  if (!ev) return null;
+  if (Number(ev.totalCost) > 0) return "bol";
+  if (ev.price == null || ev.price === "") return null;   // ücret bilinmiyor (ör. boş saat şablonu) → organizatör seçer
+  return Number(ev.price) > 0 ? "kisi" : "ucretsiz";
+};
+// Ücret eksik mi? Biçim seçilmemiş ya da seçilen biçimin tutarı girilmemiş
+export const priceMissing = (f) => {
+  if (!f || !f.priceMode) return true;
+  if (f.priceMode === "kisi") return !(Number(f.price) > 0);
+  if (f.priceMode === "bol") return !(Number(f.totalCost) > 0);
+  return false;
+};
+// Organizatörün en son açtığı oyuncu ilanının kişi başı ücreti (öneri çipi için); yoksa null
+export const lastOwnPrice = (events) => {
+  const own = (events || []).filter((e) => e && e.mine && (e.kind || "oyuncu") !== "rakip" && e.dateISO);
+  if (!own.length) return null;
+  const last = own.reduce((a, b) => (`${b.dateISO} ${b.time || ""}` > `${a.dateISO} ${a.time || ""}` ? b : a));
+  return Number(last.price) > 0 ? Number(last.price) : null;
+};
 export const venueModeLabel = (m) => t((VENUE_MODES.find(([id]) => id === m) || [null, "Saha konuşulur"])[1]);
 export const costModeLabel = (m) => t((COST_MODES.find(([id]) => id === m) || [null, "Ücret konuşulur"])[1]);
 export const isRakip = (ev) => ev.kind === "rakip";
+
+/* ---------- maç detayı: üst bilgi şeridi ve Saha kartı ---------- */
+// Şerit sütunları [ikon, etiket, metin]; etiket ve içerik aynı dizide durur ki kaymasın.
+// Oyuncu ilanı: TARİH · FORMAT · SEVİYE. Rakip ilanı: TARİH · FORMAT · MASRAF. Ücret Saha kartında.
+export function bilgiSeridi(ev) {
+  const fmt = ev.format ? formatLabel(ev.cat, ev.format) : "";
+  if (ev.kind === "rakip") {
+    return [
+      ["calendar-outline", "TARİH", ev.date || "—"],
+      ["people-outline", "FORMAT", [fmt, ev.level].filter(Boolean).join(" · ") || "—"],
+      ["cash-outline", "MASRAF", costModeLabel(ev.costMode)],
+    ];
+  }
+  return [
+    ["calendar-outline", "TARİH", ev.date || "—"],
+    ["people-outline", "FORMAT", fmt || "—"],
+    ["trophy-outline", "SEVİYE", ev.level || "—"],
+  ];
+}
+// Sahanın haritada iğnesi var mı (Türkiye enlem aralığı; boş ya da 0 koordinat iğnesiz sayılır)
+export const sahaIgneli = (ev) => !!ev && ev.venueLat > 35 && ev.venueLat < 43 && ev.venueLng != null;
+// Saha kartının hali: bos (saha yok) | igneli | ignesiz; pasif: iptal/oynanmış maçta kart soluk, 'Yol tarifi' gizli
+export function sahaKarti(ev) {
+  const bos = !String(ev.venue || "").trim();
+  const pasif = ev.status === "iptal" || ev.status === "tamamlandi" || !!ev.ended;
+  const yer = [ev.district, ev.city].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(", ");
+  const ucret = ev.kind === "rakip" ? costModeLabel(ev.costMode) : Number(ev.price) > 0 ? `${ev.price}₺/${t("kişi")}` : t("Ücretsiz");
+  return {
+    hal: bos ? "bos" : sahaIgneli(ev) ? "igneli" : "ignesiz",
+    pasif, yer, ucret,
+    yolTarifi: !bos && !pasif,
+  };
+}
 export const teamLabel = (who) => (who && (who.teamName || who.name)) || "Takım";
 
 /* ---------- sohbet+: tepkiler ve yanıtlar ---------- */

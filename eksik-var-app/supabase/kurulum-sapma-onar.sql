@@ -43,14 +43,18 @@ begin
   if new.attendance is distinct from old.attendance or new.payment_status is distinct from old.payment_status then
     if to_regprocedure('public.guven_hesapla(uuid)') is not null then
       execute 'select public.guven_hesapla($1)' using new.user_id;
-    elsif new.attendance is distinct from old.attendance then
-      update public.users u set
-        events_joined  = s.j, no_show_count = s.n,
-        reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
-      from (select count(*) filter (where attendance = 'katildi') j,
-                   count(*) filter (where attendance = 'gelmedi') n
-              from public.participants where user_id = new.user_id) s
-      where u.id = new.user_id;
+    else
+      -- Sessiz kalma: güven puanı bu durumda NULL kalır, profilde deneyimli oyuncu "Yeni" görünür.
+      raise warning 'guven_hesapla kurulu değil: guven_puani güncellenmedi (KURULUM_SIRASI.txt: guven-vitrini.sql, guven-duzelt.sql)';
+      if new.attendance is distinct from old.attendance then
+        update public.users u set
+          events_joined  = s.j, no_show_count = s.n,
+          reliability_pct = case when s.j + s.n > 0 then round(s.j * 100.0 / (s.j + s.n), 2) end
+        from (select count(*) filter (where attendance = 'katildi') j,
+                     count(*) filter (where attendance = 'gelmedi') n
+                from public.participants where user_id = new.user_id) s
+        where u.id = new.user_id;
+      end if;
     end if;
   end if;
   return new;
