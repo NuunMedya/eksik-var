@@ -314,10 +314,21 @@ export async function accountDeletionSummary() {
   const r = Array.isArray(data) ? data[0] : data;
   return { organized: (r && r.organized_upcoming) || 0, joined: (r && r.joined_upcoming) || 0 };
 }
+// Gerçek silme sunucuda (supabase/functions/delete-account): maçlar iptal + haber, gönderi/yorum/mesaj, kova dosyaları
+// ve auth kaydı (telefon + giriş). Başarısızsa hata fırlatır; sessizce çıkış yapılmaz. Çıkış: signOutAfterDelete().
 export async function deleteAccount() {
-  const { error } = await supabase.rpc("delete_own_account");
-  if (error) throw error;
-  await supabase.auth.signOut();
+  const { data, error } = await supabase.functions.invoke("delete-account", { method: "POST" });
+  if (error) {
+    const e = new Error(error.name === "FunctionsFetchError" ? "Network request failed" : "hesap_silinemedi");
+    e.ag = error.name === "FunctionsFetchError";
+    throw e;
+  }
+  if (!data || data.ok !== true) throw new Error("hesap_silinemedi");
+  return data;
+}
+// Hesap sunucuda silindi: oturum yalnız bu cihazdan temizlenir (sunucuda kullanıcı artık yok)
+export async function signOutAfterDelete() {
+  try { await supabase.auth.signOut({ scope: "local" }); } catch { /* sessiz */ }
 }
 
 /* ---------- etkinlikler ---------- */

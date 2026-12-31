@@ -82,5 +82,9 @@ run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
 run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Gerçek hesap silme: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (ezilmemeli) → testler
+run hesap-silme-gercek.sql > /dev/null 2>&1 && run hesap-silme-gercek.sql > /dev/null 2>&1 && echo "✓ hesap-silme-gercek.sql iki kez sorunsuz" || run hesap-silme-gercek.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/hesap_silme_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh

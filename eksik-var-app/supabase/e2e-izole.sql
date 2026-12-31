@@ -19,6 +19,7 @@ begin
   if tel is null or not (tel like '9055509%' or tel like '+9055509%') then return false; end if;
   delete from public.notifications where data->>'eventId' in (select id::text from public.events where organizer_id = me);
   delete from public.events where organizer_id = me;
+  delete from public.users where id = me;            -- hesap-silme-gercek.sql: profil auth ile cascade gitmez
   delete from auth.users where id = me;
   return true;
 end $$;
