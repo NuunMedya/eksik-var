@@ -625,4 +625,32 @@ t("bildirim şeridi: kapatılınca 7 gün gizli, izinliyken hiç yok", () => {
   assert.equal(bi.seritGoster("izinli", null, now), false);
   assert.equal(bi.seritGoster("hata", null, now), false);
 });
+// Başvuru alt sayfası: maç özeti şeridi ve gönderim sonucu (src/basvuru.js)
+const bv = await import("../src/basvuru.js");
+t("başvuru özeti: saat, gün, saha · ilçe, ücret · format · seviye, eksik", () => {
+  const now = new Date(2026, 11, 10, 12, 0);   // Perşembe
+  const o = bv.basvuruOzeti({ dateISO: "2026-12-17", time: "21:00", venue: "Ostim Halı Saha", district: "Yenimahalle",
+    price: 150, cat: 1, format: "7v7", level: "Orta", needed: 3, filled: 1 }, { now });
+  assert.equal(o.saat, "21:00"); assert.equal(o.gun, "PER");
+  assert.equal(o.yer, "Ostim Halı Saha · Yenimahalle");
+  assert.equal(o.detay, "150₺/kişi · 7v7 · Orta seviye");
+  assert.equal(o.eksik, 2);
+  const u = bv.basvuruOzeti({ dateISO: "2026-12-17", time: "21:00", title: "Cuma maçı", price: 0, needed: 2, filled: 2 }, { now });
+  assert.equal(u.detay, "Ücretsiz"); assert.equal(u.eksik, 0); assert.equal(u.yer, "Cuma maçı");
+  assert.equal(bv.basvuruOzeti(null), null);
+});
+t("başvuru: organizatör ilk adı ve kaleciye göre hazır cümle", () => {
+  assert.equal(bv.orgIlkAd({ org: { name: "Ahmet Yılmaz" } }), "Ahmet");
+  assert.equal(bv.orgIlkAd({}), "Organizatör");
+  assert.match(bv.hazirCumleler("kaleci")[0], /eldiven/); assert.match(bv.hazirCumleler("defans")[0], /saatinde/);
+  assert.equal(bv.hazirCumleler(null).length, 3);
+});
+t("başvuru gönderim sonucu: başarıda not temizlenir, hatada korunur", () => {
+  assert.equal(bv.gonderimSonucu("ok").temizle, true);
+  assert.equal(bv.gonderimSonucu(undefined).temizle, true);           // DemoApp / yedek: dönüş yok = başarı
+  const ag = bv.gonderimSonucu("ag"); assert.equal(ag.temizle, false); assert.match(ag.hata, /Bağlantı koptu/);
+  const d = bv.gonderimSonucu("dolu"); assert.equal(d.temizle, false); assert.equal(d.dolu, true);
+  assert.equal(bv.gonderimSonucu("hata").temizle, false);
+  assert.deepEqual(bv.gonderimSonucu("mesgul"), { temizle: false, hata: null });
+});
 console.log(`\n${n} test geçti`);
