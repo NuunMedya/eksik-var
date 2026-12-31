@@ -673,6 +673,48 @@ export function needsSummary(ev) {
   const open = openPositions(ev).filter((s) => s.id !== "farketmez");
   return open.length ? open.map((s) => `${s.icon} ${s.quota - s.filled} ${s.label.toLowerCase()}`).join(" · ") : null;
 }
+/* "Önizle ve yayınla" (CreateScreen 3. adım): formdan, oyuncuların akışta göreceği kartın verisi.
+   Kart Ana sayfadaki EventCard'ın kendisidir (components/AkisKart.js); burada yalnız veri kurulur.
+   mine:false → oyuncunun gözünden ("SENİN" etiketi yok, organizatör adı ve güven rozeti görünür). */
+export function onizlemeEv(f, user) {
+  const rakip = f.kind === "rakip";
+  const price = f.priceMode === "ucretsiz" ? 0 : Number(f.price) || 0;
+  return {
+    id: "onizleme", kind: rakip ? "rakip" : "oyuncu", status: "acik",
+    title: (f.title || "").trim() || (rakip ? "" : "Başlıksız ilan"), teamName: f.teamName || "",
+    cat: Number(f.cat), format: f.format || null, level: f.level || "Farketmez",
+    city: f.city, district: f.district || null, venue: f.venue || "", venueMode: f.venueMode || null, costMode: f.costMode || null,
+    dateISO: f.dateISO, time: f.time, weekday: f.weekday, date: f.time ? fmtEventDate(f.dateISO, f.time) : "",
+    recurrence: rakip ? "yok" : f.recurrence || "yok",
+    capacity: Number(f.capacity) || 0, needed: rakip ? 1 : Number(f.needed) || 0, filled: 0,
+    needs: rakip ? {} : f.needs || {}, filledPos: {}, price,
+    gorev: { hakem: !!f.gorevHakem, medya: !!f.gorevMedya }, hizli: !!f.hizli,
+    mine: false, joined: false, org: user || null,
+  };
+}
+/* Eksik Alarmı erişim tahmini (supabase/alarm-erisim.sql → alarm_erisim_tahmini): sunucu sayıyı kaba kovaya
+   yuvarlar: "0" | "1-4" | "5-9" | "10+" | "50+" | "100+". az = 10'un altı (uyarı + "Tüm şehre aç" önerisi). */
+export const ERISIM_KOVALARI = ["0", "1-4", "5-9", "10+", "50+", "100+"];
+export function erisimBilgi(kova) {
+  if (!ERISIM_KOVALARI.includes(kova)) return null;
+  return { kova, sifir: kova === "0", az: kova === "0" || kova === "1-4" || kova === "5-9", metin: kova === "0" ? "0" : `~${kova.replace("-", "–")}` };
+}
+// İlan başına "tüm şehre aç" ancak sayıyı gerçekten artırıyorsa önerilir
+// Türkçe yönelme eki: "İstanbul" → "İstanbul'a", "Ankara" → "Ankara'ya", "İzmir" → "İzmir'e"
+export function yonelme(ad) {
+  const s = String(ad || "").trim();
+  if (!s) return s;
+  const unluler = s.toLocaleLowerCase("tr").match(/[aıoueiöü]/g) || [];
+  const son = unluler[unluler.length - 1] || "e";
+  const ek = "aıou".includes(son) ? "a" : "e";
+  return /[aıoueiöüAIOUEİÖÜ]$/.test(s) ? `${s}'y${ek}` : `${s}'${ek}`;
+}
+// Demo kipi (sunucusuz): sabah maçında az erişim, akşam maçında daha çok — önizleme ekranı denenebilsin
+export function demoErisim(f) {
+  const saat = Number(String((f && f.time) || "21").split(":")[0]);
+  return saat < 17 ? { ilce: "5-9", il: "50+" } : { ilce: "10+", il: "50+" };
+}
+export const erisimArtar = (ilce, il) => ERISIM_KOVALARI.indexOf(il) > ERISIM_KOVALARI.indexOf(ilce);
 export const matchesMyPositions = (ev, mine) => openPositions(ev).some((s) => s.id === "farketmez" || (mine || []).includes(s.id));
 
 /* Akış kartı uygunluk satırı (Ana sayfa): oyuncu kartı açmadan "bana yer var mı?" sorusunun cevabını görür.

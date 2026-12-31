@@ -35,45 +35,32 @@ alter table public.users add column if not exists alarm_tum_il boolean not null 
 grant update (alarm_gunler, alarm_saat_bas, alarm_saat_bit, alarm_tum_il) on public.users to authenticated;
 
 -- Yeni ilan → eşleşen oyunculara bildirim (en çok 300 kişi, organizatör hariç)
+-- Eşleşme kuralı tek yerde: alarm_alicilari() (alarm-erisim.sql). O göç kurulmadan bu tetikleyici bildirim üretmez;
+-- temiz kurulumda KURULUM_SIRASI.txt alarm-erisim.sql'i de kurar. Gövde alarm-erisim.sql'dekiyle aynıdır.
 create or replace function public.trg_event_alarm() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
-  yerel timestamptz; gun int; saat int; ilce text; il text; mevki_metin text; n int := 0;
+  yerel timestamptz; ilce text; il text; mevki_metin text;
 begin
   if new.kind is distinct from 'oyuncu' or coalesce(new.needed_count, 0) <= 0 or new.status <> 'acik' then return new; end if;
+  if to_regprocedure('public.alarm_alicilari(uuid, integer, bigint, integer, timestamp with time zone, jsonb, boolean)') is null then return new; end if;
   yerel := new.event_date at time zone 'Europe/Istanbul';
-  gun := extract(dow from yerel)::int; saat := extract(hour from yerel)::int;
   select d.name into ilce from public.districts d where d.id = new.district_id;
   select c.name into il from public.cities c where c.id = new.city_id;
   select string_agg(k || ' ' || v, ', ') into mevki_metin
     from jsonb_each_text(coalesce(new.needed_positions, '{}'::jsonb)) as t(k, v);
 
   insert into public.notifications (user_id, type, title, body, data)
-  select u.id, 'alarm',
-         '⚡ Yakınında eksik var · ' || coalesce(ilce, il, ''),
+  select a.user_id, 'alarm',
+         '⚡ Yakınında eksik var · ' || case when coalesce(new.alarm_tum_il, false) then coalesce(il, '') else coalesce(ilce, il, '') end,
          to_char(yerel, 'DD Mon HH24:MI') || ' · ' || new.needed_count || ' eksik' ||
            case when mevki_metin is not null then ' (' || mevki_metin || ')' else '' end ||
            case when coalesce(new.price_per_person, 0) > 0 then ' · ' || new.price_per_person::int || '₺' else ' · ücretsiz' end ||
            ' · ' || left(new.title, 40),
          jsonb_build_object('eventId', new.id, 'alarm', true)
-    from public.users u
-   where u.id <> new.organizer_id
-     and u.status = 'aktif'
-     and u.notif_yakin
-     and u.push_token is not null
-     and u.city_id = new.city_id
-     and (u.alarm_tum_il or u.district_id is null or new.district_id is null or u.district_id = new.district_id)
-     and (u.fav_cats = '[]'::jsonb or u.fav_cats @> to_jsonb(new.category_id))
-     and gun = any(u.alarm_gunler)
-     and saat >= u.alarm_saat_bas and saat < u.alarm_saat_bit
-     and (
-       coalesce(new.needed_positions, '{}'::jsonb) = '{}'::jsonb
-       or u.positions = '[]'::jsonb
-       or exists (select 1 from jsonb_object_keys(new.needed_positions) k where u.positions ? k)
-     )
-     and (select count(*) from public.notifications nn where nn.user_id = u.id and nn.type = 'alarm' and nn.created_at >= now() - interval '24 hours') < 2
-     and not exists (select 1 from public.blocks b where (b.blocker_id = u.id and b.blocked_id = new.organizer_id) or (b.blocker_id = new.organizer_id and b.blocked_id = u.id))
-   order by (u.district_id = new.district_id) desc, u.reliability_pct desc nulls last
+    from public.alarm_alicilari(new.organizer_id, new.city_id, new.district_id, new.category_id, new.event_date,
+                                new.needed_positions, coalesce(new.alarm_tum_il, false)) a
+   order by a.ayni_ilce desc, a.guven desc nulls last
    limit 300;
   return new;
 end $$;

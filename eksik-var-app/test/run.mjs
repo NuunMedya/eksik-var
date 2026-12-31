@@ -1038,4 +1038,29 @@ t("'Değişti' rozeti: yalnız son 24 saatte saati/sahası değişen maçlar", (
   ], now);
   assert.deepEqual(m, { a: true });
 });
+t("Önizle ve yayınla: önizleme kartı verisi formdan, oyuncunun gözünden", () => {
+  const f = { kind: "oyuncu", title: " Cumartesi sabah 7'ye 7 ", cat: 1, format: "7v7", level: "Orta", city: "İstanbul", district: "Kadıköy", venue: "Moda Arena",
+    dateISO: "2027-01-02", time: "10:00", weekday: 6, recurrence: "yok", capacity: "14", needed: "2", needs: { kaleci: 1 }, priceMode: "kisi", price: "120" };
+  const ev = d.onizlemeEv(f, { name: "Gaye", rating: 0, count: 0 });
+  assert.equal(ev.title, "Cumartesi sabah 7'ye 7"); assert.equal(ev.price, 120); assert.equal(ev.needed, 2); assert.equal(ev.filled, 0);
+  assert.equal(ev.mine, false); assert.equal(ev.org.name, "Gaye"); assert.equal(ev.status, "acik");
+  assert.equal(d.needsSummary(ev), "🧤 1 kaleci");
+  assert.equal(d.onizlemeEv({ ...f, priceMode: "ucretsiz", price: "120" }, null).price, 0);
+  const r = d.onizlemeEv({ ...f, kind: "rakip", teamName: "Kartallar", needs: { kaleci: 1 } }, null);
+  assert.equal(r.kind, "rakip"); assert.equal(r.needed, 1); assert.deepEqual(r.needs, {});
+});
+t("Erişim tahmini: kova metni, az erişim ve 'tüm şehre aç' önerisi", () => {
+  assert.equal(d.erisimBilgi("5-9").metin, "~5–9"); assert.equal(d.erisimBilgi("5-9").az, true);
+  assert.equal(d.erisimBilgi("10+").az, false); assert.equal(d.erisimBilgi("10+").metin, "~10+");
+  assert.equal(d.erisimBilgi("0").sifir, true); assert.equal(d.erisimBilgi("0").az, true);
+  assert.equal(d.erisimBilgi("38"), null); assert.equal(d.erisimBilgi(undefined), null);
+  assert.equal(d.erisimArtar("5-9", "50+"), true); assert.equal(d.erisimArtar("10+", "10+"), false);
+  assert.deepEqual(d.demoErisim({ time: "10:00" }), { ilce: "5-9", il: "50+" });
+  assert.equal(d.erisimBilgi(d.demoErisim({ time: "21:00" }).ilce).az, false);
+});
+t("yonelme: il adına doğru yönelme eki", () => {
+  assert.equal(d.yonelme("İstanbul"), "İstanbul'a"); assert.equal(d.yonelme("Ankara"), "Ankara'ya");
+  assert.equal(d.yonelme("İzmir"), "İzmir'e"); assert.equal(d.yonelme("Düzce"), "Düzce'ye"); assert.equal(d.yonelme("Muğla"), "Muğla'ya");
+  assert.equal(d.yonelme("Kars"), "Kars'a"); assert.equal(d.yonelme("Bitlis"), "Bitlis'e");
+});
 console.log(`\n${n} test geçti`);

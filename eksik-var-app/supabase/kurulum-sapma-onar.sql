@@ -79,7 +79,7 @@ begin
       execute format('grant update (%I) on public.users to authenticated', c);
     end if;
   end loop;
-  foreach c in array array['gorev_hakem','gorev_medya','total_cost'] loop                                -- gorev-arayan / odeme-bolustur
+  foreach c in array array['gorev_hakem','gorev_medya','total_cost','alarm_tum_il'] loop                                -- gorev-arayan / odeme-bolustur
     if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = c) then
       execute format('grant insert (%1$I), update (%1$I) on public.events to authenticated', c);
     end if;

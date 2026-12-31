@@ -452,10 +452,26 @@ export async function createEvent(meId, f) {
     venue_lat: f.venueLat ?? null, venue_lng: f.venueLng ?? null,
     gorev_hakem: !!f.gorevHakem, gorev_medya: !!f.gorevMedya,
     hizli_katilim: !!f.hizli && (f.kind || "oyuncu") !== "rakip",
+    // "Tüm şehre aç" (alarm-erisim.sql): yalnız seçildiyse gönderilir — seçenek ancak erişim RPC'si çalışınca
+    // görünür, yani sütun o zaman sunucuda vardır; göç kurulmamış sunucuda eski istemci yükü aynı kalır
+    ...(f.alarmTumIl && (f.kind || "oyuncu") === "oyuncu" ? { alarm_tum_il: true } : {}),
   }).select("id").single();
   if (error) throw error;
   if (f.kind === "rakip" && f.teamName) await supabase.from("users").update({ team_name: f.teamName }).eq("id", meId);
   return data.id;
+}
+
+/* "Önizle ve yayınla": Eksik Alarmı'nın kaç kişiye gideceği (supabase/alarm-erisim.sql). Dönüş { ilce, il }:
+   kaba kovalar ("0" | "1-4" | "5-9" | "10+" | "50+" | "100+"); il = ilan tüm şehre açılırsa. */
+export async function alarmErisim(f) {
+  const cityId = PLAKA[f.city];
+  if (!cityId || !f.dateISO || !f.time) throw new Error("gecersiz");
+  const { data, error } = await supabase.rpc("alarm_erisim_tahmini", {
+    p_city: cityId, p_district: f.district || null, p_category: Number(f.cat),
+    p_event_date: new Date(`${f.dateISO}T${f.time}:00`).toISOString(), p_positions: f.needs || {},
+  });
+  if (error) throw error;
+  return { ilce: data && data.ilce, il: data && data.il };
 }
 
 /* ---------- başvurular ---------- */
