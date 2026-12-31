@@ -107,5 +107,18 @@ run test/posts_mvp_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 run duzenleme-bildirim.sql > /dev/null 2>&1 && run duzenleme-bildirim.sql > /dev/null 2>&1 && echo "✓ duzenleme-bildirim.sql iki kez sorunsuz" || run duzenleme-bildirim.sql
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run test/duzenleme_bildirim_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Yedek listesi terfisi + eksik RPC'ler: göç iki kez → setup.sql ve hizli-katilim.sql yeniden (yedek dalı ezilmemeli) → testler
+run yedek-terfi.sql > /dev/null 2>&1 && run yedek-terfi.sql > /dev/null 2>&1 && echo "✓ yedek-terfi.sql iki kez sorunsuz" || run yedek-terfi.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run hizli-katilim.sql > /dev/null 2>&1 || run hizli-katilim.sql
+run test/yedek_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+DB=$DB bash test/yedek_kilit.sh
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh
+# İstemcinin çağırdığı her rpc("…") adı tek listeli kurulumda tanımlı olmalı (PGRST202 önlemi)
+eksik_rpc=""; rpc_adlari=$(grep -rhoE 'rpc\(\s*"[a-z_0-9]+"' ../src | sed -E 's/.*"([a-z_0-9]+)"/\1/' | sort -u)
+for ad in $rpc_adlari; do
+  [[ "$(su postgres -c "psql -X -tA -d eksikvar_kur -c \"select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = '$ad'\"")" != 0 ]] || eksik_rpc="$eksik_rpc $ad"
+done
+[[ -z "$eksik_rpc" ]] || { echo "✗ istemcinin çağırdığı RPC'ler kurulumda yok:$eksik_rpc"; exit 1; }
+echo "✓ istemcinin çağırdığı $(echo "$rpc_adlari" | wc -l) RPC adının hepsi tek listeli kurulumda tanımlı"

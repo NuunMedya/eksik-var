@@ -111,7 +111,13 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                                                                                  'p_posts_update + trg_posts_guncelle() + MVP oy alan kadro içi'),
   (40, 'duzenleme-bildirim.sql', exists (select 1 from fn where proname = 'event_update_audience')
                                  and exists (select 1 from fn where proname = 'event_updated_notice' and def like '%degisiklik_bekleyen%'),
-                                                                                                 'event_updated_notice() farkı yazar + event_update_audience()')
+                                                                                                 'event_updated_notice() farkı yazar + event_update_audience()'),
+  (41, 'yedek-terfi.sql',        exists (select 1 from fn where proname = 'yedek_terfi')
+                                 and exists (select 1 from fn where proname = 'withdraw_application')
+                                 and exists (select 1 from fn where proname = 'account_deletion_summary')
+                                 and exists (select 1 from fn where proname = 'trg_application_reapply')
+                                 and exists (select 1 from fn where proname = 'trg_application_after_insert' and def like '%from_waitlist%'),
+                                                                                                 'yedek_terfi() + withdraw_application() + account_deletion_summary() + yeniden başvuru')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;

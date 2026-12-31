@@ -361,7 +361,12 @@ begin
   perform pg_temp.yonetici();
   if not v_bool then raise exception 'geç ayrılma bayrağı dönmedi'; end if;
   if (select no_show_count from public.users where id = can) <> 1 then raise exception 'geç ayrılma sayaca işlemedi'; end if;
-  if (select status from public.events where id = ev2) <> 'acik' then raise exception 'ayrılınca kontenjan yeniden açılmadı'; end if;
+  -- yer yeniden açılır; yedek-terfi.sql kuruluysa yedekteki kişiye teklif edilir ve yer ona ayrıldığı için 'doldu' kalır
+  if (select status from public.events where id = ev2) <> 'acik'
+     and not (to_regprocedure('public.yedek_terfi(uuid)') is not null
+              and exists (select 1 from public.applications where event_id = ev2 and applicant_id = deli and from_waitlist and status = 'beklemede')) then
+    raise exception 'ayrılınca kontenjan yeniden açılmadı';
+  end if;
   perform pg_temp.gec('ayrılma: maça <24 saat kala ayrılmak gelmedi gibi işledi, yer açıldı');
 
   -- ==== haftalık seri: tamamlanınca gelecek hafta açılır ====
