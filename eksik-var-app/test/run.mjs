@@ -872,4 +872,46 @@ t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () =>
   assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
   assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
 });
+
+// WhatsApp mesajından ilan (src/mesajIlan.js): data.js'i yine geçici kopyayla çöz
+const tmpD = path.join(here, "_data_m.mjs"), tmpM = path.join(here, "_mesaj.mjs");
+fs.writeFileSync(tmpD, fs.readFileSync(path.join(here, "../src/data.js"), "utf8").replace('from "./theme"', 'from "../src/theme.js"').replace('from "./i18n"', 'from "../src/i18n.js"').replace('from "./config"', 'from "../src/config.js"'));
+fs.writeFileSync(tmpM, fs.readFileSync(path.join(here, "../src/mesajIlan.js"), "utf8").replace('from "./data"', 'from "./_data_m.mjs"'));
+const mi = await import(tmpM); fs.unlinkSync(tmpM); fs.unlinkSync(tmpD);
+const mOpt = { simdi: new Date("2026-12-31T15:00:00"), il: "Ankara", ilceler: ["Çankaya", "Keçiören", "Yenimahalle", "Etimesgut", "Mamak", "Sincan"], iller: ["Ankara", "İstanbul", "İzmir"], ilcelerOf: (il) => (il === "İzmir" ? ["Bornova", "Karşıyaka"] : []) };
+const mA = (metin) => mi.mesajdanIlan(metin, mOpt).alanlar;
+t("mesajdanIlan: tipik mesaj — gün, saat, ilçe, saha, eksik, mevki, kişi başı", () => {
+  const a = mA("Yarın 21:00 Çankaya Yıldız Halı Saha, 2 kişi eksik, 1 kaleci lazım, kişi başı 150 tl");
+  assert.equal(a.dateISO, "2027-01-01"); assert.equal(a.time, "21:00"); assert.equal(a.district, "Çankaya"); assert.equal(a.venue, "Yıldız Halı Saha");
+  assert.equal(a.needed, "2"); assert.deepEqual(a.needs, { kaleci: 1 }); assert.equal(a.priceMode, "kisi"); assert.equal(a.price, "150");
+  assert.equal(a.title, "Cuma 21:00 maçı"); assert.match(a.desc, /Yıldız/);
+});
+t("mesajdanIlan: 'akşam 9', hafta günü, 7'ye 7, adam başı, ilçe+Arena", () => {
+  const a = mA("Arkadaşlar cuma akşam 9 Keçiören Arena'da maç var 3 kişi eksiğiz 7'ye 7 adam başı 175");
+  assert.equal(a.time, "21:00"); assert.equal(a.dateISO, "2027-01-01"); assert.equal(a.venue, "Keçiören Arena"); assert.equal(a.format, "7v7"); assert.equal(a.needed, "3"); assert.equal(a.price, "175");
+});
+t("mesajdanIlan: 'saha 2100' toplamı böl; 'halı saha 150 tl' kişi başı kalır", () => {
+  const a = mA("bu akşam 22.30 etimesgut gol park halı saha 1 kaleci lazım saha 2100 bölüşülecek");
+  assert.equal(a.priceMode, "bol"); assert.equal(a.totalCost, "2100"); assert.equal(a.venue, "Gol Park Halı Saha"); assert.equal(a.time, "22:30"); assert.equal(a.dateISO, "2026-12-31");
+  const b = mA("Yarın 20.30 halı saha 150 tl 2 kişi");
+  assert.equal(b.priceMode, "kisi"); assert.equal(b.price, "150"); assert.equal(b.venue, undefined); assert.equal(b.needed, "2");
+});
+t("mesajdanIlan: mevki sayıları toplam eksiği belirler, ücretsiz", () => {
+  const a = mA("Cumartesi saat 23'te Yenimahalle Şampiyon Halısaha'da 2 forvet 1 defans aranıyor ücretsiz");
+  assert.deepEqual(a.needs, { defans: 1, forvet: 2 }); assert.equal(a.needed, "3"); assert.equal(a.priceMode, "ucretsiz"); assert.equal(a.venue, "Şampiyon Halısaha");
+});
+t("mesajdanIlan: gece yarısı seansı ertesi güne yazılır, başlık 'Pazar gecesi'; 6+1 = 7v7", () => {
+  const a = mA("Pazar gece 00:30 Mamak Kartal Spor Tesisi bir kişi eksik 6+1 orta seviye 200₺");
+  assert.equal(a.time, "00:30"); assert.equal(a.dateISO, "2027-01-04"); assert.equal(a.title, "Pazar gecesi 00:30 maçı");
+  assert.equal(a.format, "7v7"); assert.equal(a.needed, "1"); assert.equal(a.level, "Orta"); assert.equal(a.price, "200");
+});
+t("mesajdanIlan: başka şehir + ay adıyla tarih + basketbol", () => {
+  const a = mA("2 Ocak 20:00 İzmir Bornova Ege Arena basket 5v5 2 kişi lazım");
+  assert.equal(a.city, "İzmir"); assert.equal(a.district, "Bornova"); assert.equal(a.cat, 2); assert.equal(a.dateISO, "2027-01-02"); assert.equal(a.venue, "Ege Arena"); assert.equal(a.capacity, "10");
+});
+t("mesajdanIlan: '31.12' tarih, '20.30' saat; boş/anlamsız metin boş döner", () => {
+  const a = mA("31.12 20.30 maç 2 eksik"); assert.equal(a.dateISO, "2026-12-31"); assert.equal(a.time, "20:30");
+  assert.deepEqual(mi.mesajdanIlan("", mOpt).bulunan, []);
+  assert.equal(mi.mesajdanIlan("merhaba nasılsınız", mOpt).alanlar.time, undefined);
+});
 console.log(`\n${n} test geçti`);
