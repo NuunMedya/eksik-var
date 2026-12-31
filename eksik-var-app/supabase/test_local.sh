@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Yerel güvenlik testi: temiz veritabanı → auth saplaması → setup → iller → testler
+# Yerel güvenlik testi: temiz veritabanı → auth saplaması → setup → iller → testler (sonda: KURULUM_SIRASI.txt ile tek listeli kurulum)
 set -euo pipefail
 cd "$(dirname "$0")"
 DB=eksikvar_test
@@ -69,3 +69,18 @@ run test/icerik_sikayet_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Katılım gizliliği: participants satır + sütun kuralı (iki kez: yeniden çalıştırılabilir olmalı)
 run katilim-gizlilik.sql > /dev/null 2>&1 && run katilim-gizlilik.sql > /dev/null 2>&1 && echo "✓ katilim-gizlilik.sql iki kez sorunsuz" || run katilim-gizlilik.sql
 run test/katilim_gizlilik_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Teklif koruması: takım daveti yalnız sahibinden, yalnız status güncellenir (iki kez) → setup.sql yeniden (ezilmemeli) → testler
+run teklif-koruma.sql > /dev/null 2>&1 && run teklif-koruma.sql > /dev/null 2>&1 && echo "✓ teklif-koruma.sql iki kez sorunsuz" || run teklif-koruma.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/teklif_koruma_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Gizlilik sunucuda: yedek listesi + engel/kadro kapsamı (iki kez) → setup.sql yeniden (ezilmemeli) → testler
+run gizlilik-sunucu.sql > /dev/null 2>&1 && run gizlilik-sunucu.sql > /dev/null 2>&1 && echo "✓ gizlilik-sunucu.sql iki kez sorunsuz" || run gizlilik-sunucu.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/gizlilik_sunucu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Maç günü durumu + hatırlatma: göç iki kez (yeniden çalıştırılabilir) → setup.sql ve eksik-alarmi.sql yeniden (ezilmemeli) → testler
+run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "✓ mac-gunu.sql iki kez sorunsuz" || run mac-gunu.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
+run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
+bash test/kurulum_sirasi_testi.sh

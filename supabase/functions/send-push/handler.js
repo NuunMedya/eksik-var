@@ -15,6 +15,9 @@ export function esit(a, b) {
 
 const yanit = (body, status = 200) => ({ status, body });
 
+/** Uygulamada setNotificationCategoryAsync ile kayıtlı kategoriler ("Geliyorum / Gelemiyorum" düğmeleri) */
+export const KATEGORILER = ["mac_gunu"];
+
 /**
  * @param {{ secret?: string, header?: string|null, payload: any }} istek
  * @param {{
@@ -48,10 +51,14 @@ export async function handlePush({ secret, header, payload }, d) {
   const token = await d.getToken(n.user_id);
   if (!token) return yanit("belirteç yok");
 
-  const out = await d.sendExpo({
+  const msg = {
     to: token, title: n.title, body: n.body ?? "", sound: "default", channelId: "default",
     data: { ...(n.data || {}), type: n.type, notification_id: n.id },
-  });
+  };
+  // Bildirim düğmeleri: uygulamanın kaydettiği kategori (src/push.js) — yalnız bilinen kategoriler
+  const kat = n.data && n.data.kategori;
+  if (typeof kat === "string" && KATEGORILER.includes(kat)) msg.categoryId = kat;
+  const out = await d.sendExpo(msg);
   const err = out?.data?.details?.error ?? out?.data?.[0]?.details?.error;
   if (err === "DeviceNotRegistered") await d.clearToken(n.user_id);
   return yanit(JSON.stringify(out ?? {}));

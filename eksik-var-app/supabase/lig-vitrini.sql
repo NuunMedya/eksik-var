@@ -1,6 +1,13 @@
 -- EKSİK VAR — Lig Vitrini (lig/turnuva ilanları). Supabase SQL Editor'de bir kez çalıştırın.
 set search_path = public;
 
+-- Ön koşul (KURULUM_SIRASI.txt): eksikse hiçbir şey yazmadan durur.
+do $$ begin
+  if to_regprocedure('public.is_admin()') is null then
+    raise exception 'is_admin() yok: önce yönetici şeması (yerelde test/admin_stub.sql)';
+  end if;
+end $$;
+
 create table if not exists public.lig_ilanlari (
   id            uuid primary key default gen_random_uuid(),
   baslik        text not null check (char_length(baslik) between 3 and 60),

@@ -387,6 +387,9 @@ t("primaryActionFor: her eventPhase × rol için tek ana düğme", () => {
   assert.equal(k({ ...p, kind: "rakip" }, { phase: "acik" }), "apply");
   assert.equal(k({ ...p, status: "doldu" }, { phase: "dolu" }), "waitlist");
   assert.equal(k({ ...p, myWaitlist: true, status: "doldu" }, { phase: "dolu" }), "waitlisted");
+  // yedek sırası (gizlilik-sunucu.sql → my_waitlist_rank): oyuncu kendi sırasını görür; RPC yoksa sayıya düşer
+  assert.equal(jr.primaryActionFor({ ...p, myWaitlist: true, status: "doldu", waitlistCount: 3, myWaitRank: { sira: 2, toplam: 3 } }, { phase: "dolu" }).label, "Yedek listesindesin ⏳ · sıran 2/3");
+  assert.equal(jr.primaryActionFor({ ...p, myWaitlist: true, status: "doldu", waitlistCount: 3 }, { phase: "dolu" }).label, "Yedek listesindesin ⏳ · 3 yedek");
   assert.equal(k(p, { phase: "acik", myApp: { status: "beklemede" } }), "applied");
   assert.equal(k(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true } }), "invite");
   assert.equal(jr.primaryActionFor(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true, fromWaitlist: true } }).offer, true);
@@ -533,6 +536,31 @@ t("arama: belirtme eki ve ilçe önerileri", () => {
   assert.ok(arm.ilceOnerileri({ ilceler: den, term: "Pamukkale" }).includes("Kale"));
   assert.equal(arm.metindekiIlce("kaleci lazım", den), null);
 });
+t("derin bağlantı doğrulama dosyaları app.json ile uyumlu (docs/ canlı, site/ yedek)", () => {
+  const app = JSON.parse(fs.readFileSync(path.join(here, "../app.json"), "utf8")).expo;
+  const bid = app.ios.bundleIdentifier, pkg = app.android.package;
+  const host = app.ios.associatedDomains.find((x) => x.startsWith("applinks:")).slice(9);
+  const onekler = app.android.intentFilters.flatMap((f) => f.data).filter((x) => x.host === host).map((x) => x.pathPrefix);
+  assert.ok(onekler.includes("/e/") && onekler.includes("/d/"));
+  const kok = path.join(here, "../..");
+  assert.equal(fs.readFileSync(path.join(kok, "docs/CNAME"), "utf8").trim(), host);
+  assert.ok(fs.existsSync(path.join(kok, "docs/.nojekyll")), "GitHub Pages .well-known'ı yayınlasın");
+  for (const yer of ["docs", "site"]) {
+    const aasa = JSON.parse(fs.readFileSync(path.join(kok, yer, ".well-known/apple-app-site-association"), "utf8"));
+    const det = aasa.applinks.details;
+    assert.ok(det.length >= 1, yer);
+    for (const dd of det) {
+      for (const id of [...(dd.appIDs || []), dd.appID].filter(Boolean)) assert.match(id, new RegExp("^[A-Z0-9]{10}\\." + bid.replace(/\./g, "\\.") + "$"), yer + " appID");
+      const yollar = (dd.components || []).map((c) => c["/"]);
+      for (const o of onekler) { assert.ok(yollar.includes(o + "*"), yer + " components " + o); assert.ok(dd.paths.includes(o + "*"), yer + " paths " + o); }
+    }
+    const al = JSON.parse(fs.readFileSync(path.join(kok, yer, ".well-known/assetlinks.json"), "utf8"));
+    assert.equal(al[0].target.package_name, pkg, yer + " assetlinks paket");
+    assert.ok(al[0].relation.includes("delegate_permission/common.handle_all_urls"));
+    assert.ok(al[0].target.sha256_cert_fingerprints.length >= 1);
+  }
+  assert.ok(/^\/d\/\*\s/m.test(fs.readFileSync(path.join(kok, "site/_redirects"), "utf8")), "site/_redirects /d/*");
+});
 t("hizliUygun: sunucuyla aynı eşik (en az 5 maç, yumuşatılmış %85)", () => {
   assert.equal(d.hizliUygun({ joined: 9, noShow: 1 }), true);    // 13/14 = %93
   assert.equal(d.hizliUygun({ joined: 5, noShow: 3 }), false);    // 9/12 = %75
@@ -581,6 +609,83 @@ t("contactRules: arama kapalıyken hiç sunulmaz, 'yalnızca arama' seçeni mesa
   const r2 = d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false);
   assert.equal(r2.canMessage, false); assert.match(r2.messageReason, /kadrosundakilerden mesaj/); assert.equal(r2.callReason, null);
   assert.equal(d.contactRules(kisi({ mode: "ikisi", scope: "kadro", quiet: q }), false, true).canMessage, true); // başvuru sohbeti muaf
+});
+
+const mac = await import("../src/maclarim.js");
+t("maclarim: bölümler, çipler ve bekleyen rozeti", () => {
+  const now = new Date(2026, 11, 24, 18, 0);
+  const org = { name: "Mert Kaya" };
+  const ev = (id, x) => ({ id, title: id, dateISO: "2026-12-26", time: "21:00", status: "acik", needed: 10, filled: 6, org, ...x });
+  const events = [
+    ev("davet", {}), ev("teklif", { dateISO: "2026-12-25" }), ev("sononay", {}), ev("basvuru", {}),
+    ev("kurdum", { mine: true, filled: 8 }), ev("kadro", { joined: true, filled: 10, status: "doldu" }),
+    ev("eski", { joined: true, ended: true, status: "tamamlandi", dateISO: "2026-12-20" }),
+    ev("reddettim", {}), ev("alinmadim", {}), ev("dolduBasvuru", { filled: 10, status: "doldu" }), ev("ilgisiz", {}),
+    ev("geriCektim", {}),
+  ];
+  const me = (eventId, x) => ({ id: "a-" + eventId, eventId, who: "me", ...x });
+  const apps = [
+    me("davet", { status: "orgBekliyor", invited: true }),
+    me("teklif", { status: "orgBekliyor", invited: true, fromWaitlist: true, offerExpiresAt: "20:00" }),
+    me("sononay", { status: "orgBekliyor" }),
+    me("basvuru", { status: "beklemede" }),
+    me("kadro", { status: "onaylandi" }),
+    me("reddettim", { status: "reddedildi", invited: true }),
+    me("alinmadim", { status: "reddedildi" }),
+    me("dolduBasvuru", { status: "orgBekliyor" }),
+    me("geriCektim", { status: "iptal" }),
+    { id: "x", eventId: "ilgisiz", who: { id: "u2" }, status: "beklemede" },   // başkasının başvurusu
+  ];
+  const b = mac.maclarimBolumleri(events, apps, { now });
+  const ids = (k) => b[k].map((s) => s.ev.id);
+  assert.deepEqual(ids("bekliyor"), ["teklif", "davet", "sononay"]);   // en yakın tarih önce
+  assert.deepEqual(ids("basvuru").sort(), ["alinmadim", "basvuru", "dolduBasvuru"]);
+  assert.deepEqual(ids("yaklasan").sort(), ["kadro", "kurdum"]);
+  assert.deepEqual(ids("gecmis"), ["eski"]);
+  assert.equal(b.bekleyenSayi, 3);
+  const bul = (k, id) => b[k].find((s) => s.ev.id === id);
+  assert.deepEqual(bul("bekliyor", "davet").actions, { accept: "Varım", decline: "Yokum" });
+  assert.equal(bul("bekliyor", "davet").chip.text, "Davet");
+  assert.equal(bul("bekliyor", "davet").alt, "Mert davet etti");
+  assert.deepEqual(bul("bekliyor", "teklif").actions, { accept: "Yeri al", decline: "Geç" });
+  assert.equal(bul("bekliyor", "teklif").chip.tone, "warn");
+  assert.equal(bul("bekliyor", "sononay").actions.decline, null);
+  assert.equal(bul("basvuru", "basvuru").next.text, "Organizatör bakıyor ⏳");
+  assert.equal(bul("basvuru", "dolduBasvuru").chip.text, "Yer doldu");
+  assert.equal(bul("yaklasan", "kurdum").chip.text, "2 eksik");
+  assert.equal(bul("yaklasan", "kurdum").next.text, "2 kişi eksik · ilanı gruplarda paylaş");
+  assert.equal(bul("yaklasan", "kurdum").next.tone, "danger");
+  assert.equal(bul("yaklasan", "kadro").chip.text, "Kadroda ✓");
+  assert.equal(bul("gecmis", "eski").chip.text, "Puanla");
+  assert.equal(mac.maclarimBolumleri(events, apps, { now, ratedIds: ["eski"] }).gecmis[0].chip, null);
+});
+t("maclarim: süzgeç bölümleri daraltır, rozet süzgeçten bağımsız", () => {
+  const now = new Date(2026, 11, 24, 18, 0);
+  const events = [
+    { id: "o", mine: true, dateISO: "2026-12-26", time: "20:00", status: "acik", needed: 4, filled: 4 },
+    { id: "d", dateISO: "2026-12-26", time: "20:00", status: "acik", needed: 4, filled: 1 },
+  ];
+  const apps = [{ id: "a", eventId: "d", who: "me", status: "orgBekliyor", invited: true }];
+  const org = mac.maclarimBolumleri(events, apps, { now, filtre: "organizator" });
+  assert.equal(org.bekliyor.length, 0); assert.equal(org.yaklasan.length, 1); assert.equal(org.bekleyenSayi, 1);
+  assert.equal(org.yaklasan[0].chip.text, "Kadro tamam");
+  const oy = mac.maclarimBolumleri(events, apps, { now, filtre: "oyuncu" });
+  assert.equal(oy.bekliyor.length, 1); assert.equal(oy.yaklasan.length, 0);
+  // iptal / bitmiş maça davet gösterilmez; boş girdi güvenli
+  assert.equal(mac.maclarimBolumleri([{ ...events[1], status: "iptal" }], apps, { now }).bekleyenSayi, 0);
+  assert.deepEqual(mac.maclarimBolumleri(undefined, undefined).bekliyor, []);
+  assert.equal(mac.macFazi({ dateISO: "2026-12-24", status: "acik" }, now), "bugun");
+});
+t("tema: Maçlarım durum çipleri iki temada ≥4.5:1", () => {
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const rgba = (s, under) => { const m = s.match(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/); if (!m) return s; const a = +m[4]; return "#" + [1, 2, 3].map((i, k) => Math.round(+m[i] * a + parseInt(under.slice(1 + k * 2, 3 + k * 2), 16) * (1 - a)).toString(16).padStart(2, "0")).join(""); };
+  const oran = (fg, bg) => { const x = lum(fg), y = lum(bg); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const T of [th.LIGHT, th.DARK]) {
+    for (const [fg, bg] of [["kitInk", "kitSoft"], ["warn", "warnSoft"], ["dangerInk", "dangerSoft"], ["pitchInk", "pitchSoft"], ["faint", "chalk"]]) {
+      const r = oran(T[fg], rgba(T[bg], T.surface));
+      assert.ok(r >= 4.5, `${T.isDark ? "koyu" : "açık"} ${fg}/${bg}: ${r.toFixed(2)}`);
+    }
+  }
 });
 t("engelliSuz ve içerik şikayeti nedenleri (Apple 1.2)", () => {
   const rows = [{ id: 1, userId: "me" }, { id: 2, userId: "u2" }, { id: 3, userId: "u3" }];
@@ -642,6 +747,37 @@ t("maskele: Sentry olaylarında telefon, e-posta ve IBAN gizlenir", () => {
   assert.equal(mk.maskeleBreadcrumb({ category: "fetch", data: { url: "/auth/v1/otp", phone: "+905321234567" } }).data.phone, "[gizli]");
   assert.equal(mk.maskeleOlay(null), null);
 });
+t("Ücret: yeni ilan boş başlar, seçim yapılmadan Devam pasif (priceMissing)", () => {
+  const src = fs.readFileSync(path.join(here, "../src/screens/CreateScreen.js"), "utf8");
+  assert.doesNotMatch(src, /price: "150"/, "varsayılan 150₺ kaldırılmalı");
+  assert.match(src, /price: "", totalCost: "", priceMode: null/);
+  assert.equal(d.priceMissing({ price: "", totalCost: "", priceMode: null }), true);   // varsayılan form → Devam pasif
+  assert.equal(d.priceMissing({ price: "150", priceMode: null }), true);               // tutar olsa da biçim seçilmeli
+  assert.equal(d.priceMissing({ priceMode: "ucretsiz", price: "" }), false);
+  assert.equal(d.priceMissing({ priceMode: "kisi", price: "" }), true);
+  assert.equal(d.priceMissing({ priceMode: "kisi", price: "120" }), false);
+  assert.equal(d.priceMissing({ priceMode: "bol", totalCost: "", price: "" }), true);
+  assert.equal(d.priceMissing({ priceMode: "bol", totalCost: "2000", price: "143" }), false);
+  assert.deepEqual(d.PRICE_MODES.map(([id]) => id), ["ucretsiz", "kisi", "bol"]);
+});
+t("Ücret: düzenlemede biçim mevcut ilandan çıkarılır (priceModeOf)", () => {
+  assert.equal(d.priceModeOf(null), null);
+  assert.equal(d.priceModeOf({ price: 0, totalCost: null }), "ucretsiz");
+  assert.equal(d.priceModeOf({ price: 150, totalCost: null }), "kisi");
+  assert.equal(d.priceModeOf({ price: 143, totalCost: 2000 }), "bol");
+  assert.equal(d.priceModeOf({ price: null, totalCost: null }), null);   // boş saat şablonu: ücret bilinmiyor → seçim zorunlu
+});
+t("Ücret: 'Geçen sefer' önerisi organizatörün son oyuncu ilanından (lastOwnPrice)", () => {
+  assert.equal(d.lastOwnPrice([]), null);
+  const evs = [
+    { mine: true, kind: "oyuncu", dateISO: "2026-12-01", time: "21:00", price: 120 },
+    { mine: true, kind: "oyuncu", dateISO: "2026-12-10", time: "20:00", price: 150 },
+    { mine: true, kind: "rakip", dateISO: "2026-12-20", time: "20:00", price: 0 },
+    { mine: false, kind: "oyuncu", dateISO: "2026-12-25", time: "20:00", price: 300 },
+  ];
+  assert.equal(d.lastOwnPrice(evs), 150);
+  assert.equal(d.lastOwnPrice([...evs, { mine: true, dateISO: "2026-12-15", time: "19:00", price: 0 }]), null);  // son ilan ücretsizse öneri yok
+});
 // Başvuru alt sayfası: maç özeti şeridi ve gönderim sonucu (src/basvuru.js)
 const bv = await import("../src/basvuru.js");
 t("başvuru özeti: saat, gün, saha · ilçe, ücret · format · seviye, eksik", () => {
@@ -673,5 +809,67 @@ t("başvuru gönderim sonucu: başarıda not temizlenir, hatada korunur", () => 
   const d = bv.gonderimSonucu("dolu"); assert.equal(d.temizle, false); assert.equal(d.dolu, true);
   assert.equal(bv.gonderimSonucu("hata").temizle, false);
   assert.deepEqual(bv.gonderimSonucu("mesgul"), { temizle: false, hata: null });
+});
+const mg = await import("../src/macGunu.js");
+t("maç günü: çip satırı yalnız kadrodaki oyuncuya, maçtan 6 saat önce → maç saati", () => {
+  const simdi = Date.parse("2026-12-31T15:00:00Z");
+  const ev = { joined: true, mine: false, status: "acik", startsAt: "2026-12-31T17:00:00Z" };
+  assert.equal(mg.gunDurumuAcik(ev, simdi), true);
+  assert.equal(mg.gunDurumuAcik({ ...ev, startsAt: "2026-12-31T22:00:00Z" }, simdi), false);   // 7 sa sonra
+  assert.equal(mg.gunDurumuAcik({ ...ev, startsAt: "2026-12-31T14:00:00Z" }, simdi), false);   // geçti
+  assert.equal(mg.gunDurumuAcik({ ...ev, mine: true }, simdi), false);
+  assert.equal(mg.gunDurumuAcik({ ...ev, joined: false }, simdi), false);
+  assert.equal(mg.gunDurumuAcik({ ...ev, status: "iptal" }, simdi), false);
+  assert.equal(mg.gunDurumuAcik({ ...ev, checkedIn: true }, simdi), false);
+  assert.equal(mg.orgGunKartiAcik({ ...ev, mine: true }, simdi), true);
+  assert.equal(mg.orgGunKartiAcik({ ...ev, mine: true, status: "iptal" }, simdi), false);
+});
+t("maç günü: kadro durum özeti, gelemiyor en üstte, misafir sayılmaz", () => {
+  const k = mg.kadroDurumlari([{ id: "a", name: "Ali" }, { id: "b", name: "Can" }, { id: "c", name: "Ece" }, { id: "g:1", name: "Misafir" }],
+    { a: { durum: "geliyor" }, c: { durum: "gelemiyor", yerineAcildi: true } });
+  assert.deepEqual(k.satirlar.map((x) => x.id), ["c", "a", "b"]);
+  assert.equal(k.geliyor, 1); assert.equal(k.gelemiyor, 1); assert.equal(k.bildirmeyen, 1);
+  assert.equal(k.satirlar[0].yerineAcildi, true);
+  assert.equal(mg.durumEtiketi("gec", 10), "+10 dk geç"); assert.equal(mg.durumEtiketi("gelemiyor"), "Gelemiyorum");
+});
+t("maç günü: bildirim düğmesi → durum; dokunma ve bilinmeyen eylem yok sayılır", () => {
+  assert.equal(mg.eylemDurumu("geliyorum"), "geliyor");
+  assert.equal(mg.eylemDurumu("gelemiyorum"), "gelemiyor");
+  assert.equal(mg.eylemDurumu("expo.modules.notifications.actions.DEFAULT"), null);
+  assert.equal(mg.eylemDurumu("toString"), null);
+});
+t("bildirim: maç günü hatırlatmasında Geliyorum/Gelemiyorum durumu", () => {
+  const n = { type: "hatirlatma", data: { eventId: "e1", kategori: "mac_gunu" } };
+  const ev = { id: "e1", status: "acik", joined: true, mine: false };
+  assert.equal(bil.yanitlanabilir({ type: "hatirlatma", data: { eventId: "e1" } }), false);   // organizatör hatırlatması: hap yok
+  assert.deepEqual(bil.yanitDurumu(n, { ev }), { durum: "bekliyor" });
+  assert.deepEqual(bil.yanitDurumu(n, { ev: { ...ev, myGunDurumu: { durum: "gec", gecikme: 10 } } }), { durum: "varim" });
+  assert.deepEqual(bil.yanitDurumu(n, { ev: { ...ev, myGunDurumu: { durum: "gelemiyor" } } }), { durum: "yokum" });
+  assert.equal(bil.yanitDurumu(n, { ev: { ...ev, status: "iptal" } }).durum, "kapali");
+  assert.equal(bil.yanitDurumu(n, { ev: { ...ev, ended: true } }).neden, "Maç oynandı");
+  assert.equal(bil.yanitDurumu(n, { ev: { ...ev, joined: false } }), null);
+});
+t("maç detayı şeridi: etiket ve içerik eşleşir (oyuncu ve rakip ilanı)", () => {
+  const oy = d.bilgiSeridi({ cat: 1, date: "Per 2 Oca · 21:00", format: "7v7", level: "Orta", price: 150 });
+  assert.deepEqual(oy.map((x) => x[1]), ["TARİH", "FORMAT", "SEVİYE"]);
+  assert.deepEqual(oy.map((x) => x[2]), ["Per 2 Oca · 21:00", "7v7", "Orta"]);
+  assert.ok(!oy.some((x) => /₺/.test(x[2])), "ücret şeritte değil, Saha kartında");
+  const rk = d.bilgiSeridi({ kind: "rakip", cat: 1, date: "Cmt · 20:00", format: "7v7", level: "Orta", costMode: "yari_yariya" });
+  assert.deepEqual(rk.map((x) => x[1]), ["TARİH", "FORMAT", "MASRAF"]);
+  assert.equal(rk[1][2], "7v7 · Orta"); assert.equal(rk[2][2], "Ücret yarı yarıya");   // eskiden 'ÜCRET' altında format, 'SEVİYE' altında masraf yazıyordu
+  assert.equal(d.bilgiSeridi({ cat: 1, date: "Cmt", level: "" })[1][2], "—");
+});
+t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () => {
+  const ev = { venue: "Çayyolu Arena", district: "Çankaya", city: "Ankara", venueLat: 39.89, venueLng: 32.69, price: 150, status: "acik" };
+  const k = d.sahaKarti(ev);
+  assert.equal(k.hal, "igneli"); assert.equal(k.yolTarifi, true); assert.equal(k.yer, "Çankaya, Ankara"); assert.equal(k.ucret, "150₺/kişi");
+  assert.equal(d.sahaKarti({ ...ev, venueLat: null, venueLng: null }).hal, "ignesiz");
+  assert.equal(d.sahaKarti({ ...ev, venueLat: 0, venueLng: 0 }).hal, "ignesiz");
+  const bos = d.sahaKarti({ ...ev, venue: " " }); assert.equal(bos.hal, "bos"); assert.equal(bos.yolTarifi, false);
+  assert.equal(d.sahaKarti({ ...ev, status: "iptal" }).yolTarifi, false);
+  assert.equal(d.sahaKarti({ ...ev, ended: true }).pasif, true);
+  assert.equal(d.sahaKarti({ ...ev, price: 0 }).ucret, "Ücretsiz");
+  assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
+  assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
 });
 console.log(`\n${n} test geçti`);

@@ -20,6 +20,7 @@
 - [ ] Metinler (app-store-ve-play-metinleri.md), 6 ekran görüntüsü, 1024×1024 ikon (assets/icon.png)
 - [ ] Gizlilik politikası URL'si: https://eksikvar.app/gizlilik
 - [ ] App Store: yaş derecelendirmesi 17+, "Review Notes" içinde test numarası + kod
+- [ ] App Store Connect → Uygulama Gizliliği etiketi (app-store-gizlilik-etiketi.md; privacy manifest ve şifreleme beyanı app.json'da)
 - [ ] Google Play: Veri güvenliği formu (google-play-veri-guvenligi.md), İçerik derecelendirmesi (IARC), "Kullanıcı tarafından oluşturulan içerik" beyanı, Hesap silme URL'si (https://eksikvar.app/gizlilik#8-kontrolleriniz)
 - [ ] Destek e-postası aktif: destek@eksikvar.app, gizlilik@eksikvar.app, kvkk@eksikvar.app
 

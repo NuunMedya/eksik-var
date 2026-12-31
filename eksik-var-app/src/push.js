@@ -5,6 +5,7 @@ import * as Device from "expo-device";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { izinDurumu } from "./bildirimIzni";
+import { KATEGORI } from "./macGunu";
 
 try {
   if (Notifications && typeof Notifications.setNotificationHandler === "function") Notifications.setNotificationHandler({
@@ -57,9 +58,43 @@ export async function denemeBildirimi(title, body) {
   await Notifications.scheduleNotificationAsync({ content: { title, body, data: { type: "test" } }, trigger: null });
 }
 
-// Bildirime dokununca (uygulama kapalıyken de) veriyi cb'ye ver
+// Maç günü hatırlatmasının düğmeleri ("Geliyorum" / "Gelemiyorum"). Kimlik send-push'taki categoryId ile aynı
+// (supabase/functions/send-push/handler.js KATEGORILER). opensAppToForeground: true — uygulama kapalıyken de
+// yanıt dinleyicisi çalışsın (false iken uygulama öldürülmüşse dinleyici tetiklenmez; expo-notifications 58 türleri).
+export async function bildirimKategorileriniKur() {
+  try {
+    if (Platform.OS === "web" || !Notifications || typeof Notifications.setNotificationCategoryAsync !== "function") return false;
+    await Notifications.setNotificationCategoryAsync(KATEGORI, [
+      { identifier: "geliyorum", buttonTitle: "Geliyorum ✓", options: { opensAppToForeground: true } },
+      { identifier: "gelemiyorum", buttonTitle: "Gelemiyorum", options: { opensAppToForeground: true, isDestructive: true } },
+    ]);
+    return true;
+  } catch {
+    return false;   // Expo Go / desteklenmeyen platform: düğmesiz bildirim yine gelir
+  }
+}
+
+// Bildirime dokununca (uygulama kapalıyken de) veriyi cb'ye ver. Düğmeyle yanıtlandıysa _eylem = düğme kimliği.
+const yanitVerisi = (r) => {
+  const data = (r && r.notification && r.notification.request && r.notification.request.content.data) || {};
+  const eylem = r && r.actionIdentifier && r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER ? r.actionIdentifier : null;
+  return eylem ? { ...data, _eylem: eylem } : data;
+};
+// Düğmeli yanıt bir kez işlenir: son yanıt temizlenmezse her açılışta aynı cevap yeniden gönderilirdi
+const eylemiTemizle = (v) => {
+  if (!v || !v._eylem) return;
+  try { if (typeof Notifications.clearLastNotificationResponse === "function") Notifications.clearLastNotificationResponse(); } catch { /* yok */ }
+};
 export function onNotificationTap(cb) {
-  const sub = Notifications.addNotificationResponseReceivedListener((r) => cb(r.notification.request.content.data || {}));
-  Notifications.getLastNotificationResponseAsync().then((r) => { if (r) cb(r.notification.request.content.data || {}); }).catch(() => {});
+  const sub = Notifications.addNotificationResponseReceivedListener((r) => { const v = yanitVerisi(r); cb(v); eylemiTemizle(v); });
+  // SDK 58: getLastNotificationResponseAsync kullanımdan kalktı → getLastNotificationResponse (eşzamanlı); eskisi yedek
+  try {
+    if (typeof Notifications.getLastNotificationResponse === "function") {
+      const r = Notifications.getLastNotificationResponse();
+      if (r) { const v = yanitVerisi(r); cb(v); eylemiTemizle(v); }
+    } else {
+      Notifications.getLastNotificationResponseAsync().then((r) => { if (r) { const v = yanitVerisi(r); cb(v); eylemiTemizle(v); } }).catch(() => {});
+    }
+  } catch { /* modül yok */ }
   return () => sub.remove();
 }

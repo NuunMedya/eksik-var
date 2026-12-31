@@ -1,1 +1,27 @@
-{"applinks":{"apps":[],"details":[{"appID":"TEAMID.app.eksikvar.mobile","paths":["/e/*"]}]}}
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": [
+          "43PPJK955B.com.nuunmedya.eksikvar"
+        ],
+        "components": [
+          {
+            "/": "/e/*",
+            "comment": "Maç bağlantısı"
+          },
+          {
+            "/": "/d/*",
+            "comment": "Davet bağlantısı"
+          }
+        ],
+        "appID": "43PPJK955B.com.nuunmedya.eksikvar",
+        "paths": [
+          "/e/*",
+          "/d/*"
+        ]
+      }
+    ]
+  }
+}

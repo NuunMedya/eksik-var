@@ -1,5 +1,12 @@
 -- Ödeme oranı yalnız katılınan maçlardan (gelmeme zaten katılımdan düşüyor) + herkes için yeniden hesap
 set search_path = public;
+
+-- Ön koşul (KURULUM_SIRASI.txt): eksikse hiçbir şey yazmadan durur.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = 'guven_puani') then
+    raise exception 'Önce guven-vitrini.sql çalıştırın (users.guven_puani yok)';
+  end if;
+end $$;
 create or replace function public.guven_hesapla(p_user uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare j int; n int; seri int := 0; r record; o_pct numeric; o_say int; puan int; rating numeric;

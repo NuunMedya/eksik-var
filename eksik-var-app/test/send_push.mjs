@@ -75,6 +75,18 @@ await t("tercih kapalı → push yok; DeviceNotRegistered → belirteç silinir"
   await handlePush({ secret: SIR, header: SIR, payload: ins({ id: 7 }) }, olu);
   assert.equal(db.tokens.A, null);
 });
+await t("mac_gunu kategorisi categoryId olarak gider; bilinmeyen kategori gitmez", async () => {
+  const { d, giden, db } = dunya();
+  db.tokens.A = "ExponentPushToken[aCihazi]";
+  db.notifications[8] = { id: 8, user_id: "A", type: "hatirlatma", title: "Maç 2 saat sonra", body: "x", data: { eventId: "e1", kategori: "mac_gunu" }, is_read: false, created_at: "t2" };
+  db.notifications[9] = { id: 9, user_id: "A", type: "hatirlatma", title: "Maç", body: "x", data: { kategori: "uydurma" }, is_read: false, created_at: "t3" };
+  await handlePush({ secret: SIR, header: SIR, payload: ins({ id: 8 }) }, d);
+  await handlePush({ secret: SIR, header: SIR, payload: ins({ id: 9 }) }, d);
+  assert.equal(giden[0].categoryId, "mac_gunu");
+  assert.equal(giden[1].categoryId, undefined);
+  await handlePush({ secret: SIR, header: SIR, payload: ins({ id: 7 }) }, d);
+  assert.equal(giden[2].categoryId, undefined);
+});
 await t("esit: sabit süreli karşılaştırma", async () => {
   assert.equal(esit("abc", "abc"), true); assert.equal(esit("abc", "abd"), false);
   assert.equal(esit("abc", "abcd"), false); assert.equal(esit(undefined, "a"), false);
