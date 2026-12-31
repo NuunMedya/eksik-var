@@ -114,7 +114,13 @@ iz(sira, dosya, var_mi, aciklama) as (values
   (40, 'duzenleme-bildirim.sql', exists (select 1 from fn where proname = 'event_update_audience')
                                  and exists (select 1 from fn where proname = 'event_updated_notice' and def like '%degisiklik_bekleyen%'),
                                                                                                  'event_updated_notice() farkı yazar + event_update_audience()'),
-  (41, 'alarm-erisim.sql',       exists (select 1 from fn where proname = 'alarm_erisim_tahmini')
+  (41, 'yedek-terfi.sql',        exists (select 1 from fn where proname = 'yedek_terfi')
+                                 and exists (select 1 from fn where proname = 'withdraw_application')
+                                 and exists (select 1 from fn where proname = 'account_deletion_summary')
+                                 and exists (select 1 from fn where proname = 'trg_application_reapply')
+                                 and exists (select 1 from fn where proname = 'trg_application_after_insert' and def like '%from_waitlist%'),
+                                                                                                 'yedek_terfi() + withdraw_application() + account_deletion_summary() + yeniden başvuru'),
+  (42, 'alarm-erisim.sql',       exists (select 1 from fn where proname = 'alarm_erisim_tahmini')
                                  and exists (select 1 from fn where proname = 'trg_event_alarm' and def like '%alarm_alicilari%')
                                  and exists (select 1 from fn where proname = 'eksik_alarm_yay' and def like '%alarm_alicilari%'),
                                                                                                  'alarm_erisim_tahmini() + alarm_alicilari() tek kural')

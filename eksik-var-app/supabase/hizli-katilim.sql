@@ -102,7 +102,17 @@ begin
   insert into public.conversation_members (conversation_id, user_id)
   values (v_conv, new.applicant_id), (v_conv, e.organizer_id);
   update public.applications set conversation_id = v_conv where id = new.id;
-  if new.invited_by is not null then
+  if new.from_waitlist then
+    -- yedek teklifi: yer bu kişiye ayrıldı, son onay oyuncuda (yedek-terfi.sql ile aynı)
+    insert into public.messages (conversation_id, sender_id, type, content) values (v_conv, null, 'sistem',
+      'Yedek listesinden yer açıldı: "' || e.title || '". Son onay ' || public.tr_saat(new.offer_expires_at, 'HH24:MI') ||
+      ' · onaylarsan yerin kesinleşir, onaylamazsan sıradaki yedeğe geçer.');
+    insert into public.notifications (user_id, type, title, body, data)
+    values (new.applicant_id, 'yedek', 'Yer açıldı 🎉 Onayını bekliyor',
+            e.title || ' · ' || public.tr_saat(e.event_date, 'DD.MM HH24:MI') ||
+            ' · son onay ' || public.tr_saat(new.offer_expires_at, 'HH24:MI'),
+            jsonb_build_object('eventId', e.id, 'chatId', v_conv));
+  elsif new.invited_by is not null then
     insert into public.messages (conversation_id, sender_id, type, content) values (v_conv, null, 'sistem',
       (select full_name from public.users where id = e.organizer_id) || ' seni "' || e.title || '" kadrosuna davet etti. Kabul edersen yerin kesinleşir.');
     insert into public.notifications (user_id, type, title, body, data)

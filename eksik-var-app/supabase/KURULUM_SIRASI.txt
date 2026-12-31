@@ -66,4 +66,5 @@ puan-yorum-koruma.sql      # icerik-sikayet.sql'den SONRA (reports.rating_id, pu
 hesap-silme-gercek.sql     # iptal-bildirim.sql'den SONRA (_iptal_bildir); auth kaydı + kova dosyaları: functions/delete-account
 posts-guncelle-mvp.sql      # icerik-sikayet.sql'den SONRA (icerik_yonetici); posts UPDATE kuralı + MVP oyu kadro içi
 duzenleme-bildirim.sql     # setup.sql'den sonra herhangi bir yerde; event_updated_notice dönüşü void → int
+yedek-terfi.sql            # basvuru-koruma.sql'den SONRA; hizli-katilim.sql'in başvuru bildirimini yedek dalıyla yeniler; eksik-duzenle.sql'den SONRA
 alarm-erisim.sql           # eksik-alarmi.sql ve mac-gunu.sql'den SONRA (alarm_alicilari: Eksik Alarmı'nın tek eşleşme kuralı)
