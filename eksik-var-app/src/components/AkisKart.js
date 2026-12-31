@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
 import { C, onThemeChange } from "../theme";
-import { CATEGORIES, GUNLER_UZUN, needsSummary, venueModeLabel, costModeLabel, formatLabel, relInfo, relColor } from "../data";
+import { CATEGORIES, GUNLER_UZUN, needsSummary, venueModeLabel, costModeLabel, formatLabel, relInfo, relColor, akisUygunluk } from "../data";
 import { Stars, EksikBadge, GuvenRozeti } from "../components";
 import { saatBlogu } from "../zaman";
 
@@ -43,14 +43,45 @@ export function SaatBlok({ ev }) {
   );
 }
 
-export function EventCard({ ev, onOpen, testID = "akis-kart" }) {
+// Kartta "bana uygun mu?" satırı: mevki eşleşmesi ve onaysız katılım hapları; eşleşme yoksa genel eksik özeti
+export function UygunlukSatiri({ ev, u }) {
+  const ozet = needsSummary(ev);
+  if (!u.eslesen.length && !u.hizli) {
+    return ozet ? (
+      <Text style={{ fontSize: 12, fontWeight: "800", color: u.mevkiDolu ? C.faint : C.kit, marginTop: 7 }}>
+        {ozet}{u.mevkiDolu ? " · " + t("senin mevkin dolu") : ""}
+      </Text>
+    ) : null;
+  }
+  return (
+    <View style={{ gap: 6, marginTop: 7, alignItems: "flex-start" }}>
+      {u.eslesen.length > 0 && (
+        <View style={[st.uygunHap, { backgroundColor: C.pitchSoft }]} testID="kart-uygun-hap">
+          <Ionicons name="checkmark" size={12} color={C.pitch} />
+          <Text style={[st.uygunText, { color: C.pitch }]} numberOfLines={1}>{t("Senin mevkin aranıyor")} · {u.eslesen.join(", ")}</Text>
+        </View>
+      )}
+      {u.hizli && (
+        <View style={[st.uygunHap, { backgroundColor: C.kitSoft }]} testID="kart-hizli-hap">
+          <Text style={[st.uygunText, { color: C.kit }]}>⚡ {t("Onaysız katıl")}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function EventCard({ ev, onOpen, me, testID = "akis-kart" }) {
   const done = ev.status === "doldu";
+  const u = akisUygunluk(ev, me);
+  const etiket = [ev.title, saatBlogu(ev).saat, (ev.venue || "").split(",")[0], u.eslesen.length ? t("senin mevkin aranıyor") : null, u.hizli ? t("onaysız katılabilirsin") : null].filter(Boolean).join(", ");
   return (
     <TouchableOpacity
       onPress={() => onOpen(ev.id)}
       activeOpacity={0.85}
       style={[st.card, st.cardSatir, done && !ev.joined && { opacity: 0.65 }]}
       testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={etiket}
     >
       <SaatBlok ev={ev} />
       <View style={{ flex: 1 }}>
@@ -77,9 +108,7 @@ export function EventCard({ ev, onOpen, testID = "akis-kart" }) {
           {ev.gorev && ev.gorev.hakem && !ev.hakem && <View style={[st.pill, { backgroundColor: C.roleSoft }]}><Text style={[st.pillText, { color: C.role }]}>🟣 {t("Hakem aranıyor")}</Text></View>}
           {ev.gorev && ev.gorev.medya && !ev.medya && <View style={[st.pill, { backgroundColor: C.roleSoft }]}><Text style={[st.pillText, { color: C.role }]}>🎥 {t("Kameraman aranıyor")}</Text></View>}
         </View>
-        {needsSummary(ev) && (
-          <Text style={{ fontSize: 12, fontWeight: "800", color: C.kit, marginTop: 7 }}>{needsSummary(ev)}</Text>
-        )}
+        <UygunlukSatiri ev={ev} u={u} />
         {ev.status === "doldu" && !ev.joined && (
           <Text style={{ fontSize: 12, fontWeight: "700", color: C.faint, marginTop: 7 }}>
             ⏳ {ev.myWaitlist ? "Yedek listesindesin" : ev.waitlistCount ? `${ev.waitlistCount} yedek bekliyor · yedek olabilirsin` : "Yedek olabilirsin"}
@@ -90,7 +119,7 @@ export function EventCard({ ev, onOpen, testID = "akis-kart" }) {
         ) : ev.org ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 7 }}>
             <Text style={[st.orgSatir, { marginTop: 0 }]} numberOfLines={1}>{ev.org.name}</Text>
-            <Stars value={ev.org.rating} size={9} />
+            {ev.org.count > 0 && <Stars value={ev.org.rating} size={9} />}
             <GuvenRozeti user={ev.org} small />
           </View>
         ) : null}
@@ -135,6 +164,8 @@ const mkSt = () => StyleSheet.create({
   teamBox: { width: 44, height: 44, borderRadius: 12, backgroundColor: C.kitSoft, alignItems: "center", justifyContent: "center" },
   pill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   pillText: { fontSize: 11, fontWeight: "800", color: C.ink },
+  uygunHap: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, maxWidth: "100%" },
+  uygunText: { fontSize: 11, fontWeight: "800", flexShrink: 1 },
 });
 let st = mkSt();
 onThemeChange(() => { st = mkSt(); });

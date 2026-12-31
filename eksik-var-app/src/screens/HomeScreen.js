@@ -1,7 +1,7 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import {
   View, Text, TouchableOpacity, FlatList, ScrollView, StyleSheet,
-  TextInput,
+  TextInput, Modal,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { t } from "../i18n";
@@ -13,13 +13,67 @@ import { EventCard, RakipCard, AkisIskelet } from "../components/AkisKart";
 import MarketCard from "./MarketCard";
 import LigKart from "./LigKart";
 import BosSaatSerit from "./BosSaatSerit";
-import { marketFilter, posLabel } from "../data";
+import { marketFilter, posLabel, akisUygunluk, uygunlariOneAl, akisaEkle } from "../data";
 import { segmentSayilari, segmenteUyar, varsayilanSegment, sonrakiDoluSegment, gruplaBasliklarla } from "../zaman";
 import { olay } from "../izleme";
-import { LIG_GORUNURLUK, LIG_GORUNUR_ORAN, LIG_GORUNUR_MS, gorunurOran, gorunenLigler } from "../ligGorunum";
+import { LIG_GORUNURLUK, gorunenLigler } from "../ligGorunum";
 
 const SEG_AD = { bugun: "Bugün", yarin: "Yarın", hsonu: "H. sonu", tumu: "Tümü" };
 const SEG_UZUN = { bugun: "Bugün", yarin: "Yarın", hsonu: "Hafta sonu", tumu: "" };
+
+// Boş saatler akışta tek satır: "🏟️ 3 boş saat var · gör ›" — dokununca işletme saatleri şeridi açılır
+function BosSaatSatir({ slots, acik, onToggle, onTake }) {
+  return (
+    <View style={{ marginBottom: 12 }}>
+      <TouchableOpacity onPress={onToggle} activeOpacity={0.85} testID="akis-bos-saat" accessibilityRole="button" accessibilityState={{ expanded: !!acik }}
+        style={st.bosSaatSatir}>
+        <Text style={{ fontSize: 14 }}>🏟️</Text>
+        <Text style={{ flex: 1, fontSize: 13, fontWeight: "800", color: C.ink }} numberOfLines={1}>
+          {t("{n} boş saat var", { n: slots.length })} <Text style={{ color: C.faint, fontWeight: "600" }}>· {t("saha sahiplerinden")}</Text>
+        </Text>
+        <Text style={{ fontSize: 13, fontWeight: "800", color: C.turfText }}>{acik ? t("gizle") : t("gör")} {acik ? "▴" : "›"}</Text>
+      </TouchableOpacity>
+      {acik && <View style={{ marginHorizontal: -16 }}><BosSaatSerit slots={slots} onTake={onTake} /></View>}
+    </View>
+  );
+}
+
+function Secenek({ ikon, baslik, alt, onPress, testID, tone }) {
+  return (
+    <TouchableOpacity onPress={onPress} activeOpacity={0.85} testID={testID} accessibilityRole="button" accessibilityLabel={baslik}
+      style={st.secenek}>
+      <View style={[st.secenekIkon, { backgroundColor: tone }]}><Text style={{ fontSize: 20 }}>{ikon}</Text></View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 15, fontWeight: "900", color: C.ink }}>{baslik}</Text>
+        <Text style={{ fontSize: 12, color: C.faint, marginTop: 1 }}>{alt}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={C.faint} />
+    </TouchableOpacity>
+  );
+}
+
+// "İlan ver" alt sayfası: Oyuncu arıyorum · Rakip arıyorum · Boş saat al (varsa)
+function IlanVerSheet({ visible, onClose, onOyuncu, onRakip, slots, onTake }) {
+  const [bosAcik, setBosAcik] = useState(false);
+  const kapat = () => { setBosAcik(false); onClose(); };
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={kapat}>
+      <View style={st.backdrop}>
+        <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={kapat} accessibilityLabel={t("Kapat")} />
+        <View style={st.sheet} testID="ilan-ver-sayfa">
+          <Text style={{ fontSize: 17, fontWeight: "900", color: C.ink, marginBottom: 10 }}>{t("İlan ver")}</Text>
+          <Secenek ikon="🧤" baslik={t("Oyuncu arıyorum")} alt={t("Kadronu tamamla")} onPress={onOyuncu} testID="ilan-oyuncu" tone={C.pitchSoft} />
+          <Secenek ikon="🆚" baslik={t("Rakip arıyorum")} alt={t("Takımına rakip bul")} onPress={onRakip} testID="ilan-rakip" tone={C.kitSoft} />
+          {slots.length > 0 && (
+            <Secenek ikon="🏟️" baslik={t("Boş saat al")} alt={t("{n} saha saati boşta · saha, saat ve ücret hazır gelir", { n: slots.length })}
+              onPress={() => setBosAcik((a) => !a)} testID="ilan-bos-saat" tone={C.chalk} />
+          )}
+          {bosAcik && <View style={{ marginHorizontal: -16 }}><BosSaatSerit slots={slots} onTake={(s2) => { kapat(); onTake(s2); }} /></View>}
+        </View>
+      </View>
+    </Modal>
+  );
+}
 
 /* Öne çıkan (ilk) lig başlıkta; kalanlar akışa her 8 ilanda bir serpiştirilir */
 function ligSerpistir(list, leagues, kind) {
@@ -29,7 +83,7 @@ function ligSerpistir(list, leagues, kind) {
   return out;
 }
 
-export default function HomeScreen({ user, events, onOpen, onAttendance, onChangeCity, onNotifications, unreadCount = 0, blockedIds = [], onCreate = () => {}, onBringTeam = () => {}, loading = false, offline = false, sponsors = [], onSponsor = () => {}, market = [], onOpenPlayer = () => {}, onEditListing = () => {}, onOfferPlayer = null, initialKind = "oyuncu" , onCreateRakip, onMatches = () => {}, onOpenShowcase = () => {}, leagues = [], onLeagueApply = () => {}, onLeagueOpen = () => {}, onLeagueSeen = () => {}, slots = [], onTakeSlot = () => {} }) {
+export default function HomeScreen({ user, events, onOpen, onAttendance, onChangeCity, onNotifications, unreadCount = 0, blockedIds = [], onCreate = () => {}, onBringTeam = () => {}, loading = false, offline = false, sponsors = [], onSponsor = () => {}, market = [], onOpenPlayer = () => {}, onEditListing = () => {}, onOfferPlayer = null, initialKind = "oyuncu" , onCreateRakip, onMatches = () => {}, onOpenShowcase = () => {}, leagues = [], onLeagueApply = () => {}, onLeagueOpen = () => {}, onLeagueSeen = () => {}, slots = [], onTakeSlot = () => {}, onEditProfile = () => {} }) {
   const [district, setDistrict] = useState("Tümü");
   const [cat, setCat] = useState(1); // açılış: ⚽ seçili
   const [kind, setKind] = useState(initialKind);
@@ -37,18 +91,13 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
   // Lig gösterimi: yalnız kart ekranda %50 / 1 sn göründüğünde (ligGorunum.js)
   const ligGorulduRef = useRef(onLeagueSeen); ligGorulduRef.current = onLeagueSeen;
   const akisGorunur = useRef(({ viewableItems }) => { gorunenLigler(viewableItems).forEach((l) => ligGorulduRef.current(l)); }).current;
+  // Öne çıkan lig artık akışın içinde (3. karttan sonra): gösterimi diğer lig kartları gibi FlatList görünürlüğüyle sayılır
   const oneLig = kind === "oyuncu" && leagues.length > 0 ? leagues[0] : null;
-  const oneOlcu = useRef(null), kaydirma = useRef(0), listeH = useRef(0), oneSayac = useRef(null);
-  const oneKontrol = () => {
-    const o = oneOlcu.current;
-    const gorunur = !!(oneLig && o && gorunurOran(o.y, o.h, kaydirma.current, listeH.current) >= LIG_GORUNUR_ORAN);
-    if (gorunur && !oneSayac.current) {
-      const lig = oneLig;
-      oneSayac.current = setTimeout(() => { oneSayac.current = null; ligGorulduRef.current(lig); }, LIG_GORUNUR_MS);
-    } else if (!gorunur && oneSayac.current) { clearTimeout(oneSayac.current); oneSayac.current = null; }
-  };
-  useEffect(() => { if (oneSayac.current) { clearTimeout(oneSayac.current); oneSayac.current = null; } oneKontrol(); }, [oneLig && oneLig.id]);
-  useEffect(() => () => { if (oneSayac.current) clearTimeout(oneSayac.current); }, []);
+  const [banaUygun, setBanaUygun] = useState(false);
+  const [ilanSheet, setIlanSheet] = useState(false);
+  const [bosSaatAcik, setBosSaatAcik] = useState(false);
+  const mevkiVar = (user.positions || []).length > 0;
+  const uygunMu = (e) => akisUygunluk(e, user).uygun;
   const counts = {};
   events.forEach((e) => {
     if (e.ended || e.status === "iptal" || e.city !== user.city) return;
@@ -72,10 +121,13 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
   const canli = events.filter((e) => !e.ended && e.status !== "iptal" && e.city === user.city && !(e.org && blockedIds.includes(e.org.id)));
   const oyuncuSay = canli.filter((e) => (e.kind || "oyuncu") === "oyuncu").length;
   const rakipSay = canli.filter((e) => e.kind === "rakip").length;
-  const tumList = events.filter(
+  const tumHam = events.filter(
     (e) => !e.ended && e.status !== "iptal" && (e.kind || "oyuncu") === kind && e.city === user.city && !(e.org && blockedIds.includes(e.org.id)) &&
       (district === "Tümü" || e.district === district) && (cat === 0 || e.cat === cat)
   );
+  // "🎯 Bana uygun": yalnız oyuncu ilanlarında; mevki eşleşen ya da serbest yeri / onaysız katılımı olan maçlar
+  const uygunSuz = banaUygun && kind === "oyuncu" && mevkiVar;
+  const tumList = uygunSuz ? tumHam.filter(uygunMu) : tumHam;
   // Zaman süzgeci: sayılar ekrandaki listeyle (tür + ilçe + kategori) aynı kümeden sayılır, rozet = kart sayısı
   const segSay = segmentSayilari(tumList);
   const [segSecim, setSegSecim] = useState(null);   // null = otomatik (bugün maç varsa "Bugün")
@@ -83,9 +135,65 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
   const segSec = (s2) => { setSegSecim(s2); olay("akis_segment", { segment: s2, sayi: segSay[s2] }); };
   const zamanli = kind !== "pazar";
   const list = zamanli ? tumList.filter((e) => segmenteUyar(e, seg)) : tumList;
+  const segHam = zamanli ? tumHam.filter((e) => segmenteUyar(e, seg)) : tumHam;   // süzgeçsiz, aynı zaman diliminde
+  const banaSay = kind === "oyuncu" && mevkiVar ? segHam.filter(uygunMu).length : 0;
+  const bosSlots = kind === "oyuncu" ? slots.filter((s) => s.cat === cat && (district === "Tümü" || s.district === district)) : [];
+  const ekler = kind === "oyuncu" ? [
+    oneLig && { id: "lig-one-" + oneLig.id, kind: "lig", lig: oneLig, featured: true },
+    bosSlots.length > 0 && { id: "bos-saat", kind: "bossaat" },
+  ].filter(Boolean) : [];
+  const akisVeri = () => {
+    if (kind === "pazar") return pazarAra(marketFilter(market, { cat, district }));
+    if (loading && list.length === 0) return [];
+    if (list.length === 0) return ekler.length ? [{ id: "akis-bos", kind: "bos" }, ...ekler] : [];
+    return ligSerpistir(akisaEkle(uygunlariOneAl(gruplaBasliklarla(list), user), ekler), leagues, kind);
+  };
+  const ilanVer = (fn) => { setIlanSheet(false); olay("akis_ilan_ver", { secim: fn === onCreateRakip ? "rakip" : "oyuncu" }); fn && fn(); };
   const acDetay = (id) => { olay("akis_detay_ac", { segment: zamanli ? seg : "pazar" }); onOpen(id); };
   const yer = district === "Tümü" ? user.city : district;
   const sonraki = zamanli && seg !== "tumu" ? sonrakiDoluSegment(seg, segSay) : null;
+
+  const bosIcerik = () => (
+    <View>
+      {uygunSuz && segHam.length > 0 ? (
+        <View style={st.empty} testID="akis-bos-uygun">
+          <Text style={{ fontWeight: "800", color: C.ink, textAlign: "center" }}>
+            {`${t(SEG_UZUN[seg] || "")} ${yer}'da ${t("senin mevkine yer yok")}`.trim()}
+          </Text>
+          <TouchableOpacity onPress={() => setBanaUygun(false)} style={{ marginTop: 8 }} testID="akis-tum-maclar">
+            <Text style={{ color: C.pitch, fontWeight: "800", fontSize: 13 }}>{t("Tüm maçlar ({n})", { n: segHam.length })} ›</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (zamanli && seg !== "tumu" && tumList.length > 0 ? (
+          <View style={st.empty} testID="akis-bos-segment">
+            <Text style={{ fontWeight: "800", color: C.ink, textAlign: "center" }}>
+              {`${t(SEG_UZUN[seg])} ${yer}'da ${kind === "rakip" ? "rakip arayan yok" : "eksik yok"}`}
+            </Text>
+            {sonraki && (
+              <TouchableOpacity onPress={() => segSec(sonraki)} style={{ marginTop: 6 }} testID="akis-sonraki-segment">
+                <Text style={{ color: C.pitch, fontWeight: "800", fontSize: 13 }}>
+                  {sonraki === "tumu" ? `Tüm günlerde ${segSay.tumu} maç var →` : `${t(SEG_UZUN[sonraki])} ${segSay[sonraki]} maç var →`}
+                </Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={kind === "rakip" ? onCreateRakip : onCreate} style={st.emptyBtn} testID="akis-bos-ilan-ver">
+              <Ionicons name="add" size={18} color="#fff" />
+              <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>{t("İlan ver")}</Text>
+            </TouchableOpacity>
+          </View>
+          ) : (
+          <View style={st.empty}>
+            <Text style={{ fontWeight: "800", color: C.ink }}>
+              {kind === "pazar" ? t("Takım arayan oyuncu yok") : kind === "rakip" ? "Rakip arayan takım yok" : district === "Tümü" ? `${user.city}'da henüz açık talep yok` : `${district}'da açık talep yok`}
+            </Text>
+            <Text style={{ color: C.faint, fontSize: 13, marginTop: 4, textAlign: "center" }}>
+              {kind === "pazar" ? t("İlk vitrini sen aç; puanın ve güvenilirliğin kartında hazır.") : kind === "rakip" ? "İlk rakip ilanını sen aç; ilindeki takım kaptanlarına bildirim gider." : "Yakınında ilan açıldığında sana bildirim gelir."}
+            </Text>
+
+          </View>
+          ))}
+    </View>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: C.chalk }}>
@@ -152,8 +260,37 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
           </TouchableOpacity>
         ))}
       </View>
-      <View style={{ paddingTop: 6 }}>
+      {kind !== "pazar" && (
+        <View style={st.hizliSatir}>
+          <TouchableOpacity onPress={() => setIlanSheet(true)} activeOpacity={0.85} testID="akis-ilan-ver"
+            accessibilityRole="button" accessibilityLabel={t("İlan ver")}
+            style={[st.hizliHap, { backgroundColor: C.pitchBtn }]}>
+            <Ionicons name="add" size={18} color={C.pitchBtnText} />
+            <Text style={[st.hizliText, { color: C.pitchBtnText }]}>{t("İlan ver")}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={onOpenShowcase} activeOpacity={0.85} testID="akis-takim-ariyorum"
+            accessibilityRole="button" accessibilityLabel={t("Takım arıyorum")} accessibilityHint={t("Oyuncu ilanını paylaş, teklifler gelsin")}
+            style={[st.hizliHap, { backgroundColor: C.kitSoft }]}>
+            <Text style={{ fontSize: 15 }}>🎽</Text>
+            <Text style={[st.hizliText, { color: C.kit }]}>{t("Takım arıyorum")}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      <View style={{ paddingTop: 8 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16 }}>
+          {kind === "oyuncu" && (mevkiVar ? (
+            <TouchableOpacity onPress={() => { const yeni = !banaUygun; setBanaUygun(yeni); setSegSecim(null); olay("akis_bana_uygun", { acik: yeni, sayi: banaSay }); }}
+              testID="akis-bana-uygun" accessibilityRole="button" accessibilityState={{ selected: banaUygun }}
+              accessibilityLabel={t("Bana uygun, {n} maç", { n: banaSay })}
+              style={[st.uygunCip, banaUygun ? { backgroundColor: C.chipOn, borderColor: C.chipOn } : { backgroundColor: C.surface, borderColor: C.line }]}>
+              <Text style={[st.uygunCipText, { color: banaUygun ? C.chipOnText : C.ink }]}>🎯 {t("Bana uygun")} · {banaSay}</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity onPress={onEditProfile} testID="akis-mevki-sec" accessibilityRole="button"
+              style={[st.uygunCip, { backgroundColor: C.surface, borderColor: C.line, borderStyle: "dashed" }]}>
+              <Text style={[st.uygunCipText, { color: C.turfText }]}>🎯 {t("Mevkini seç, sana uygun maçları öne çıkaralım")} ›</Text>
+            </TouchableOpacity>
+          ))}
           <Chip label={t("home.allDistricts")} active={district === "Tümü"} onPress={() => setDistrict("Tümü")} />
           {districts.map((d) => (
             <Chip
@@ -174,29 +311,19 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
       )}
       {loading && list.length === 0 ? <View style={{ padding: 16 }}><AkisIskelet /></View> : null}
       <FlatList
-        data={kind === "pazar" ? pazarAra(marketFilter(market, { cat, district })) : loading && list.length === 0 ? [] : ligSerpistir(gruplaBasliklarla(list), leagues, kind)}
+        data={akisVeri()}
         keyExtractor={(e) => e.id}
         renderItem={({ item }) => kind === "pazar" ? <MarketCard p={item} onOpen={() => onOpenPlayer(item)} onOffer={onOfferPlayer} />
-          : item.kind === "lig" ? <LigKart lig={item.lig} onApply={onLeagueApply} onOpen={onLeagueOpen} />
+          : item.kind === "lig" ? <LigKart lig={item.lig} featured={!!item.featured} onApply={onLeagueApply} onOpen={onLeagueOpen} />
+          : item.kind === "bossaat" ? <BosSaatSatir slots={bosSlots} acik={bosSaatAcik} onToggle={() => setBosSaatAcik((a) => !a)} onTake={onTakeSlot} />
+          : item.kind === "bos" ? bosIcerik()
           : item.kind === "baslik" ? <Text style={st.bolum}>{t(item.baslik).toLocaleUpperCase("tr")}</Text>
-          : item.kind === "rakip" ? <RakipCard ev={item} onOpen={acDetay} /> : <EventCard ev={item} onOpen={acDetay} />}
+          : item.kind === "rakip" ? <RakipCard ev={item} onOpen={acDetay} /> : <EventCard ev={item} onOpen={acDetay} me={user} />}
         contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
         viewabilityConfig={LIG_GORUNURLUK}
         onViewableItemsChanged={akisGorunur}
-        onLayout={(e) => { listeH.current = e.nativeEvent.layout.height; oneKontrol(); }}
-        onScroll={(e) => { kaydirma.current = e.nativeEvent.contentOffset.y; oneKontrol(); }}
-        scrollEventThrottle={100}
         ListHeaderComponent={
           <View>
-            {kind === "oyuncu" && (
-              <BosSaatSerit slots={slots.filter((s) => s.cat === cat && (district === "Tümü" || s.district === district))} onTake={onTakeSlot} />
-            )}
-            {oneLig && (
-              // y: başlık, içerik dolgusunun (16) altında başlar
-              <View onLayout={(e) => { const { y, height } = e.nativeEvent.layout; oneOlcu.current = { y: y + 16, h: height }; oneKontrol(); }}>
-                <LigKart lig={oneLig} featured onApply={onLeagueApply} onOpen={onLeagueOpen} />
-              </View>
-            )}
             {kind === "pazar" && (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, marginBottom: 12 }}>
                 <Ionicons name="search" size={16} color={C.faint} />
@@ -207,68 +334,14 @@ export default function HomeScreen({ user, events, onOpen, onAttendance, onChang
                 )}
               </View>
             )}
-            {kind === "oyuncu" && (
-              <View style={{ flexDirection: "row", gap: 10, marginBottom: 12 }}>
-                <TouchableOpacity onPress={onCreate} activeOpacity={0.85}
-                  style={{ flex: 1, backgroundColor: C.pitchSoft, borderWidth: 1.5, borderColor: C.pitch, borderRadius: 16, padding: 13, gap: 3 }}>
-                  <Text style={{ fontSize: 22 }}>🧤</Text>
-                  <Text style={{ fontSize: 14, fontWeight: "900", color: C.pitch }}>{t("Oyuncu arıyorum")}</Text>
-                  <Text style={{ fontSize: 11, color: C.faint }}>{t("Kadronu tamamla")}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={onCreateRakip} activeOpacity={0.85}
-                  style={{ flex: 1, backgroundColor: C.kitSoft, borderWidth: 1.5, borderColor: C.kit, borderRadius: 16, padding: 13, gap: 3 }}>
-                  <Text style={{ fontSize: 22 }}>🆚</Text>
-                  <Text style={{ fontSize: 14, fontWeight: "900", color: C.kit }}>{t("Rakip arıyorum")}</Text>
-                  <Text style={{ fontSize: 11, color: C.faint }}>{t("Takımına rakip bul")}</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-            {kind === "oyuncu" && (
-              <TouchableOpacity onPress={onOpenShowcase} activeOpacity={0.85}
-                style={{ flexDirection: "row", alignItems: "center", gap: 9, backgroundColor: C.isDark ? "#16232E" : "#F0F6FB", borderWidth: 1.5, borderColor: C.isDark ? "#3E5A75" : "#A8C7E4", borderRadius: 16, paddingHorizontal: 13, paddingVertical: 9, marginBottom: 12 }}>
-                <Text style={{ fontSize: 19 }}>🎽</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 13.5, fontWeight: "900", color: C.isDark ? "#9CC1E8" : "#3E6C99" }}>{t("Oyuncuyum, takım arıyorum")}</Text>
-                  <Text style={{ fontSize: 10.5, color: C.faint }}>{t("Oyuncu ilanını paylaş, teklifler gelsin")}</Text>
-                </View>
-              </TouchableOpacity>
-            )}
           </View>
         }
-        ListEmptyComponent={loading ? null :
-          <View>
-          {zamanli && seg !== "tumu" && tumList.length > 0 ? (
-          <View style={st.empty} testID="akis-bos-segment">
-            <Text style={{ fontWeight: "800", color: C.ink, textAlign: "center" }}>
-              {`${t(SEG_UZUN[seg])} ${yer}'da ${kind === "rakip" ? "rakip arayan yok" : "eksik yok"}`}
-            </Text>
-            {sonraki && (
-              <TouchableOpacity onPress={() => segSec(sonraki)} style={{ marginTop: 6 }} testID="akis-sonraki-segment">
-                <Text style={{ color: C.pitch, fontWeight: "800", fontSize: 13 }}>
-                  {sonraki === "tumu" ? `Tüm günlerde ${segSay.tumu} maç var →` : `${t(SEG_UZUN[sonraki])} ${segSay[sonraki]} maç var →`}
-                </Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity onPress={kind === "rakip" ? onCreateRakip : onCreate} style={st.emptyBtn} testID="akis-ilan-ver">
-              <Ionicons name="add" size={18} color="#fff" />
-              <Text style={{ color: "#fff", fontWeight: "900", fontSize: 14 }}>{t("İlan ver")}</Text>
-            </TouchableOpacity>
-          </View>
-          ) : (
-          <View style={st.empty}>
-            <Text style={{ fontWeight: "800", color: C.ink }}>
-              {kind === "pazar" ? t("Takım arayan oyuncu yok") : kind === "rakip" ? "Rakip arayan takım yok" : district === "Tümü" ? `${user.city}'da henüz açık talep yok` : `${district}'da açık talep yok`}
-            </Text>
-            <Text style={{ color: C.faint, fontSize: 13, marginTop: 4, textAlign: "center" }}>
-              {kind === "pazar" ? t("İlk vitrini sen aç; puanın ve güvenilirliğin kartında hazır.") : kind === "rakip" ? "İlk rakip ilanını sen aç; ilindeki takım kaptanlarına bildirim gider." : "Yakınında ilan açıldığında sana bildirim gelir."}
-            </Text>
-
-          </View>
-          )}
-          </View>
-        }
+        ListEmptyComponent={loading ? null : bosIcerik()}
       />
 
+      <IlanVerSheet visible={ilanSheet} onClose={() => setIlanSheet(false)}
+        onOyuncu={() => ilanVer(onCreate)} onRakip={() => ilanVer(onCreateRakip)}
+        slots={slots.filter((s2) => s2.cat === cat && (district === "Tümü" || s2.district === district))} onTake={onTakeSlot} />
       <PickerSheet
         visible={districtPicker}
         title={`${user.city} ilçeleri`}
@@ -326,6 +399,16 @@ const mkSt = () => StyleSheet.create({
   upCard: { width: 170, backgroundColor: C.surface, borderRadius: 14, padding: 10, borderWidth: 1.5, borderColor: C.pitchSoft },
   offline: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: C.kit, paddingVertical: 6 },
   emptyBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: C.turf, borderRadius: 14, paddingVertical: 13, paddingHorizontal: 22, marginTop: 12, alignSelf: "stretch" },
+  hizliSatir: { flexDirection: "row", gap: 10, marginHorizontal: 16, marginTop: 10 },
+  hizliHap: { flex: 1, minHeight: 44, borderRadius: 999, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 12 },
+  hizliText: { fontSize: 14, fontWeight: "900" },
+  uygunCip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, marginRight: 8, justifyContent: "center" },
+  uygunCipText: { fontSize: 13, fontWeight: "800" },
+  bosSaatSatir: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, minHeight: 44 },
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)" },
+  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 16, paddingBottom: 32, gap: 8 },
+  secenek: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface },
+  secenekIkon: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   empty: {
     borderWidth: 1.5, borderStyle: "dashed", borderColor: C.line,
     borderRadius: 18, padding: 28, alignItems: "center", marginTop: 8,
