@@ -73,4 +73,5 @@ alarm-erisim.sql           # eksik-alarmi.sql ve mac-gunu.sql'den SONRA (alarm_a
 kullanici-gizli-alanlar.sql  # me_hesap(). 2. aşama kullanici-gizli-alanlar-kapat.sql yeni istemci (USER_COLS gizli
                              # sütunları istemeyen) yayıldıktan sonra elle çalıştırılır; o zamana dek bu listede YOK.
 alarm-hafta-sonu.sql       # alarm-erisim.sql'den SONRA (alarm_alicilari'ya hafta sonu penceresi + Son çağrı)
+sohbet-rol-kilit.sql       # setup.sql'den sonra herhangi bir yer; conversation_members sütun izinleri + pin_message + sahte yönetici temizliği
 tamamla-koruma.sql         # seri-devam.sql'den SONRA (_seri_ilan_ac); complete_event durum/idempotent koruması + MVP cron'u

@@ -5,7 +5,7 @@
 -- Not: bazı eski düzeltmeler (yetki-anon, koruma-duzelt, guven-duzelt) sonradan setup.sql / guven-vitrini.sql'e
 -- katıldı; izleri o dosyalarla birlikte "var" görünür — bu doğrudur, ayrıca çalıştırmak gerekmez. Aynı nedenle
 -- setup.sql'in güncel hâli yeniden çalıştırılmış bir projede yetki-anon, yoklama-kodu, basvuru-koruma, katilim-gizlilik,
--- kadro-kilit, seri-devam, tamamla-koruma, iptal-bildirim, teklif-koruma, gizlilik-sunucu, mac-gunu, duzenleme-bildirim ve kullanici-gizli-alanlar da "var" görünür (setup.sql bu düzeltmeleri içerir).
+-- kadro-kilit, seri-devam, iptal-bildirim, teklif-koruma, gizlilik-sunucu, mac-gunu, duzenleme-bildirim, kullanici-gizli-alanlar, sohbet-rol-kilit ve tamamla-koruma da "var" görünür (setup.sql bu düzeltmeleri içerir).
 
 -- 1) Üç kritik nesne (güven puanı ve kısaltılmış organizatör adı bunlara bağlı)
 select
@@ -130,7 +130,13 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and exists (select 1 from fn where proname = 'alarm_son_cagri')
                                  and exists (select 1 from fn where proname = 'alarm_alicilari' and def like '%alarm_pencerede%'),
                                                                                                  'users.alarm_hs_bas + alarm_son_cagri() + hafta sonu penceresi'),
-  (45, 'tamamla-koruma.sql',     exists (select 1 from fn where proname = 'complete_event' and def like '%kapali_ilan%' and def like '%finalize_due_mvps%')
+  (45, 'sohbet-rol-kilit.sql',   not has_column_privilege('authenticated', 'public.conversation_members', 'role', 'UPDATE')
+                                 and not has_column_privilege('authenticated', 'public.conversation_members', 'conversation_id', 'UPDATE')
+                                 and not has_column_privilege('authenticated', 'public.conversation_members', 'role', 'INSERT')
+                                 and has_column_privilege('authenticated', 'public.conversation_members', 'last_read_message_id', 'UPDATE')
+                                 and exists (select 1 from fn where proname = 'pin_message' and def like '%gecersiz%'),
+                                                                                                 'conversation_members role/conversation_id kilitli + pin_message aynı sohbet denetimi'),
+  (46, 'tamamla-koruma.sql',     exists (select 1 from fn where proname = 'complete_event' and def like '%kapali_ilan%' and def like '%finalize_due_mvps%')
                                  and exists (select 1 from fn where proname = 'finalize_due_mvps' and def like '%skip locked%'),
                                                                                                  'complete_event idempotent + iptal koruması + fırsatçı MVP')
 )
