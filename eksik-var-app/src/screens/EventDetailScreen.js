@@ -11,6 +11,7 @@ import { usePrompt } from "../components/TextPromptModal";
 import PositionChips from "../components/PositionChips";
 import { gunDurumuAcik, orgGunKartiAcik, kadroDurumlari, durumEtiketi, GECIKME_DK } from "../macGunu";
 import SahaKart from "../components/SahaKart";
+import WebVarimKart from "../components/WebVarimKart";
 
 export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = null, onUpdateNeeds = null, onStopSeries = null, paymentDetails = null, onSaveIban = null,
   ev, apps, myApp, roster, onBack, onApply, onApprove, onReject, onGoChat, onAttendance, onDispute, onShare,
@@ -25,6 +26,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   me = null, onGorevAl = () => {}, onGorevBirak = () => {}, onOpenUser = () => {},
   onConfirmJoin = null, onWithdraw = () => {}, onSwapToWaitlist = () => {}, similarEvents = [], onSimilar = () => {},
   onSetGunDurumu = null, onYerineBul = null,
+  onWebVarimListe = null, onWebVarimKarar = null,
 }) {
   const kadroRef = useRef(null);
   // Maç günü durumu: seçim sunucu yanıtına kadar iyimser; hata satırı "Tekrar dene" ile aynı cevabı yeniden yollar
@@ -1078,6 +1080,10 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
             ))}
             <Text style={{ fontSize: 11, color: C.faint, marginTop: 4 }}>{t("Yer açılınca sıradaki yedeğe 2 saatlik onay teklifi gider.")}</Text>
           </View>
+        )}
+
+        {ev.mine && !rakip && onWebVarimListe && (
+          <WebVarimKart eventId={ev.id} eventTitle={ev.title} yukle={onWebVarimListe} karar={onWebVarimKarar} yenile={guests.length} />
         )}
 
         {ev.mine && (

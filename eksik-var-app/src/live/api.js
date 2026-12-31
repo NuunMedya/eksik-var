@@ -314,10 +314,21 @@ export async function accountDeletionSummary() {
   const r = Array.isArray(data) ? data[0] : data;
   return { organized: (r && r.organized_upcoming) || 0, joined: (r && r.joined_upcoming) || 0 };
 }
+// Gerçek silme sunucuda (supabase/functions/delete-account): maçlar iptal + haber, gönderi/yorum/mesaj, kova dosyaları
+// ve auth kaydı (telefon + giriş). Başarısızsa hata fırlatır; sessizce çıkış yapılmaz. Çıkış: signOutAfterDelete().
 export async function deleteAccount() {
-  const { error } = await supabase.rpc("delete_own_account");
-  if (error) throw error;
-  await supabase.auth.signOut();
+  const { data, error } = await supabase.functions.invoke("delete-account", { method: "POST" });
+  if (error) {
+    const e = new Error(error.name === "FunctionsFetchError" ? "Network request failed" : "hesap_silinemedi");
+    e.ag = error.name === "FunctionsFetchError";
+    throw e;
+  }
+  if (!data || data.ok !== true) throw new Error("hesap_silinemedi");
+  return data;
+}
+// Hesap sunucuda silindi: oturum yalnız bu cihazdan temizlenir (sunucuda kullanıcı artık yok)
+export async function signOutAfterDelete() {
+  try { await supabase.auth.signOut({ scope: "local" }); } catch { /* sessiz */ }
 }
 
 /* ---------- etkinlikler ---------- */
@@ -1306,6 +1317,17 @@ export async function updateProfileInfo(uid, f) {
 }
 
 /* ---------- misafir (uygulamasız) oyuncular ---------- */
+/* Uygulamasız "Varım" (web-varim.sql): organizatörün listesi ve kararı */
+export async function webVarimListesi(eventId) {
+  const { data, error } = await supabase.rpc("web_varim_listesi", { p_event: eventId });
+  if (error) { if (/web_varim_listesi/.test(error.message || "") || error.code === "PGRST202") return []; throw error; }   // göç kurulmadıysa kart görünmez
+  return (data || []).map((r) => ({ id: r.id, ad: r.ad, tel: r.tel, mevki: r.mevki, durum: r.durum, uygulamada: !!r.uygulamada, createdAt: r.created_at }));
+}
+export async function webVarimKarar(id, karar) {
+  const { data, error } = await supabase.rpc("web_varim_karar", { p_id: id, p_karar: karar });
+  if (error) throw error;
+  return data;
+}
 export async function addGuest(meId, ev, name, position = null) {
   const row = ev.seriesId ? { owner_id: meId, series_id: ev.seriesId, name, position } : { owner_id: meId, event_id: ev.id, name, position };
   const { error } = await supabase.from("guests").insert(row);
