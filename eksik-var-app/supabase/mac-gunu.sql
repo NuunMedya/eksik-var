@@ -20,6 +20,12 @@
 -- İhlal anahtarları: 'yetki_yok', 'gecersiz', 'kapali_ilan', 'gun_erken', 'gun_gecti', 'yerine_acilamaz'.
 
 -- 1) Sütunlar ------------------------------------------------------------------------------------------
+-- tr_saat: setup.sql'de tanımlı; eski kurulumlarda yok (canlıda Aralık 2026'da eksik çıktı) → burada da tanımla
+create or replace function public.tr_saat(ts timestamptz, fmt text) returns text
+language sql stable set search_path = pg_catalog as $$
+  select to_char(ts at time zone 'Europe/Istanbul', fmt)
+$$;
+
 alter table public.participants add column if not exists gun_durumu text;
 alter table public.participants add column if not exists gun_gecikme_dk smallint;
 alter table public.participants add column if not exists gun_durumu_at timestamptz;

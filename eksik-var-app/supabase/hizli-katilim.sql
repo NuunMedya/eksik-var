@@ -13,6 +13,12 @@
 --
 -- Sıra: setup.sql → … → bu dosya. setup.sql yeniden çalıştırılırsa bu dosya da yeniden çalıştırılmalı
 -- (trg_application_after_insert gövdesini yeniler).
+-- tr_saat: setup.sql'de tanımlı; eski kurulumlarda yok (canlıda Aralık 2026'da eksik çıktı) → burada da tanımla
+create or replace function public.tr_saat(ts timestamptz, fmt text) returns text
+language sql stable set search_path = pg_catalog as $$
+  select to_char(ts at time zone 'Europe/Istanbul', fmt)
+$$;
+
 set search_path = public;
 
 alter table public.events add column if not exists hizli_katilim boolean not null default false;

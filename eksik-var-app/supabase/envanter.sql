@@ -12,6 +12,7 @@ select
   to_regprocedure('public.guven_hesapla(uuid)') is not null                         as guven_hesapla_var,
   to_regprocedure('public.kisa_ad(text)') is not null                               as kisa_ad_var,
   to_regprocedure('public.public_event(uuid)') is not null                          as public_event_var,
+  to_regprocedure('public.tr_saat(timestamptz,text)') is not null                   as tr_saat_var,
   coalesce(pg_get_functiondef(to_regprocedure('public.public_event(uuid)')) like '%kisa_ad(u.full_name)%', false)
                                                                                     as public_event_ad_kisaltiyor,
   to_regprocedure('public.guven_hesapla(uuid)') is not null

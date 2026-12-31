@@ -18,6 +18,12 @@
 --      (notifications → Database Webhook → send-push); tür 'hatirlatma' kalır, tercihler ve sessiz saatler aynı.
 --   3) event_update_audience(p_event): organizatöre kaydetmeden önce '7 kadro + 2 bekleyen + 1 yedek' sayısı.
 -- setup.sql aynı tanımlarla güncellendi; yeniden çalıştırılsa da bu yama ezilmez.
+-- tr_saat: setup.sql'de tanımlı; eski kurulumlarda yok (canlıda Aralık 2026'da eksik çıktı) → burada da tanımla
+create or replace function public.tr_saat(ts timestamptz, fmt text) returns text
+language sql stable set search_path = pg_catalog as $$
+  select to_char(ts at time zone 'Europe/Istanbul', fmt)
+$$;
+
 set search_path = public;
 
 alter table public.events add column if not exists degisiklik_bekleyen jsonb;
