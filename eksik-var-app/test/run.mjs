@@ -1110,4 +1110,41 @@ t("alarm penceresi: hafta sonu seçenekleri ve göç yokken tek satır", () => {
   assert.ok(sc.HAFTA_SONU_SAAT.some(([b, e]) => b === sc.HAFTA_SONU_VARSAYILAN.bas && e === sc.HAFTA_SONU_VARSAYILAN.bit), "varsayılan seçeneklerde");
   for (const [b, e] of [...sc.HAFTA_ICI_SAAT, ...sc.HAFTA_SONU_SAAT]) assert.ok(b >= 0 && b < e && e <= 24, "sunucu kısıtına uyar");
 });
+const md = await import("../src/macDurum.js");
+t("macKarti: listede olmayan maç — yükleniyor, hata, bulunamadı", () => {
+  assert.equal(md.macKarti({ hedef: "event" }).tip, "yukleniyor");                       // soğuk açılış: henüz çekilmedi
+  assert.equal(md.macKarti({ yukleme: { durum: "yukleniyor" } }).tip, "yukleniyor");
+  assert.equal(md.macKarti({ yukleme: { durum: "hata" } }).tip, "hata");
+  assert.equal(md.macKarti({ yukleme: { durum: "tamam", ev: null } }).tip, "yok");
+  assert.equal(md.macKarti({ yukleme: { durum: "tamam", ev: { status: "taslak" } } }).tip, "yok");
+});
+t("macKarti: iptal maç her bildirim türünde durum kartı", () => {
+  for (const hedef of ["event", "attendance", "rate"]) assert.equal(md.macKarti({ hedef, yukleme: { durum: "tamam", ev: { status: "iptal", mine: true } } }).tip, "iptal");
+});
+t("macKarti: puanlama hatırlatması (48 sa) tamamlanmış maçı açar; puanlandıysa detaya, kadro yoksa 'doldu'", () => {
+  const ev = { status: "tamamlandi", joined: true, city: "Ankara" };
+  assert.deepEqual(md.macKarti({ hedef: "rate", yukleme: { durum: "tamam", ev } }), { tip: "ac", hedef: "rate" });
+  assert.deepEqual(md.macKarti({ hedef: "rate", yukleme: { durum: "tamam", ev }, puanladim: true }), { tip: "ac", hedef: "event" });
+  assert.equal(md.macKarti({ hedef: "rate", yukleme: { durum: "tamam", ev }, puanlanacakVar: false }).tip, "doldu");
+  assert.deepEqual(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev } }), { tip: "ac", hedef: "event" });
+});
+t("macKarti: açık maçta yoklama/puanlama detaya düşer; başka şehir kartı, görevli ve 'yine de aç'", () => {
+  const ac = { status: "acik", city: "İzmir", ended: false };
+  assert.deepEqual(md.macKarti({ hedef: "rate", yukleme: { durum: "tamam", ev: { ...ac, joined: true } }, sehir: "Ankara" }), { tip: "ac", hedef: "event" });
+  assert.deepEqual(md.macKarti({ hedef: "attendance", yukleme: { durum: "tamam", ev: { ...ac, mine: true, ended: true } } }), { tip: "ac", hedef: "attendance" });
+  assert.equal(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev: ac }, sehir: "Ankara" }).tip, "sehir");
+  assert.equal(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev: ac }, sehir: "Ankara", tur: "gorev" }).tip, "ac");
+  assert.equal(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev: ac }, sehir: "Ankara", zorla: true }).tip, "ac");
+  assert.equal(md.macKarti({ hedef: "event", yukleme: { durum: "tamam", ev: ac }, sehir: "İzmir" }).tip, "ac");
+});
+t("bildirimKapali: iptal ya da bulunamayan maçın bildirim satırı 'Kapandı'", () => {
+  const events = [{ id: "a", status: "acik" }, { id: "b", status: "iptal" }];
+  assert.equal(md.bildirimKapali("a", events, {}), false);
+  assert.equal(md.bildirimKapali("b", events, {}), true);
+  assert.equal(md.bildirimKapali("c", events, { c: { durum: "tamam", ev: null } }), true);
+  assert.equal(md.bildirimKapali("c", events, { c: { durum: "hata", ev: null } }), false);
+  assert.equal(md.bildirimKapali(null, events, {}), false);
+  assert.equal(md.bildirimEvId({ data: { eventId: "x" } }), "x");
+  assert.equal(md.bildirimEvId({ data: { event_id: "y" } }), "y");
+});
 console.log(`\n${n} test geçti`);

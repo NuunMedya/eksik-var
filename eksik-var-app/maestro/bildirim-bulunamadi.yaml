@@ -1,0 +1,20 @@
+# Bildirim / push / derin bağlantıdan gelen maç cihazdaki listede yoksa ekran asla boş kalmaz.
+# Push dokunuşu, bildirim satırı ve derin bağlantı aynı openEventSafe yolundan geçtiği için push benzetimi
+# olarak listede olmayan (var olmayan) bir evId ile derin bağlantı açılır; durum kartı 2 sn içinde görünmeli.
+# Ön koşul: canlı kipte oturum açık (ana sayfa).
+# Çalıştırma: maestro test maestro/bildirim-bulunamadi.yaml
+appId: com.nuunmedya.eksikvar
+---
+- openLink: "eksikvar://e/00000000-0000-4000-8000-000000000000"
+- extendedWaitUntil:
+    visible:
+      id: "mac-durum-yok"
+    timeout: 2000
+- assertVisible: "Bu maça artık ulaşılamıyor"
+# Geri oku hep görünür (sekme çubuğu gizli olsa da çıkış var)
+- assertVisible:
+    id: "mac-durum-geri"
+- tapOn:
+    id: "mac-durum-don"
+- assertNotVisible:
+    id: "mac-durum-yok"

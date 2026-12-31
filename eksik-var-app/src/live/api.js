@@ -351,6 +351,27 @@ export async function signOutAfterDelete() {
 const EVENT_BASE_COLS = "id, organizer_id, category_id, city_id, district_id, title, description, venue_name, event_date, total_capacity, needed_count, filled_count, price_per_person, total_cost, skill_level, status, recurrence, recurrence_until, series_id, needed_positions, kind, team_name, format, venue_mode, venue_lat, venue_lng, cost_mode, offline_regulars, availability_asked_at, availability_poll_id, score_home, score_away, score_label, mvp_user_id, mvp_finalized_at, checkin_opened_at, completed_at, cancelled_reason, created_at, gorev_hakem, gorev_medya, hakem_id, medya_id, hizli_katilim";
 const EVENT_COLS = EVENT_BASE_COLS + ", organizer:users!organizer_id(id, full_name, username, avatar_url, rating_avg, rating_count, reliability_pct, events_joined, no_show_count, guven_puani, kurucu, odeme_pct, contact_mode, contact_scope), hakem:users!events_hakem_id_fkey(id, full_name, username, avatar_url), medya:users!events_medya_id_fkey(id, full_name, username, avatar_url), district:districts(name), city:cities(name)";
 
+// Tek maç: bildirimden/derin bağlantıdan açılan maç akışta yoksa (eski, başka şehir, iptal). Bulunamazsa null.
+// p_events_read herkese okuma verir; dönen alanlar listEvents ile aynı (gizli alanlar sütun izinleriyle korunur).
+export async function getEvent(meId, id) {
+  const [ev, part, fill] = await Promise.all([
+    supabase.from("events").select(EVENT_COLS).eq("id", id).maybeSingle(),
+    supabase.from("participants").select("event_id, attendance, checked_in_at").eq("event_id", id).eq("user_id", meId),
+    supabase.from("v_event_position_fill").select("event_id, position, filled").eq("event_id", id),
+  ]);
+  if (ev.error) { if (ev.error.code === "22P02") return null; throw ev.error; }   // geçersiz kimlik: bulunamadı
+  if (!ev.data) return null;
+  const p = part.error ? null : (part.data || [])[0] || null;
+  const ctx = {
+    meId, joinedIds: new Set(p ? [id] : []),
+    attendance: p && p.attendance !== "bekleniyor" ? { [id]: p.attendance } : {},
+    checked: p ? { [id]: !!p.checked_in_at } : {},
+    fill: {},
+  };
+  (fill.data || []).forEach((r) => { (ctx.fill[id] = ctx.fill[id] || {})[r.position] = r.filled; });
+  return mapEvent(ev.data, ctx);
+}
+
 export async function listEvents(meId, cityId) {
   const since = new Date(Date.now() - 3 * 86400000).toISOString();
   const [feed, mine, part, iptal] = await Promise.all([

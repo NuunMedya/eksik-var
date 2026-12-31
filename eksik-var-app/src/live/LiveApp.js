@@ -80,6 +80,8 @@ import OnboardingScreen from "../screens/OnboardingScreen";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ApplySheet } from "../screens/sheets";
 import { benzerMaclar } from "../journey";
+import { macKarti, MAC_GORUNUMLERI, bildirimKapali, bildirimEvId } from "../macDurum";
+import MacDurumKarti from "../screens/MacDurumKarti";
 
 // Hata mesajlarını kullanıcı diline çevir
 // Sunucunun (supabase/setup.sql) döndürdüğü hata anahtarları → kullanıcı mesajı
@@ -389,6 +391,7 @@ export default function LiveApp() {
   const [waitEvent, setWaitEvent] = useState(null);
   const [searchSeed, setSearchSeed] = useState(null);     // "Benzer maçlara bak": Arama maçlar sekmesi, ilçe + branş süzgeci
 
+  const macKartRef = useRef(null);
   const viewRef = useRef(view);
   const afterDeleteRef = useRef(() => {});
   const silmeRef = useRef(null);   // hesap silme: 'siliniyor' | 'silindi' | null (Android geri tuşu için)
@@ -400,6 +403,13 @@ export default function LiveApp() {
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   // Derin bağlantı: kullanıcı ve etkinlikler hazır olunca ilgili etkinliği aç
   const [pendingLink, setPendingLink] = useState(null);
+  // Ortak güvenli açıcı: maç listede yoksa görünüm "Maç yükleniyor" → maç ya da durum kartı (bkz. disMac)
+  // kaynak: "bildirim" (liste) | "push" | "link" — geri düğmesi buna göre döner; tur: bildirim türü
+  function openEventSafe(evId, hedef = "event", kaynak = null, tur = null) {
+    if (!evId) return;
+    setDisMac((m) => { if (!m[evId]) return m; const n = { ...m }; delete n[evId]; return n; });   // eski sonuç: yeniden çek
+    setTab("home"); setView({ name: hedef, id: evId, kaynak, tur });
+  }
   useDeepLink(setPendingLink);
   // Davet linkiyle gelen yeni hesap → davetçiye yaz (sunucu 7 gün / tek sefer kuralını uygular)
   useEffect(() => {
@@ -412,9 +422,10 @@ export default function LiveApp() {
   }, [me && me.id]);
   useEffect(() => {
     if (!pendingLink || !me) return;
-    if (events.some((e) => e.id === pendingLink)) { setTab("home"); setView({ name: "event", id: pendingLink }); setPendingLink(null); }
-    else if (events.length) { showToast(t("Bu etkinlik artık açık değil")); setPendingLink(null); }
-  }, [pendingLink, me, events]);  
+    // Listede yoksa tek maç çekilir; kapalıysa durum kartı (eski "artık açık değil" toast'ının yerine)
+    openEventSafe(pendingLink, "event", "link");
+    setPendingLink(null);
+  }, [pendingLink, me]);  
   // Android geri tuşu: açık kaplamayı kapat, sohbetten listeye dön, ana sayfadaysan sistem davranışı
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -423,6 +434,7 @@ export default function LiveApp() {
       if (silmeRef.current === "siliniyor") return true;           // hesap siliniyor: ekran kilitli
       if (silmeRef.current === "silindi") { afterDeleteRef.current(); return true; }   // silindi: geri = Tamam (oturum temizlenir)
       if (memberSheet) { setMemberSheet(null); return true; }
+      if (macKartRef.current) { macKartRef.current.geri(); return true; }   // listede olmayan maçın durum kartı
       if (v.name === "root") { if (tab !== "home") { setTab("home"); return true; } return false; }
       if (v.name === "chat") { setView({ name: "root" }); return true; }
       if (v.name === "groupInfo" || v.name === "lineup") { setView({ name: "chat", id: v.id }); return true; }
@@ -1032,7 +1044,47 @@ export default function LiveApp() {
     if (!ev.mine && ev.org) people.unshift(memberFromOrg(ev.org, "organizator", "ekip"));
     return people;
   };
-  const claimPayment = async (eventId) => { try { await api.claimPayment(eventId); await refreshEvents(); showToast(t("Organizatöre bildirildi")); } catch (e) { fail(e); } };
+
+  /* --- listede olmayan maç: bildirim, push ve derin bağlantı hep openEventSafe'ten geçer --- */
+  // Görünüm event/attendance/rate iken maç yerel listede yoksa tek maç çekilir; ekran asla boş kalmaz (src/macDurum.js)
+  const [disMac, setDisMac] = useState({});   // id → { durum: yukleniyor|hata|tamam, ev, zorla }
+  const macGorunumu = MAC_GORUNUMLERI.includes(view.name) && view.id ? view : null;
+  const listedeMac = macGorunumu ? events.find((e) => e.id === macGorunumu.id) || null : null;
+  const disYukleme = macGorunumu && !listedeMac ? disMac[macGorunumu.id] || null : null;
+  const macKart = macGorunumu && !listedeMac ? macKarti({
+    hedef: macGorunumu.name, yukleme: disYukleme, sehir: (me && me.city) || "Ankara", tur: macGorunumu.tur || null,
+    puanlanacakVar: disYukleme && disYukleme.ev ? peopleFor(disYukleme.ev).length > 0 : true,
+    puanladim: !!(disYukleme && disYukleme.ev && ratedEvents.includes(disYukleme.ev.id)), zorla: !!(disYukleme && disYukleme.zorla),
+  }) : null;
+  const disAcik = macKart && macKart.tip === "ac" && macKart.hedef === view.name ? disYukleme.ev : null;
+  const macGeri = () => setView(view.kaynak === "bildirim" ? { name: "notifications" } : { name: "root" });
+  macKartRef.current = macKart && !disAcik ? { geri: macGeri } : null;
+  const disDurum = disYukleme ? disYukleme.durum : null;
+  useEffect(() => {
+    if (!macGorunumu || listedeMac || !meId || disDurum) return;
+    const id = macGorunumu.id;
+    setDisMac((m) => ({ ...m, [id]: { durum: "yukleniyor", ev: null } }));
+    api.getEvent(meId, id)
+      .then((ev) => setDisMac((m) => ({ ...m, [id]: { durum: "tamam", ev } })))
+      .catch(() => setDisMac((m) => ({ ...m, [id]: { durum: "hata", ev: null } })));
+  }, [macGorunumu && macGorunumu.id, !!listedeMac, meId, disDurum]);
+  // Çekilen maç başka bir görünümde açılmalıysa (ör. puanlanmış maç → detay) oraya geç
+  const macYonlen = macKart && macKart.tip === "ac" && macKart.hedef !== view.name ? macKart.hedef : null;
+  useEffect(() => { if (macYonlen) setView((v) => ({ ...v, name: macYonlen })); }, [macYonlen]);
+  // Sayaç: bildirimden gelen maç bulunamadı / kapalı (her maç için bir kez)
+  const bulunamadiSayildi = useRef(new Set());
+  const kartTipi = macKart ? macKart.tip : null;
+  useEffect(() => {
+    if (!macGorunumu || !["iptal", "doldu", "sehir", "yok", "hata"].includes(kartTipi)) return;
+    const k = macGorunumu.id + ":" + kartTipi;
+    if (bulunamadiSayildi.current.has(k)) return;
+    bulunamadiSayildi.current.add(k);
+    olay("bildirim_bulunamadi", { neden: kartTipi, hedef: macGorunumu.name, kaynak: macGorunumu.kaynak || "uygulama" });
+  }, [macGorunumu && macGorunumu.id, kartTipi]);
+  const macTekrarDene = () => setDisMac((m) => { const n = { ...m }; if (macGorunumu) delete n[macGorunumu.id]; return n; });
+  const macYineDeAc = () => setDisMac((m) => (macGorunumu && m[macGorunumu.id] ? { ...m, [macGorunumu.id]: { ...m[macGorunumu.id], zorla: true } } : m));
+
+  const claimPayment =async (eventId) => { try { await api.claimPayment(eventId); await refreshEvents(); showToast(t("Organizatöre bildirildi")); } catch (e) { fail(e); } };
   const [odemeEv, setOdemeEv] = useState(null);
   const odemeOnayla = async (eventId, dekontUri) => {
     try { await api.claimPaymentWithProof(meId, eventId, dekontUri); }
@@ -1223,20 +1275,22 @@ export default function LiveApp() {
     if (n.dbId) api.markNotifRead(n.dbId);
     const d = n.data || {};
     const evId = d.event_id || d.eventId, chId = d.conversation_id || d.chatId;
+    const kaynak = n.id === "push" ? "push" : "bildirim";
+    const ac = (hedef) => openEventSafe(evId, hedef, kaynak, n.type);
     if (n.type === "test") { setView({ name: "settings" }); return; }
     if (n.type === "teklif") { refreshOffers(); setView({ name: "teklifler" }); return; }
-    if (n.type === "yoklama" && evId) { setTab("home"); setView({ name: "attendance", id: evId }); return; }
-    if (n.type === "alarm" && evId) { olay("alarm_acildi"); setTab("home"); setView({ name: "event", id: evId }); return; }
-    if ((n.type === "gorev" || n.type === "bos_saat" || String(n.type || "").startsWith("web_varim")) && evId) { setTab("home"); setView({ name: "event", id: evId }); return; }
-    if (n.type === "puanlama" && evId) { setTab("home"); setView({ name: "rate", id: evId }); return; }
+    if (n.type === "yoklama" && evId) { ac("attendance"); return; }
+    if (n.type === "alarm" && evId) { olay("alarm_acildi"); ac("event"); return; }
+    if ((n.type === "gorev" || n.type === "bos_saat" || String(n.type || "").startsWith("web_varim")) && evId) { ac("event"); return; }
+    if (n.type === "puanlama" && evId) { ac("rate"); return; }
     if (n.type === "seri_acilamadi") { seriAc(n); return; }
     if (n.type === "gun_durumu" && evId) {
       // önbellekteki maç eski olabilir: durumu tazeleyip aç ("Yerine birini bul" düğmesi görünsün)
-      refreshEvents().catch(() => {}).finally(() => { setTab("home"); setView({ name: "event", id: evId }); });
+      refreshEvents().catch(() => {}).finally(() => ac("event"));
       return;
     }
     if (chId && chats.some((c) => c.id === chId)) { openChat(chId); return; }
-    if (evId && events.some((e) => e.id === evId)) { setTab("home"); setView({ name: "event", id: evId }); return; }
+    if (evId) { ac("event"); return; }
     setView({ name: "root" });
   };
   const readAllNotifs = () => { setNotifs((ns) => ns.map((x) => ({ ...x, read: true }))); api.markAllNotifsRead(); };
@@ -1422,11 +1476,11 @@ export default function LiveApp() {
   const activeChat = view.name === "chat" ? chats.find((c) => String(c.id) === String(view.id)) : null;
   const infoChat = view.name === "groupInfo" ? chats.find((c) => String(c.id) === String(view.id)) : null;
   infoChatRef.current = infoChat;
-  const activeEvent = view.name === "event" ? events.find((e) => e.id === view.id) : null;
+  const activeEvent = view.name === "event" ? listedeMac || disAcik : null;
   activeEventRef.current = activeEvent;
-  const applyEvent = view.name === "apply" ? events.find((e) => e.id === view.id) : null;
-  const attendanceEvent = view.name === "attendance" ? events.find((e) => e.id === view.id) : null;
-  const rateEvent = view.name === "rate" ? events.find((e) => e.id === view.id) : null;
+  const applyEvent = view.name === "apply" ? events.find((e) => e.id === view.id) || (disMac[view.id] && disMac[view.id].durum === "tamam" ? disMac[view.id].ev : null) : null;
+  const attendanceEvent = view.name === "attendance" ? listedeMac || disAcik : null;
+  const rateEvent = view.name === "rate" ? listedeMac || disAcik : null;
   const lineupChat = view.name === "lineup" ? chats.find((c) => c.id === view.id) : null;
   const totalUnread = chats.reduce((s, c) => s + (c.unread || 0), 0);
   const unreadNotifs = notifs.filter((n) => !n.read).length;
@@ -1497,6 +1551,16 @@ export default function LiveApp() {
               comments={myComments}
               onReportReview={(c) => setIcerikSikayet({ kind: "rating", id: c.id, userId: c.fromId, name: c.from })}
               onBlockReviewer={(c) => icerikEngelle({ id: c.fromId, name: c.from, avatar: c.avatar })} />
+          )}
+
+          {macKart && !disAcik && (
+            <View style={[StyleSheet.absoluteFill, { zIndex: 5 }]}>
+              <MacDurumKarti tip={macKart.tip === "ac" ? "yukleniyor" : macKart.tip} ev={disYukleme && disYukleme.ev} sehir={(me && me.city) || "Ankara"}
+                benzer={disYukleme && disYukleme.ev ? benzerMaclar(disYukleme.ev, events) : []}
+                geriMetni={view.kaynak === "bildirim" ? t("Bildirimlere dön") : t("Ana sayfaya dön")}
+                onBack={macGeri} onRetry={macTekrarDene} onOpenAnyway={macYineDeAc}
+                onOpenEvent={(id) => openEventSafe(id, "event", view.kaynak)} />
+            </View>
           )}
 
           {activeEvent && (
@@ -1638,7 +1702,7 @@ export default function LiveApp() {
           )}
           {view.name === "notifications" && (
             <View style={StyleSheet.absoluteFill}>
-              <NotificationsScreen attendance={events.filter((e) => e.mine && e.ended && e.status !== "tamamlandi")} onAttendance={(id) => setView({ name: "attendance", id })} notifications={notifs} onBack={() => setView({ name: "root" })} onOpen={openNotif} onReadAll={readAllNotifs} onSettings={() => setView({ name: "settings" })}
+              <NotificationsScreen kapaliMi={(n) => bildirimKapali(bildirimEvId(n), events, disMac)} attendance={events.filter((e) => e.mine && e.ended && e.status !== "tamamlandi")} onAttendance={(id) => setView({ name: "attendance", id })} notifications={notifs} onBack={() => setView({ name: "root" })} onOpen={openNotif} onReadAll={readAllNotifs} onSettings={() => setView({ name: "settings" })}
                 bildirimDurumu={bildirimDurumu} bildirimCanAskAgain={pushIzin.canAskAgain} onBildirimSor={bildirimSor} onBildirimAyarlari={bildirimAyarlari}
                 answerFor={notifAnswer} onRespond={respondNotif} onSeriAc={(n) => { setNotifs((ns) => ns.map((x) => (x.id === n.id ? { ...x, read: true } : x))); if (n.dbId) api.markNotifRead(n.dbId); seriAc(n); }} onRefresh={refreshNotifs} loading={notifsLoading} error={notifsError} onRetry={() => refreshNotifs().catch(() => {})}
                 onFindMatch={() => { setTab("search"); setView({ name: "root" }); }} />
