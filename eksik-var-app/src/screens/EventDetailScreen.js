@@ -15,6 +15,13 @@ import { sonCagriSeridi } from "../sonCagri";
 import WebVarimKart from "../components/WebVarimKart";
 import MacSonuKart from "../components/MacSonuKart";
 
+// Başlıktaki konum: saha adı zaten ilçeyi içeriyorsa ("Yıldız Halı Saha, Çankaya") ilçe tekrar yazılmaz
+export function konumSatiri(ev) {
+  const saha = (ev.venue || "").trim();
+  const ilce = ev.district && !saha.toLocaleLowerCase("tr-TR").includes(ev.district.toLocaleLowerCase("tr-TR")) ? ev.district : null;
+  return [saha, [ilce, ev.city].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+}
+
 export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = null, onUpdateNeeds = null, onStopSeries = null, paymentDetails = null, onSaveIban = null,
   ev, apps, myApp, roster, onBack, onApply, onApprove, onApproveMany = null, onReject, onGoChat, onAttendance, onDispute, onShare,
   onEdit = () => {}, onRepeat = null, onCancel = () => {}, onLeave = () => {}, onRate = () => {}, rated = false, onOrganizer = () => {},
@@ -297,7 +304,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
               <Ionicons name="location-outline" size={12} color={C.mist} />
               <Text style={{ color: C.mist, fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>
-                {ev.venue} · {ev.district ? `${ev.district}, ` : ""}{ev.city}
+                {konumSatiri(ev)}
               </Text>
             </View>
           </View>
@@ -501,7 +508,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
           <View style={{ marginTop: 10 }}>
             <SquadDots capacity={ev.capacity} needed={ev.needed} filled={ev.filled} size={13} />
             <View style={{ height: 6, backgroundColor: C.chalk, borderRadius: 3, marginTop: 10, overflow: "hidden" }}>
-              <View style={{ height: 6, width: `${Math.min(100, Math.round((ev.filled / Math.max(1, ev.capacity)) * 100))}%`, backgroundColor: ev.filled >= ev.capacity ? C.pitch : C.kit, borderRadius: 3 }} />
+              <View style={{ height: 6, width: `${Math.min(100, Math.max(0, Math.round(((ev.capacity - remaining) / Math.max(1, ev.capacity)) * 100)))}%`, backgroundColor: (ev.capacity - remaining) / Math.max(1, ev.capacity) >= 0.85 ? C.pitch : C.kit, borderRadius: 3 }} />
             </View>
             {ev.mine && onUpdateNeeds && (POSITIONS[ev.cat] || []).length > 0 && (
               <View style={{ marginTop: 10 }}>
