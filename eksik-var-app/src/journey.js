@@ -76,7 +76,7 @@ export function primaryActionFor(ev, ctx = {}) {
     return { kind: "confirm", label: "Onayla ve kadroya katıl", canDecline: true };
   }
   if (myApp) return { kind: "applied", label: "Sohbete git", canWithdraw: true };
-  if (ev.myWaitlist) return { kind: "waitlisted", label: "Yedek listesindesin ⏳" + (ev.waitlistCount ? ` · ${ev.waitlistCount} yedek` : "") };
+  if (ev.myWaitlist) return { kind: "waitlisted", label: "Yedek listesindesin ⏳" + (ev.myWaitRank && ev.myWaitRank.sira ? ` · sıran ${ev.myWaitRank.sira}/${ev.myWaitRank.toplam || ev.waitlistCount || ev.myWaitRank.sira}` : ev.waitlistCount ? ` · ${ev.waitlistCount} yedek` : "") };
   if (ev.status === "doldu") return { kind: "waitlist", label: "Yedek ol" + (ev.waitlistCount ? ` · ${ev.waitlistCount} yedek bekliyor` : "") };
   if (!rakip && hizli) return { kind: "apply", label: "Katıl · yerim kesin", hizli: true };
   return { kind: "apply", label: rakip ? "Rakip ol · teklif gönder" : `Başvur${ev.price > 0 ? ` · ${ev.price}₺/kişi` : ""}` };

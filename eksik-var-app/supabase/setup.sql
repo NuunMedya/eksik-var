@@ -47,6 +47,35 @@ language sql stable security definer set search_path = public as $$
                   where (blocker_id = a and blocked_id = b) or (blocker_id = b and blocked_id = a))
 $$;
 
+-- Ortak kadro: aynı maçın kadrosu (ya da biri organizatör, öteki kadroda) veya aynı takım (üye/sahip).
+-- 'Sadece kadromdakiler' (contact_scope='kadro') ayarı sunucuda bununla denetlenir (gizlilik-sunucu.sql).
+create or replace function public.ortak_kadro_mu(a uuid, b uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if a is null or b is null then return false; end if;
+  return exists (select 1 from public.participants p1 join public.participants p2 on p2.event_id = p1.event_id
+                  where p1.user_id = a and p2.user_id = b)
+      or exists (select 1 from public.events e join public.participants p on p.event_id = e.id
+                  where (e.organizer_id = a and p.user_id = b) or (e.organizer_id = b and p.user_id = a))
+      or exists (select 1 from public.teams t
+                  where (t.owner_id = a and exists (select 1 from public.team_members m where m.team_id = t.id and m.user_id = b))
+                     or (t.owner_id = b and exists (select 1 from public.team_members m where m.team_id = t.id and m.user_id = a))
+                     or (exists (select 1 from public.team_members m where m.team_id = t.id and m.user_id = a)
+                         and exists (select 1 from public.team_members m where m.team_id = t.id and m.user_id = b)));
+end $$;
+-- a, b'yi sohbete ekleyebilir / b'ye yazabilir mi: engel yok ve b herkese açık ya da ortak kadro var
+create or replace function public.iletisim_izinli(a uuid, b uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if a is null or b is null then return false; end if;
+  if a = b then return true; end if;
+  if public.engel_var(a, b) then return false; end if;
+  return coalesce((select contact_scope from public.users where id = b), 'herkes') <> 'kadro'
+      or public.ortak_kadro_mu(a, b);
+end $$;
+revoke all on function public.ortak_kadro_mu(uuid, uuid), public.iletisim_izinli(uuid, uuid) from public, anon;
+grant execute on function public.ortak_kadro_mu(uuid, uuid), public.iletisim_izinli(uuid, uuid) to authenticated;
+
 create or replace function public.uyesi_mi(p_conv bigint, p_user uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.conversation_members where conversation_id = p_conv and user_id = p_user)
@@ -237,7 +266,8 @@ begin
   insert into public.conversations (type, name, created_by) values ('grup', trim(p_name), auth.uid()) returning id into v_id;
   insert into public.conversation_members (conversation_id, user_id, role) values (v_id, auth.uid(), 'yonetici');
   foreach v_u in array coalesce(p_members, '{}') loop
-    if v_u is not null and v_u <> auth.uid() then
+    -- engel ya da 'Sadece kadromdakiler' ayarı: eklenmez (istemci üyelikten eklenemeyenleri hesaplar)
+    if v_u is not null and v_u <> auth.uid() and public.iletisim_izinli(auth.uid(), v_u) then
       insert into public.conversation_members (conversation_id, user_id) values (v_id, v_u) on conflict do nothing;
     end if;
   end loop;
@@ -690,6 +720,14 @@ begin
     select user_id into v_other from public.conversation_members
      where conversation_id = c.id and user_id <> new.sender_id limit 1;
     if v_other is not null and public.engel_var(new.sender_id, v_other) then perform public.hata('engellendi'); end if;
+  elsif c.event_id is null and c.series_id is null and (to_jsonb(c) ->> 'team_id') is null then
+    -- kişilerin kurduğu grup: gönderen, gruptaki herhangi bir üyece engellendiyse yazamaz
+    -- (maç/seri/takım grupları organizatör düzenidir; orada engel mesajı durdurmaz)
+    if exists (select 1 from public.conversation_members m join public.blocks b
+                 on b.blocker_id = m.user_id and b.blocked_id = new.sender_id
+                where m.conversation_id = c.id) then
+      perform public.hata('engellendi');
+    end if;
   end if;
   if (select count(*) from public.messages
        where sender_id = new.sender_id and created_at > now() - interval '1 minute') >= 20 then
@@ -819,7 +857,7 @@ create view public.v_event_position_fill as
     from public.participants where position is not null group by event_id, position;
 
 drop view if exists public.v_event_waitlist_count;
-create view public.v_event_waitlist_count with (security_invoker = true) as
+create view public.v_event_waitlist_count with (security_invoker = false) as   -- yalnız sayı; kişi yok (gizlilik-sunucu.sql)
   select event_id, count(*)::int as waiting from public.waitlist group by event_id;
 
 -- Ödeme alanları tablodan okunamaz (sütun izni yok); yalnız bu görünümden, organizatöre
@@ -1372,7 +1410,7 @@ create policy p_cm_insert on public.conversation_members for insert to authentic
   with check (exists (select 1 from public.conversations c
                        where c.id = conversation_id and c.type = 'birebir'
                          and c.created_by = auth.uid()
-                         and not public.engel_var(auth.uid(), user_id)));
+                         and public.iletisim_izinli(auth.uid(), user_id)));   -- engel + 'Sadece kadromdakiler'
 drop policy if exists p_cm_update on public.conversation_members;
 create policy p_cm_update on public.conversation_members for update to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
@@ -1442,7 +1480,23 @@ create policy p_ratings_insert on public.ratings for insert to authenticated
 
 -- yedek listesi
 drop policy if exists p_wait_read on public.waitlist;
-create policy p_wait_read on public.waitlist for select to authenticated using (true);
+create policy p_wait_read on public.waitlist for select to authenticated
+  using (user_id = auth.uid() or public.organizatoru_mu(event_id, auth.uid()));
+-- Kartlardaki yedek sayısı herkese: görünüm sahibinin yetkisiyle sayar (kişi bilgisi yok)
+alter view public.v_event_waitlist_count set (security_invoker = false);
+-- Oyuncunun kendi yedek sırası (p_event boşsa bütün yedek kayıtları): sira = kayıt sırası, toplam = listedeki kişi
+create or replace function public.my_waitlist_rank(p_event uuid default null)
+returns table (event_id uuid, sira int, toplam int)
+language sql stable security definer set search_path = public as $$
+  select w.event_id,
+         (select count(*)::int from public.waitlist x where x.event_id = w.event_id
+           and (x.created_at, x.user_id) <= (w.created_at, w.user_id)),
+         (select count(*)::int from public.waitlist x where x.event_id = w.event_id)
+    from public.waitlist w
+   where w.user_id = auth.uid() and (p_event is null or w.event_id = p_event)
+$$;
+revoke all on function public.my_waitlist_rank(uuid) from public, anon;
+grant execute on function public.my_waitlist_rank(uuid) to authenticated;
 drop policy if exists p_wait_insert on public.waitlist;
 create policy p_wait_insert on public.waitlist for insert to authenticated with check (user_id = auth.uid());
 drop policy if exists p_wait_delete on public.waitlist;

@@ -387,6 +387,9 @@ t("primaryActionFor: her eventPhase × rol için tek ana düğme", () => {
   assert.equal(k({ ...p, kind: "rakip" }, { phase: "acik" }), "apply");
   assert.equal(k({ ...p, status: "doldu" }, { phase: "dolu" }), "waitlist");
   assert.equal(k({ ...p, myWaitlist: true, status: "doldu" }, { phase: "dolu" }), "waitlisted");
+  // yedek sırası (gizlilik-sunucu.sql → my_waitlist_rank): oyuncu kendi sırasını görür; RPC yoksa sayıya düşer
+  assert.equal(jr.primaryActionFor({ ...p, myWaitlist: true, status: "doldu", waitlistCount: 3, myWaitRank: { sira: 2, toplam: 3 } }, { phase: "dolu" }).label, "Yedek listesindesin ⏳ · sıran 2/3");
+  assert.equal(jr.primaryActionFor({ ...p, myWaitlist: true, status: "doldu", waitlistCount: 3 }, { phase: "dolu" }).label, "Yedek listesindesin ⏳ · 3 yedek");
   assert.equal(k(p, { phase: "acik", myApp: { status: "beklemede" } }), "applied");
   assert.equal(k(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true } }), "invite");
   assert.equal(jr.primaryActionFor(p, { phase: "acik", myApp: { status: "orgBekliyor", invited: true, fromWaitlist: true } }).offer, true);
@@ -726,5 +729,28 @@ t("bildirim: maç günü hatırlatmasında Geliyorum/Gelemiyorum durumu", () => 
   assert.equal(bil.yanitDurumu(n, { ev: { ...ev, status: "iptal" } }).durum, "kapali");
   assert.equal(bil.yanitDurumu(n, { ev: { ...ev, ended: true } }).neden, "Maç oynandı");
   assert.equal(bil.yanitDurumu(n, { ev: { ...ev, joined: false } }), null);
+});
+t("maç detayı şeridi: etiket ve içerik eşleşir (oyuncu ve rakip ilanı)", () => {
+  const oy = d.bilgiSeridi({ cat: 1, date: "Per 2 Oca · 21:00", format: "7v7", level: "Orta", price: 150 });
+  assert.deepEqual(oy.map((x) => x[1]), ["TARİH", "FORMAT", "SEVİYE"]);
+  assert.deepEqual(oy.map((x) => x[2]), ["Per 2 Oca · 21:00", "7v7", "Orta"]);
+  assert.ok(!oy.some((x) => /₺/.test(x[2])), "ücret şeritte değil, Saha kartında");
+  const rk = d.bilgiSeridi({ kind: "rakip", cat: 1, date: "Cmt · 20:00", format: "7v7", level: "Orta", costMode: "yari_yariya" });
+  assert.deepEqual(rk.map((x) => x[1]), ["TARİH", "FORMAT", "MASRAF"]);
+  assert.equal(rk[1][2], "7v7 · Orta"); assert.equal(rk[2][2], "Ücret yarı yarıya");   // eskiden 'ÜCRET' altında format, 'SEVİYE' altında masraf yazıyordu
+  assert.equal(d.bilgiSeridi({ cat: 1, date: "Cmt", level: "" })[1][2], "—");
+});
+t("Saha kartı: iğneli / iğnesiz / boş, pasif maçta yol tarifi gizli", () => {
+  const ev = { venue: "Çayyolu Arena", district: "Çankaya", city: "Ankara", venueLat: 39.89, venueLng: 32.69, price: 150, status: "acik" };
+  const k = d.sahaKarti(ev);
+  assert.equal(k.hal, "igneli"); assert.equal(k.yolTarifi, true); assert.equal(k.yer, "Çankaya, Ankara"); assert.equal(k.ucret, "150₺/kişi");
+  assert.equal(d.sahaKarti({ ...ev, venueLat: null, venueLng: null }).hal, "ignesiz");
+  assert.equal(d.sahaKarti({ ...ev, venueLat: 0, venueLng: 0 }).hal, "ignesiz");
+  const bos = d.sahaKarti({ ...ev, venue: " " }); assert.equal(bos.hal, "bos"); assert.equal(bos.yolTarifi, false);
+  assert.equal(d.sahaKarti({ ...ev, status: "iptal" }).yolTarifi, false);
+  assert.equal(d.sahaKarti({ ...ev, ended: true }).pasif, true);
+  assert.equal(d.sahaKarti({ ...ev, price: 0 }).ucret, "Ücretsiz");
+  assert.equal(d.sahaKarti({ ...ev, kind: "rakip", costMode: "biz" }).ucret, "Biz karşılarız");
+  assert.equal(d.sahaKarti({ ...ev, district: "Ankara", city: "Ankara" }).yer, "Ankara");
 });
 console.log(`\n${n} test geçti`);

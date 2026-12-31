@@ -713,6 +713,39 @@ export const lastOwnPrice = (events) => {
 export const venueModeLabel = (m) => t((VENUE_MODES.find(([id]) => id === m) || [null, "Saha konuşulur"])[1]);
 export const costModeLabel = (m) => t((COST_MODES.find(([id]) => id === m) || [null, "Ücret konuşulur"])[1]);
 export const isRakip = (ev) => ev.kind === "rakip";
+
+/* ---------- maç detayı: üst bilgi şeridi ve Saha kartı ---------- */
+// Şerit sütunları [ikon, etiket, metin]; etiket ve içerik aynı dizide durur ki kaymasın.
+// Oyuncu ilanı: TARİH · FORMAT · SEVİYE. Rakip ilanı: TARİH · FORMAT · MASRAF. Ücret Saha kartında.
+export function bilgiSeridi(ev) {
+  const fmt = ev.format ? formatLabel(ev.cat, ev.format) : "";
+  if (ev.kind === "rakip") {
+    return [
+      ["calendar-outline", "TARİH", ev.date || "—"],
+      ["people-outline", "FORMAT", [fmt, ev.level].filter(Boolean).join(" · ") || "—"],
+      ["cash-outline", "MASRAF", costModeLabel(ev.costMode)],
+    ];
+  }
+  return [
+    ["calendar-outline", "TARİH", ev.date || "—"],
+    ["people-outline", "FORMAT", fmt || "—"],
+    ["trophy-outline", "SEVİYE", ev.level || "—"],
+  ];
+}
+// Sahanın haritada iğnesi var mı (Türkiye enlem aralığı; boş ya da 0 koordinat iğnesiz sayılır)
+export const sahaIgneli = (ev) => !!ev && ev.venueLat > 35 && ev.venueLat < 43 && ev.venueLng != null;
+// Saha kartının hali: bos (saha yok) | igneli | ignesiz; pasif: iptal/oynanmış maçta kart soluk, 'Yol tarifi' gizli
+export function sahaKarti(ev) {
+  const bos = !String(ev.venue || "").trim();
+  const pasif = ev.status === "iptal" || ev.status === "tamamlandi" || !!ev.ended;
+  const yer = [ev.district, ev.city].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(", ");
+  const ucret = ev.kind === "rakip" ? costModeLabel(ev.costMode) : Number(ev.price) > 0 ? `${ev.price}₺/${t("kişi")}` : t("Ücretsiz");
+  return {
+    hal: bos ? "bos" : sahaIgneli(ev) ? "igneli" : "ignesiz",
+    pasif, yer, ucret,
+    yolTarifi: !bos && !pasif,
+  };
+}
 export const teamLabel = (who) => (who && (who.teamName || who.name)) || "Takım";
 
 /* ---------- sohbet+: tepkiler ve yanıtlar ---------- */
