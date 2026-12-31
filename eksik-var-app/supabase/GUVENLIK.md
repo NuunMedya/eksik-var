@@ -47,6 +47,13 @@ setup.sql'den sonra **Run** (yeniden çalıştırılabilir, alan silmez). `event
 Davet ve yedek teklifinde son onay oyuncuda kalır. setup.sql yeniden çalıştırılırsa bu dosya da yeniden çalıştırılmalıdır
 (`trg_application_after_insert` gövdesini yeniler). Uygulama `hizli_katilim` sütununu okuduğu için **göç, uygulama güncellemesinden önce** çalıştırılmalı.
 
+### Teklif koruması (`teklif-koruma.sql`)
+setup.sql'den sonra **Run** (yeniden çalıştırılabilir, alan silmez; KURULUM_SIRASI.txt'nin sonu). Takım daveti (`kind='takim'`) yalnız takımın
+sahibinden, kulüp başvurusu (`kind='kulup'`) yalnız takım sahibine yazılabilir; oyuncu teklifinde takım yoktur; engelli kişiler arasında teklif
+yazılamaz. `offers` yalnız `status` sütunundan güncellenir; `offer_karari()` teklifin kimliği (tür, takım, taraflar) değişirse ve kabul anında
+takım sahibi tutmazsa `yetki_yok` verir. Uygulamadan sonra dosyanın başındaki **elle denetim sorgusu** ile son 60 günde şüpheli kabulle
+takıma girenleri inceleyin (silme kararı yöneticide). Yerel doğrulama: `test/teklif_koruma_testleri.sql`.
+
 ## Güvenlik modeli (özet)
 
 **Çift kilit:** Her kural hem satır güvenliği (RLS) hem tetikleyici/RPC katmanında doğrulanır; istemciden gelen hiçbir yazma güvenilmez.
@@ -56,7 +63,7 @@ Davet ve yedek teklifinde son onay oyuncuda kalır. setup.sql yeniden çalışt�
 - **Sütun izinleri:** `users.push_token` istemciden okunamaz; `rating_avg`, `reliability_pct`, sayaçlar, `events.status/filled_count/skor/MVP` istemciden yazılamaz (yalnızca tetikleyici/RPC değiştirir).
 - **Kimlik sahteciliği kapalı:** mesajda `sender_id`, ilanlarda `organizer_id`, başvuruda `applicant_id` = oturum kimliği olmak zorunda. Başvuran organizatör onayını, organizatör başvuran onayını işaretleyemez.
 - **Hız sınırları (veritabanında):** mesaj 20/dk · ilan 5/gün ve 10 açık · başvuru 20/gün · şikayet 10/gün, aynı kişiye günde 1 · arama kaydı 30/gün.
-- **Engelleme:** engelliyken başvuru, birebir sohbet ve arama kurulamaz.
+- **Engelleme:** engelliyken başvuru, birebir sohbet, arama ve teklif (oyuncu/takım/kulüp) kurulamaz.
 - **Keşfet içerik şikayeti (Apple 1.2):** gönderi ve yorum `reports.post_id` / `reports.comment_id` ile şikayet edilir; şikayet edilen kişi tetikleyicide içeriğin sahibinden alınır (istemci başkasını yazamaz), aynı içerik bir kez şikayet edilir. `posts` / `post_comments` okuma kuralı iki yönlü engeli ve okuyanın şikayet ettiği içeriği süzer (gizleme yalnız şikayet edene). Herkesten kaldırma yöneticide: `admin_icerik_sikayetleri()` önizleme, `admin_icerik_kaldir(rapor)` gönderiyi arşivler / yorumu siler. Kurulu projeler için: `icerik-sikayet.sql`.
 - **Güvenilirlik:** "gelmedi" işaretleri, maça <24 saat kala iptal/ayrılma sayaçlara tetikleyiciyle işler.
 - **Hesap silme:** `delete_own_account()` profili anonimleştirir, gelecekteki ilanları iptal eder, IBAN'ı siler; geçmiş maç kayıtları bozulmaz.

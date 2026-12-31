@@ -109,6 +109,7 @@ const HATA_MESAJI = {
   misafir_yetki_yok:    "Bu maça yalnız organizatör misafir ekleyebilir",
   basvuru_geri_cekilemez: "Bu başvuru artık geri çekilemez",
   BASVURU_YOK:          "Başvurun bulunamadı",
+  teklif_takim_yetki:   "Bu takım adına teklif gönderemezsin",
 };
 
 // Ağ hatası mı? (fetch düştü / zaman aşımı) — sunucu hatalarından ayrı gösterilir
