@@ -552,6 +552,8 @@ const EN_TEXT = {
 "Bu mesajdan ilan bilgisi çıkaramadım. Gün, saat ya da kaç kişi eksik olduğu yazıyor mu?": "I couldn't read match details from this message. Does it say the day, time or how many players are missing?",
 "Panodan yapıştır": "Paste from clipboard",
 "Formu doldur": "Fill the form",
+"Maç özetini paylaş": "Share the match summary",
+"Gruba nasıl gitsin?": "How should it go to the group?",
 "WEB'DEN GELENLER": "FROM THE WEB",
 "Maç linkini açıp uygulamasız \"Varım\" diyenler. Arayıp kesinleştir, uyanı kadroya al.": "People who opened the match link and said \"I'm in\" without the app. Call to confirm, add the ones who fit.",
 "uygulamada kayıtlı": "has the app",
