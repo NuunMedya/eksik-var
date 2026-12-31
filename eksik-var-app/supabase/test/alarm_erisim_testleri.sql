@@ -46,6 +46,10 @@ begin
   update public.users set push_token = 'ExponentPushToken[ae_a2]', notif_yakin = true, city_id = 79, district_id = d2,
          alarm_saat_bas = 0, alarm_saat_bit = 24, alarm_tum_il = false where id = a2;
   update public.users set alarm_saat_bas = 17, alarm_saat_bit = 24 where id = a3;
+  -- hafta sonu penceresi (alarm-hafta-sonu.sql kuruluysa) hafta içiyle aynı: "yarın" Cmt/Paz'a denk gelse de sonuç değişmesin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = 'alarm_hs_bas') then
+    execute 'update public.users set alarm_hs_bas = alarm_saat_bas, alarm_hs_bit = alarm_saat_bit where username like ''ae\_%''';
+  end if;
   insert into public.blocks (blocker_id, blocked_id) values (a4, org);
   delete from public.notifications where user_id in (org, a1, a2, a3, a4);
   -- yarın 10:00 (Türkiye saati): a3'ün alarm penceresinin dışında

@@ -61,9 +61,9 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and not exists (select 1 from information_schema.columns k
                                    where k.table_schema = 'public' and (
                                      (k.table_name = 'users' and k.column_name in ('guven_puani','kurucu','katilim_seri','odeme_pct','odeme_sayisi',
-                                        'hesap_turu','hesap_onay','alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','davet_sayisi')
+                                        'hesap_turu','hesap_onay','alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','davet_sayisi','alarm_hs_bas','alarm_hs_bit')
                                       and not has_column_privilege('authenticated', 'public.users', k.column_name, 'SELECT'))
-                                  or (k.table_name = 'users' and k.column_name in ('alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il')
+                                  or (k.table_name = 'users' and k.column_name in ('alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','alarm_hs_bas','alarm_hs_bit')
                                       and not has_column_privilege('authenticated', 'public.users', k.column_name, 'UPDATE'))
                                   -- case: has_column_privilege yok olan sütunda hata verir (users.alarm_tum_il satırında events'e bakmasın)
                                   or case when k.table_name = 'events' and k.column_name in ('gorev_hakem','gorev_medya','total_cost','alarm_tum_il')
@@ -125,7 +125,11 @@ iz(sira, dosya, var_mi, aciklama) as (values
                                  and exists (select 1 from fn where proname = 'trg_event_alarm' and def like '%alarm_alicilari%')
                                  and exists (select 1 from fn where proname = 'eksik_alarm_yay' and def like '%alarm_alicilari%'),
                                                                                                  'alarm_erisim_tahmini() + alarm_alicilari() tek kural'),
-  (43, 'kullanici-gizli-alanlar.sql', exists (select 1 from fn where proname = 'me_hesap'),  'me_hesap()')
+  (43, 'kullanici-gizli-alanlar.sql', exists (select 1 from fn where proname = 'me_hesap'),  'me_hesap()'),
+  (44, 'alarm-hafta-sonu.sql',   exists (select 1 from kol where ad = 'users.alarm_hs_bas')
+                                 and exists (select 1 from fn where proname = 'alarm_son_cagri')
+                                 and exists (select 1 from fn where proname = 'alarm_alicilari' and def like '%alarm_pencerede%'),
+                                                                                                 'users.alarm_hs_bas + alarm_son_cagri() + hafta sonu penceresi')
 )
 select sira, dosya, case when var_mi then 'var' else 'EKSİK' end as durum, aciklama
 from iz order by sira;

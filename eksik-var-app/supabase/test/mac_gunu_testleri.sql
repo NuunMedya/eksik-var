@@ -36,6 +36,10 @@ begin
   -- alarm alıcısı: belirteci var, her saat alarm ister
   update public.users set push_token = 'ExponentPushToken[mg_x]', notif_yakin = true, alarm_saat_bas = 0, alarm_saat_bit = 24 where id = x;
   update public.users set push_token = 'ExponentPushToken[mg_b]', notif_yakin = true, alarm_saat_bas = 0, alarm_saat_bit = 24 where id = b;
+  -- hafta sonu penceresi (alarm-hafta-sonu.sql kuruluysa): test günü Cmt/Paz sabahına denk gelse de her saat
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = 'alarm_hs_bas') then
+    execute 'update public.users set alarm_hs_bas = 0, alarm_hs_bit = 24 where username like ''mg\_%''';
+  end if;
 
   perform pg_temp.ol(org);
   insert into public.events (organizer_id, category_id, city_id, title, venue_name, event_date, total_capacity, needed_count, price_per_person)
@@ -165,6 +169,10 @@ begin
   update public.users set push_token = 'ExponentPushToken[' || username || ']', notif_yakin = true, alarm_saat_bas = 0, alarm_saat_bit = 24,
          positions = case username when 'mg_kal' then '["kaleci"]'::jsonb else '["defans"]'::jsonb end
    where username in ('mg_kal', 'mg_def');
+  -- hafta sonu penceresi (alarm-hafta-sonu.sql kuruluysa): test günü Cmt/Paz sabahına denk gelse de her saat
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = 'alarm_hs_bas') then
+    execute 'update public.users set alarm_hs_bas = 0, alarm_hs_bit = 24 where username like ''mg\_%''';
+  end if;
   perform pg_temp.ol(org);
   insert into public.events (organizer_id, category_id, city_id, title, venue_name, event_date, total_capacity, needed_count, price_per_person, needed_positions)
   values (org, 1, 6, 'Kaleci Aranıyor', 'Test Saha', now() + interval '2 hours', 14, 1, 0, '{"kaleci":1}') returning id into ev_uzak;

@@ -17,6 +17,7 @@ for tk,uid,pos in ((kT,kId,["kaleci"]),(fT,fId,["forvet"])):
 
 print("2) Akşam 21:00 maçı, 1 kaleci eksik → yalnız kaleciye alarm")
 d=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3)))+datetime.timedelta(days=2)
+while d.weekday() >= 5: d += datetime.timedelta(days=1)   # hafta içi: 13:00 testi hafta içi penceresini (17–24) sınar
 ev_t=d.replace(hour=21,minute=0,second=0,microsecond=0).astimezone(datetime.timezone.utc).isoformat().replace("+00:00","Z")
 s,ev=req("POST","/rest/v1/events",{"organizer_id":oId,"category_id":1,"city_id": TEST_IL,"title":"Alarm Testi","venue_name":"S","event_date":ev_t,"total_capacity":10,"needed_count":1,"needed_positions":{"kaleci":1},"price_per_person":150,"skill_level":"farketmez","kind":"oyuncu"},oT,"return=representation")
 check(f"ilan açıldı ({s})", s==201); evId=ev[0]["id"]

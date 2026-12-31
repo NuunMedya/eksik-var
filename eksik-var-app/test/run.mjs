@@ -1078,4 +1078,36 @@ t("yonelme: il adına doğru yönelme eki", () => {
   assert.equal(d.yonelme("İzmir"), "İzmir'e"); assert.equal(d.yonelme("Düzce"), "Düzce'ye"); assert.equal(d.yonelme("Muğla"), "Muğla'ya");
   assert.equal(d.yonelme("Kars"), "Kars'a"); assert.equal(d.yonelme("Bitlis"), "Bitlis'e");
 });
+const sc = await import("../src/sonCagri.js");
+t("son çağrı şeridi: yalnız organizatörün 12 saat içindeki eksik açık ilanı", () => {
+  const simdi = Date.parse("2026-12-31T09:00:00Z");
+  const ev = { mine: true, sonCagriDestek: true, status: "acik", kind: "oyuncu", needed: 3, filled: 1, startsAt: "2026-12-31T12:00:00Z", sonCagri: { sayisi: 0, at: null } };
+  const s = sc.sonCagriSeridi(ev, simdi);
+  assert.equal(s.eksik, 2); assert.equal(s.sureMetni, "3 sa"); assert.equal(s.hakKalan, 2); assert.equal(s.duyurulabilir, true); assert.equal(s.sonDuyuru, null);
+  assert.equal(sc.sonCagriSeridi({ ...ev, mine: false }, simdi), null);
+  assert.equal(sc.sonCagriSeridi({ ...ev, sonCagriDestek: false }, simdi), null);         // göç yok → gizli
+  assert.equal(sc.sonCagriSeridi({ ...ev, filled: 3 }, simdi), null);                      // kadro doldu → kaybolur
+  assert.equal(sc.sonCagriSeridi({ ...ev, status: "doldu" }, simdi), null);
+  assert.equal(sc.sonCagriSeridi({ ...ev, kind: "rakip" }, simdi), null);
+  assert.equal(sc.sonCagriSeridi({ ...ev, startsAt: "2026-12-31T22:00:00Z" }, simdi), null);   // 13 sa
+  assert.equal(sc.sonCagriSeridi({ ...ev, startsAt: "2026-12-31T08:00:00Z" }, simdi), null);   // geçti
+});
+t("son çağrı şeridi: hak, 30 dk bekleme ve son duyuru saati", () => {
+  const simdi = Date.parse("2026-12-31T09:00:00Z");
+  const ev = { mine: true, sonCagriDestek: true, status: "acik", needed: 2, filled: 0, startsAt: "2026-12-31T10:40:00Z" };
+  const az = sc.sonCagriSeridi({ ...ev, sonCagri: { sayisi: 1, at: "2026-12-31T08:50:00Z" } }, simdi);
+  assert.equal(az.hakKalan, 1); assert.equal(az.duyurulabilir, false); assert.equal(az.bekle, 20 * 60000); assert.equal(az.sureMetni, "1 sa 40 dk");
+  assert.match(az.sonDuyuru, /^\d\d:50$/);
+  assert.equal(sc.sonCagriSeridi({ ...ev, sonCagri: { sayisi: 1, at: "2026-12-31T08:00:00Z" } }, simdi).duyurulabilir, true);
+  const bitti = sc.sonCagriSeridi({ ...ev, sonCagri: { sayisi: 2, at: "2026-12-31T07:00:00Z" } }, simdi);
+  assert.equal(bitti.hakKalan, 0); assert.equal(bitti.duyurulabilir, false);
+  assert.equal(sc.sureMetni(45 * 60000), "45 dk"); assert.equal(sc.sureMetni(2 * 3600000 + 2 * 60000), "2 sa");
+});
+t("alarm penceresi: hafta sonu seçenekleri ve göç yokken tek satır", () => {
+  assert.equal(sc.haftaSonuPenceresi({ bas: 17, bit: 24 }), null);
+  assert.equal(sc.haftaSonuPenceresi({ bas: 17, bit: 24, hs: null }), null);
+  assert.deepEqual(sc.haftaSonuPenceresi({ hs: { bas: 8, bit: 24 } }), { bas: 8, bit: 24 });
+  assert.ok(sc.HAFTA_SONU_SAAT.some(([b, e]) => b === sc.HAFTA_SONU_VARSAYILAN.bas && e === sc.HAFTA_SONU_VARSAYILAN.bit), "varsayılan seçeneklerde");
+  for (const [b, e] of [...sc.HAFTA_ICI_SAAT, ...sc.HAFTA_SONU_SAAT]) assert.ok(b >= 0 && b < e && e <= 24, "sunucu kısıtına uyar");
+});
 console.log(`\n${n} test geçti`);

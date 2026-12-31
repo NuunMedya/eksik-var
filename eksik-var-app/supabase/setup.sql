@@ -1779,12 +1779,13 @@ do $$
 declare c text;
 begin
   foreach c in array array['guven_puani','kurucu','katilim_seri','odeme_pct','odeme_sayisi','hesap_turu','hesap_onay',
-                           'alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','davet_sayisi'] loop
+                           'alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','davet_sayisi',
+                           'alarm_hs_bas','alarm_hs_bit'] loop
     if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = c) then
       execute format('grant select (%I) on public.users to authenticated', c);
     end if;
   end loop;
-  foreach c in array array['alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il'] loop
+  foreach c in array array['alarm_gunler','alarm_saat_bas','alarm_saat_bit','alarm_tum_il','alarm_hs_bas','alarm_hs_bit'] loop
     if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'users' and column_name = c) then
       execute format('grant update (%I) on public.users to authenticated', c);
     end if;

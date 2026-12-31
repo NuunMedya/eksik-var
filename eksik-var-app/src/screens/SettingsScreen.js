@@ -9,6 +9,7 @@ import { getThemeMode } from "../theme";
 import { ARAMA_AKTIF } from "../config";
 import { BildirimKarti } from "./BildirimDurumu";
 import { anahtarlarSoluk } from "../bildirimIzni";
+import { HAFTA_ICI_SAAT, HAFTA_SONU_SAAT, haftaSonuPenceresi } from "../sonCagri";
 
 const MODES = [
   { id: "ikisi", title: "Mesaj ve arama", desc: "Sana hem yazılabilir hem de uygulama içinden aranabilirsin.", icons: ["chatbubble-outline", "call-outline"] },
@@ -275,7 +276,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
             const al = notif.alarm || { gunler: [0, 1, 2, 3, 4, 5, 6], bas: 17, bit: 24, tumIl: false };
             const setAl = (patch) => setNotif({ alarm: { ...al, ...patch } });
             const GUN = [[1, "Pzt"], [2, "Sal"], [3, "Çar"], [4, "Per"], [5, "Cum"], [6, "Cmt"], [0, "Paz"]];
-            const SAAT = [[0, 24, "Her saat"], [17, 24, "Akşam (17–24)"], [9, 17, "Gündüz (9–17)"], [20, 24, "Geç (20–24)"]];
+            const hs = haftaSonuPenceresi(al);   // null: sunucuda hafta sonu penceresi yok → tek satır (eski davranış)
             return (
               <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 10 }}>
                 <View>
@@ -284,11 +285,19 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
                     {GUN.map(([g, ad]) => <Chip key={g} label={ad} active={al.gunler.includes(g)} onPress={() => setAl({ gunler: al.gunler.includes(g) ? al.gunler.filter((x) => x !== g) : [...al.gunler, g] })} />)}
                   </View>
                 </View>
-                <View>
-                  <Text style={{ fontSize: 11, fontWeight: "800", color: C.faint, marginBottom: 6 }}>{t("HANGİ SAATLER")}</Text>
+                <View testID="alarm-saatler">
+                  <Text style={{ fontSize: 11, fontWeight: "800", color: C.faint }}>{t("HANGİ SAATLERDEKİ MAÇLAR GELSİN?")}</Text>
+                  <Text style={{ fontSize: 11.5, color: C.faint, marginTop: 2, marginBottom: 8 }}>{t("Maçın başlama saatine göre")}</Text>
+                  {hs ? <Text style={st.alarmAlt}>{t("Hafta içi")}</Text> : null}
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                    {SAAT.map(([b1, b2, ad]) => <Chip key={ad} label={ad} active={al.bas === b1 && al.bit === b2} onPress={() => setAl({ bas: b1, bit: b2 })} />)}
+                    {HAFTA_ICI_SAAT.map(([b1, b2, ad]) => <Chip key={ad} label={t(ad)} active={al.bas === b1 && al.bit === b2} onPress={() => setAl({ bas: b1, bit: b2 })} testID={`alarm-hi-${b1}-${b2}`} />)}
                   </View>
+                  {hs ? (<>
+                    <Text style={[st.alarmAlt, { marginTop: 10 }]}>{t("Hafta sonu (Cmt–Paz)")}</Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                      {HAFTA_SONU_SAAT.map(([b1, b2, ad]) => <Chip key={ad} label={t(ad)} active={hs.bas === b1 && hs.bit === b2} onPress={() => setAl({ hs: { bas: b1, bit: b2 } })} testID={`alarm-hs-${b1}-${b2}`} />)}
+                    </View>
+                  </>) : null}
                 </View>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                   <Chip label={t("📍 Yalnız ilçem")} active={!al.tumIl} onPress={() => setAl({ tumIl: false })} />
@@ -435,6 +444,7 @@ export default function SettingsScreen({ settings, onChange, onBack, onDeleteAcc
 }
 
 const mkSt = () => StyleSheet.create({
+  alarmAlt: { fontSize: 12, fontWeight: "800", color: C.ink, marginBottom: 6 },
   btn: { backgroundColor: C.pitch, borderRadius: 10, alignItems: "center", paddingVertical: 11, marginTop: 2 },
   btnText: { color: "#fff", fontWeight: "800", fontSize: 13 },
   header: {

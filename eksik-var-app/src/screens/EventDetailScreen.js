@@ -11,6 +11,7 @@ import { usePrompt } from "../components/TextPromptModal";
 import PositionChips from "../components/PositionChips";
 import { gunDurumuAcik, orgGunKartiAcik, kadroDurumlari, durumEtiketi, GECIKME_DK } from "../macGunu";
 import SahaKart from "../components/SahaKart";
+import { sonCagriSeridi } from "../sonCagri";
 import WebVarimKart from "../components/WebVarimKart";
 
 export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = null, onUpdateNeeds = null, onStopSeries = null, paymentDetails = null, onSaveIban = null,
@@ -25,7 +26,7 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
   statRoster = [], onSetStat = () => {}, onShareSummary = () => {}, checkinCode = null, onOpenCode = () => {}, onCheckInWithCode = () => {},
   me = null, onGorevAl = () => {}, onGorevBirak = () => {}, onOpenUser = () => {},
   onConfirmJoin = null, onWithdraw = () => {}, onSwapToWaitlist = () => {}, similarEvents = [], onSimilar = () => {},
-  onSetGunDurumu = null, onYerineBul = null,
+  onSetGunDurumu = null, onYerineBul = null, onSonCagri = null,
   onWebVarimListe = null, onWebVarimKarar = null,
 }) {
   const kadroRef = useRef(null);
@@ -46,6 +47,22 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
     if (!onYerineBul || yerineAcilan) return;
     setYerineAcilan(kisi.id);
     try { await onYerineBul(ev.id, kisi); } catch { /* hata toast'u LiveApp'te */ } finally { setYerineAcilan(null); }
+  };
+  // Son çağrı ("Tüm şehre duyur"): gönderilirken düğme içi gösterge, hata şeritte
+  const [duyuruluyor, setDuyuruluyor] = React.useState(false);
+  const [duyuruHata, setDuyuruHata] = React.useState(false);
+  const [sonCagriSaat, setSonCagriSaat] = React.useState(Date.now());
+  React.useEffect(() => { setDuyuruHata(false); }, [ev.id]);
+  React.useEffect(() => {   // kalan süre metni dakikada bir tazelenir (yalnız organizatörün kendi maçında)
+    if (!ev.mine || !ev.sonCagriDestek) return undefined;
+    const id = setInterval(() => setSonCagriSaat(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, [ev.mine, ev.sonCagriDestek]);
+  const sonCagri = onSonCagri ? sonCagriSeridi(ev, sonCagriSaat) : null;
+  const duyur = async () => {
+    if (!onSonCagri || duyuruluyor || !sonCagri || !sonCagri.duyurulabilir) return;
+    setDuyuruluyor(true); setDuyuruHata(false);
+    try { await onSonCagri(ev.id); } catch { setDuyuruHata(true); } finally { setDuyuruluyor(false); setSonCagriSaat(Date.now()); }
   };
   const scrollRef = useRef(null);
   const codeY = useRef(null);
@@ -291,6 +308,43 @@ export default function EventDetailScreen({ onPinVenue = null, onUpdateDesc = nu
       </View>
 
       <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: ((action || onerilen.length > 0) && !kbOpen ? barH : 0) + 32 }}>
+        {sonCagri && (
+          <View style={st.sonCagri} testID="son-cagri-serit">
+            <Text style={{ fontSize: 14, fontWeight: "900", color: C.ink }} accessibilityRole="header">
+              {t("⏱ Maça {p0} var · hâlâ {p1} eksik", { p0: sonCagri.sureMetni, p1: sonCagri.eksik })}
+            </Text>
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+              <TouchableOpacity onPress={duyur} disabled={!sonCagri.duyurulabilir || duyuruluyor} testID="son-cagri-duyur"
+                accessibilityRole="button" accessibilityState={{ disabled: !sonCagri.duyurulabilir || duyuruluyor, busy: duyuruluyor }}
+                accessibilityLabel={t("Tüm şehre duyur")}
+                style={[st.sonCagriBtn, { backgroundColor: C.pitchBtn }, (!sonCagri.duyurulabilir || duyuruluyor) && { opacity: 0.45 }]}>
+                {duyuruluyor ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <ActivityIndicator size="small" color={C.pitchBtnText} />
+                    <Text style={{ color: C.pitchBtnText, fontSize: 13, fontWeight: "900" }}>{t("Duyuruluyor…")}</Text>
+                  </View>
+                ) : (
+                  <Text style={{ color: C.pitchBtnText, fontSize: 13, fontWeight: "900" }}>{t("📣 Tüm şehre duyur")}</Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => onShare(ev)} testID="son-cagri-whatsapp" accessibilityRole="button" accessibilityLabel={t("WhatsApp'a at")}
+                style={[st.sonCagriBtn, { backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, flexDirection: "row", gap: 6 }]}>
+                <Ionicons name="logo-whatsapp" size={16} color={C.turfText} />
+                <Text style={{ color: C.ink, fontSize: 13, fontWeight: "900" }}>{t("WhatsApp'a at")}</Text>
+              </TouchableOpacity>
+            </View>
+            {duyuruHata ? (
+              <Text style={{ fontSize: 12, fontWeight: "800", color: C.danger, marginTop: 8 }} testID="son-cagri-hata">{t("Duyurulamadı · Tekrar dene")}</Text>
+            ) : sonCagri.hakKalan === 0 ? (
+              <Text style={{ fontSize: 12, color: C.faint, marginTop: 8 }}>{t("Bu maç için duyuru hakkın bitti (2/2)")}</Text>
+            ) : (
+              <Text style={{ fontSize: 12, color: C.faint, marginTop: 8 }}>
+                {[sonCagri.sonDuyuru ? t("Son duyuru: {p0}", { p0: sonCagri.sonDuyuru }) : t("Şehrindeki uygun oyunculara bildirim gider"),
+                  t("{p0} hak kaldı", { p0: sonCagri.hakKalan })].join(" · ")}
+              </Text>
+            )}
+          </View>
+        )}
         <View style={{ flexDirection: "row", backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.line, paddingVertical: 12, alignItems: "stretch" }}>
           {bilgiSeridi(ev).map(([icon, label, text], i) => (
             <View key={label} testID={"serit-" + label} style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, borderLeftWidth: i === 0 ? 0 : 1, borderLeftColor: C.line }}>
@@ -1428,6 +1482,8 @@ const mkSt = () => StyleSheet.create({
   gunChipOn: { backgroundColor: C.chipOn, borderColor: C.chipOn },
   gunChipText: { fontSize: 13, fontWeight: "900", color: C.ink },
   gunSatir: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.line, marginTop: 6 },
+  sonCagri: { backgroundColor: C.kitSoft, borderRadius: 16, padding: 14, marginBottom: 12 },
+  sonCagriBtn: { flex: 1, minHeight: 44, borderRadius: 12, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
   yerineBtn: { marginLeft: 8, backgroundColor: C.pitch, borderRadius: 12, paddingHorizontal: 10, minHeight: 32, alignItems: "center", justifyContent: "center" },
   legend: { flexDirection: "row", alignItems: "center", gap: 4 },
   legendText: { fontSize: 11, fontWeight: "600", color: C.faint },

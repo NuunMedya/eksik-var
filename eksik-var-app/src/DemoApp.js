@@ -82,6 +82,11 @@ function macGunuOrnek() {
         { id: "murat", name: "Murat Şahin", durum: "gec", gecikme: 10, yerineAcildi: false },
         { id: "zeynep", name: "Zeynep Arslan", durum: "geliyor", gecikme: null, yerineAcildi: false },
       ] },
+    // Son çağrı: senin açtığın, 3 saat sonra, hâlâ 2 eksik; bir duyuru hakkı kullanılmış
+    { id: "sc1", title: "Cumartesi Sabah Maçı", cat: 1, city: "Ankara", district: "Çankaya", format: "7v7", venue: "Moda Arena, Çankaya", price: 120,
+      capacity: 14, needed: 3, filled: 1, level: "Orta", status: "acik", org: null, joined: false, mine: true, ended: false, kind: "oyuncu",
+      needs: { kaleci: 1 }, desc: "Hafta sonu sabah maçı.", sonCagriDestek: true,
+      sonCagri: { sayisi: 1, at: new Date(Date.now() - 50 * 60000).toISOString() }, ...alan(yap(3)) },
   ];
 }
 
@@ -162,7 +167,8 @@ export default function DemoApp() {
   const [promptEl, openPrompt] = usePrompt();
   const [authError, setAuthError] = useState(null);
   const [onboarded, setOnboarded] = useState(false);
-  const [settings, setSettings] = useState(DEFAULT_SETTINGS); // iletişim + bildirim tercihleri
+  // iletişim + bildirim tercihleri (örnek kipte hafta sonu alarm penceresi de var)
+  const [settings, setSettings] = useState(() => ({ ...DEFAULT_SETTINGS, notif: { ...DEFAULT_SETTINGS.notif, alarm: { gunler: [0, 1, 2, 3, 4, 5, 6], bas: 17, bit: 24, tumIl: false, hs: { bas: 8, bit: 24 } } } }));
   const [call, setCall] = useState(null);                     // aktif arama: { chatId, name }
   const [memberSheet, setMemberSheet] = useState(null);       // açık üye kartı: { member, chatId }
   const [notifs, setNotifs] = useState(SEED_NOTIFS);           // bildirimler (en yeni önde)
@@ -1117,6 +1123,10 @@ export default function DemoApp() {
                 onSetGunDurumu={async (id, durum, gecikme) => {
                   setEvents((es) => es.map((e) => (e.id === id ? { ...e, myGunDurumu: { durum, gecikme: gecikme || null } } : e)));
                   showToast(durum === "gelemiyor" ? "Organizatöre haber verildi — teşekkürler" : "Organizatöre iletildi ✓");
+                }}
+                onSonCagri={async (id) => {
+                  setEvents((es) => es.map((e) => (e.id === id ? { ...e, sonCagri: { sayisi: ((e.sonCagri && e.sonCagri.sayisi) || 0) + 1, at: new Date().toISOString() } } : e)));
+                  showToast("Tüm şehre duyuruldu · 38 oyuncuya bildirim gitti 📣");
                 }}
                 onYerineBul={async (id, kisi) => {
                   setEvents((es) => es.map((e) => (e.id === id ? { ...e, needed: e.needed + 1, status: "acik",

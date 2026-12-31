@@ -57,7 +57,9 @@ export function mapUser(u) {
       quiet: { enabled: !!u.quiet_enabled, start: (u.quiet_start || "22:00").slice(0, 5), end: (u.quiet_end || "08:00").slice(0, 5) },
     },
     notif: { basvuru: u.notif_basvuru !== false, mesaj: u.notif_mesaj !== false, hatirlatma: u.notif_hatirlatma !== false, yakin: u.notif_yakin !== false,
-      alarm: { gunler: Array.isArray(u.alarm_gunler) ? u.alarm_gunler : [0, 1, 2, 3, 4, 5, 6], bas: u.alarm_saat_bas ?? 17, bit: u.alarm_saat_bit ?? 24, tumIl: !!u.alarm_tum_il } },
+      alarm: { gunler: Array.isArray(u.alarm_gunler) ? u.alarm_gunler : [0, 1, 2, 3, 4, 5, 6], bas: u.alarm_saat_bas ?? 17, bit: u.alarm_saat_bit ?? 24, tumIl: !!u.alarm_tum_il,
+        // hafta sonu penceresi (alarm-hafta-sonu.sql); göç yoksa null → Ayarlar tek satır gösterir
+        hs: u.alarm_hs_bas != null && u.alarm_hs_bit != null ? { bas: u.alarm_hs_bas, bit: u.alarm_hs_bit } : null } },
   };
 }
 
@@ -102,6 +104,8 @@ export function mapEvent(e, ctx) {
     myGunDurumu: (ctx.gunDurum && ctx.gunDurum[e.id]) || null,
     gunDestek: !!ctx.gunDestek,   // mac-gunu.sql kurulu mu (değilse maç günü çipleri gizli)
     gunKadro: mine && ctx.gunKadro ? ctx.gunKadro[e.id] || [] : [],
+    sonCagriDestek: mine && !!ctx.sonCagriDestek,   // alarm-hafta-sonu.sql kurulu mu (değilse "Tüm şehre duyur" gizli)
+    sonCagri: mine && ctx.sonCagri ? ctx.sonCagri[e.id] || null : null,
     hakem: e.hakem ? { id: e.hakem.id, name: e.hakem.full_name, username: e.hakem.username, avatar: e.hakem.avatar_url } : null,
     medya: e.medya ? { id: e.medya.id, name: e.medya.full_name, username: e.medya.username, avatar: e.medya.avatar_url } : null,
   };
@@ -282,6 +286,9 @@ export async function getProfile(uid) {
   const { data, error } = await supabase.from("users").select(USER_COLS).eq("id", uid).maybeSingle();
   if (error) throw error;
   if (!data) return null;
+  // Hafta sonu alarm penceresi ayrı sorguda: sütun canlıda henüz yoksa (alarm-hafta-sonu.sql) profil yine yüklenir
+  const { data: hs, error: hsErr } = await supabase.from("users").select("alarm_hs_bas, alarm_hs_bit").eq("id", uid).maybeSingle();
+  if (!hsErr && hs) Object.assign(data, hs);
   const { satir, yuklenemedi } = hesapBirlestir(data, await hesapOzelOku(supabase, uid));
   // Gizli alanlar okunamadıysa ayarlar "yüklenemedi" kalır: varsayılan değerlerle üzerine yazılmasın diye işaretlenir
   return { ...mapUser(satir), ayarYuklenemedi: yuklenemedi };
@@ -292,6 +299,8 @@ export async function updateSettings(uid, settings) {
     contact_mode: c.mode, contact_scope: c.scope, quiet_enabled: c.quiet.enabled, quiet_start: c.quiet.start, quiet_end: c.quiet.end,
     notif_basvuru: n.basvuru, notif_mesaj: n.mesaj, notif_hatirlatma: n.hatirlatma, notif_yakin: n.yakin !== false,
     ...(n.alarm ? { alarm_gunler: n.alarm.gunler, alarm_saat_bas: n.alarm.bas, alarm_saat_bit: n.alarm.bit, alarm_tum_il: !!n.alarm.tumIl } : {}),
+    // yalnız sunucu hafta sonu penceresini verdiyse yazılır (göç yokken bilinmeyen sütun güncellemeyi bozmasın)
+    ...(n.alarm && n.alarm.hs ? { alarm_hs_bas: n.alarm.hs.bas, alarm_hs_bit: n.alarm.hs.bit } : {}),
   }).eq("id", uid);
   if (error) throw error;
 }
@@ -436,7 +445,16 @@ export async function listEvents(meId, cityId) {
       else (gunKadro[r.event_id] = gunKadro[r.event_id] || []).push(satir);
     });
   }
-  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, myWaitRank, availability, mvp, payments, guests, checked, checkedIns, checkedInsKodsuz, checkedInsKodlu, stats, gunDurum, gunKadro, gunDestek };
+  // Son çağrı hakkı (supabase/alarm-hafta-sonu.sql): yalnız organizatörün 12 saat içindeki açık ilanları; göç yoksa sessiz
+  const sonCagri = {}; let sonCagriDestek = false;
+  const yakinIlan = [...byId.values()].filter((e) => e.organizer_id === meId && e.status === "acik"
+    && new Date(e.event_date).getTime() > simdi && new Date(e.event_date).getTime() < simdi + 12 * 3600000).map((e) => e.id);
+  if (yakinIlan.length) {
+    const { data: sc, error: scErr } = await supabase.from("events").select("id, son_cagri_sayisi, son_cagri_at").in("id", yakinIlan);
+    sonCagriDestek = !scErr;
+    if (!scErr) (sc || []).forEach((r) => { sonCagri[r.id] = { sayisi: r.son_cagri_sayisi || 0, at: r.son_cagri_at || null }; });
+  }
+  const ctx = { meId, joinedIds, attendance, fill, waitCount, myWait, waitlists, myWaitRank, availability, mvp, payments, guests, checked, checkedIns, checkedInsKodsuz, checkedInsKodlu, stats, gunDurum, gunKadro, gunDestek, sonCagri, sonCagriDestek };
   return [...byId.values()].map((e) => mapEvent(e, ctx)).sort((a, b) => (a.dateISO + a.time).localeCompare(b.dateISO + b.time));
 }
 
@@ -574,6 +592,12 @@ export async function setMatchDayStatus(eventId, durum, gecikme = null) {
 }
 export async function findReplacement(eventId, userId) {
   const { data, error } = await supabase.rpc("yerine_birini_bul", { p_event: eventId, p_user: userId });
+  if (error) throw error;
+  return data || {};
+}
+/* ---------- son çağrı (supabase/alarm-hafta-sonu.sql) ---------- */
+export async function sendLastCall(eventId) {
+  const { data, error } = await supabase.rpc("alarm_son_cagri", { p_event: eventId });
   if (error) throw error;
   return data || {};
 }

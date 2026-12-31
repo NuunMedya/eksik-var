@@ -36,15 +36,32 @@ alter table public.events add column if not exists alarm_tum_il boolean not null
 -- insert + update: setup.sql / kurulum-sapma-onar.sql sonradan gelen events sütunlarına ikisini birden verir; envanter ikisini arar
 grant insert (alarm_tum_il), update (alarm_tum_il) on public.events to authenticated;
 
+-- alarm_pencerede(kullanıcı, maç zamanı): Eksik Alarmı'nın gün + saat penceresi kuralı (maçın Türkiye saatiyle).
+-- Cumartesi/Pazar maçları alarm_hs_bas/bit (varsayılan 08–24, alarm-hafta-sonu.sql), diğer günler alarm_saat_bas/bit
+-- (varsayılan 17–24). Sütunlar to_jsonb ile okunur: göç sırası ne olursa olsun tanım ve çağıranlar derlenir; sütunu
+-- henüz olmayan kurulumda hafta sonu da hafta içi penceresini kullanır (eski davranış). AYNI tanım: alarm-erisim.sql ve
+-- alarm-hafta-sonu.sql (test_local.sh ikisinin aynı olduğunu denetler).
+create or replace function public.alarm_pencerede(p_u public.users, p_tarih timestamptz)
+returns boolean language sql stable set search_path = pg_catalog as $$
+  with j as (select to_jsonb(p_u) as u),
+       y as (select extract(dow from p_tarih at time zone 'Europe/Istanbul')::int as gun,
+                    extract(hour from p_tarih at time zone 'Europe/Istanbul')::int as saat)
+  select (not (j.u ? 'alarm_gunler') or jsonb_typeof(j.u->'alarm_gunler') <> 'array'
+          or (j.u->'alarm_gunler') @> to_jsonb(y.gun))
+     and case when y.gun in (0, 6)
+              then y.saat >= coalesce((j.u->>'alarm_hs_bas')::int, (j.u->>'alarm_saat_bas')::int, 8)
+                   and y.saat <  coalesce((j.u->>'alarm_hs_bit')::int, (j.u->>'alarm_saat_bit')::int, 24)
+              else y.saat >= coalesce((j.u->>'alarm_saat_bas')::int, 17) and y.saat < coalesce((j.u->>'alarm_saat_bit')::int, 24) end
+    from j, y
+$$;
+
 -- 2) Eşleşme kuralı (tek kaynak)
 create or replace function public.alarm_alicilari(p_organizer uuid, p_city int, p_district bigint, p_category int,
   p_event_date timestamptz, p_positions jsonb, p_tum_il boolean default false)
 returns table (user_id uuid, ayni_ilce boolean, guven numeric)
 language sql stable security definer set search_path = public as $$
   select u.id, (u.district_id = p_district), u.reliability_pct
-    from public.users u,
-         lateral (select extract(dow  from p_event_date at time zone 'Europe/Istanbul')::int as gun,
-                         extract(hour from p_event_date at time zone 'Europe/Istanbul')::int as saat) z
+    from public.users u
    where u.id is distinct from p_organizer
      and u.status = 'aktif'
      and u.notif_yakin
@@ -52,8 +69,7 @@ language sql stable security definer set search_path = public as $$
      and u.city_id = p_city
      and (coalesce(p_tum_il, false) or u.alarm_tum_il or u.district_id is null or p_district is null or u.district_id = p_district)
      and (u.fav_cats = '[]'::jsonb or u.fav_cats @> to_jsonb(p_category))
-     and z.gun = any(u.alarm_gunler)
-     and z.saat >= u.alarm_saat_bas and z.saat < u.alarm_saat_bit
+     and public.alarm_pencerede(u, p_event_date)        -- gün + saat (hafta içi; hafta sonu penceresi alarm-hafta-sonu.sql)
      and (
        coalesce(p_positions, '{}'::jsonb) = '{}'::jsonb
        or u.positions = '[]'::jsonb
