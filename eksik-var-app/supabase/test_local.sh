@@ -82,5 +82,19 @@ run mac-gunu.sql > /dev/null 2>&1 && run mac-gunu.sql > /dev/null 2>&1 && echo "
 run setup.sql > /dev/null 2>&1 || run setup.sql
 run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
 run test/mac_gunu_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Eksik düzenleme: durum yeniden hesabı + artışta tek alarm (iki kez) → setup.sql, eksik-alarmi.sql, mac-gunu.sql yeniden (ezilmemeli) → testler
+run eksik-duzenle.sql > /dev/null 2>&1 && run eksik-duzenle.sql > /dev/null 2>&1 && echo "✓ eksik-duzenle.sql iki kez sorunsuz" || run eksik-duzenle.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run eksik-alarmi.sql > /dev/null 2>&1 || run eksik-alarmi.sql
+run mac-gunu.sql > /dev/null 2>&1 || run mac-gunu.sql
+run test/eksik_duzenle_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+# Puan yorumu koruması: şikayet + engel süzgeci + public_reviews (iki kez) → testler (2. aşama testin içinde uygulanır)
+run puan-yorum-koruma.sql > /dev/null 2>&1 && run puan-yorum-koruma.sql > /dev/null 2>&1 && echo "✓ puan-yorum-koruma.sql iki kez sorunsuz" || run puan-yorum-koruma.sql
+run test/puan_yorum_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
+run setup.sql > /dev/null 2>&1 || run setup.sql
+# Gerçek hesap silme: göç iki kez (yeniden çalıştırılabilir) → setup.sql yeniden (ezilmemeli) → testler
+run hesap-silme-gercek.sql > /dev/null 2>&1 && run hesap-silme-gercek.sql > /dev/null 2>&1 && echo "✓ hesap-silme-gercek.sql iki kez sorunsuz" || run hesap-silme-gercek.sql
+run setup.sql > /dev/null 2>&1 || run setup.sql
+run test/hesap_silme_testleri.sql 2>&1 | sed 's/^psql:.*NOTICE:  //'
 # Kurulum sırası: KURULUM_SIRASI.txt boş veritabanında İKİ KEZ (kur.sh) → tüm testler o kurulumda; yanlış sıra hiçbir şey yazmaz
 bash test/kurulum_sirasi_testi.sh
