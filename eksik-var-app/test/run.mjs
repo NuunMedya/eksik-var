@@ -1110,4 +1110,45 @@ t("alarm penceresi: hafta sonu seçenekleri ve göç yokken tek satır", () => {
   assert.ok(sc.HAFTA_SONU_SAAT.some(([b, e]) => b === sc.HAFTA_SONU_VARSAYILAN.bas && e === sc.HAFTA_SONU_VARSAYILAN.bit), "varsayılan seçeneklerde");
   for (const [b, e] of [...sc.HAFTA_ICI_SAAT, ...sc.HAFTA_SONU_SAAT]) assert.ok(b >= 0 && b < e && e <= 24, "sunucu kısıtına uyar");
 });
+const tsl = await import("../src/taslak.js");
+t("taslak: formDegisti boş/yanlış değerleri yok sayar", () => {
+  const ilk = { title: "", needs: {}, paylas: undefined, cat: 1 };
+  assert.equal(tsl.formDegisti(ilk, { ...ilk, paylas: false, alarmTumIl: false }), false);   // aç-kapa değişiklik sayılmaz
+  assert.equal(tsl.formDegisti(ilk, { ...ilk, title: "Os" }), true);
+  assert.equal(tsl.formDegisti(ilk, { ...ilk, needs: { kaleci: 1 } }), true);
+  assert.equal(tsl.formDegisti({ b: 1, a: 2 }, { a: 2, b: 1 }), false);                       // anahtar sırası önemsiz
+});
+t("taslak: başlık kuralı 1. adımda (en az 3, en çok 60)", () => {
+  assert.deepEqual([tsl.baslikDurumu("").kisa, tsl.baslikDurumu(" ab ").kisa, tsl.baslikDurumu("abc").ok], [true, true, true]);
+  assert.equal(tsl.baslikDurumu("ab").metin, "En az 3 harf · 2/60");
+  assert.equal(tsl.baslikDurumu("x".repeat(61)).ok, false);
+});
+t("taslak: paketle / aç, 7 günden eskisi ve bozuk kayıt açılmaz", () => {
+  const simdi = Date.parse("2026-12-31T12:00:00Z");
+  const p = tsl.taslakPaketle({ title: "Ostim akşam maçı" }, 3, null, simdi);
+  assert.equal(tsl.taslakAc(JSON.stringify(p), simdi + 1000).f.title, "Ostim akşam maçı");
+  assert.equal(tsl.taslakAc(p, simdi + tsl.TASLAK_OMUR_MS - 1).adim, 3);
+  assert.equal(tsl.taslakAc(p, simdi + tsl.TASLAK_OMUR_MS + 1), null);
+  assert.equal(tsl.taslakAc("{bozuk", simdi), null);
+  assert.equal(tsl.taslakAc({ v: 2, f: {} }, simdi), null);
+  assert.equal(tsl.taslakPaketle({}, 9).adim, 3);
+});
+t("taslak: preset eşleşmesi (oyuncu / ekip / rakip)", () => {
+  assert.equal(tsl.taslakUyar({ preset: null }, null), true);
+  assert.equal(tsl.taslakUyar({ preset: "rakip" }, null), false);
+  assert.equal(tsl.taslakUyar({ preset: "ekip" }, "ekip"), true);
+  assert.equal(tsl.taslakUyar(null, null), false);
+});
+t("taslak: mini özet (saat bloğu, başlık, saha · eksik · adım)", () => {
+  const o = tsl.taslakOzeti({ title: "Ostim akşam maçı", venue: "Arena", needed: "2", time: "21:00", dateISO: "2026-12-31" }, 3);
+  assert.deepEqual([o.saat, o.gun, o.baslik, o.alt, o.kisa], ["21:00", "PERŞ", "Ostim akşam maçı", "Arena · 2 eksik · 3. adımdasın", "Perş 21:00 Arena"]);
+  const r = tsl.taslakOzeti({ kind: "rakip", teamName: "", needed: "1" }, 1);
+  assert.deepEqual([r.saat, r.baslik, r.alt], ["--:--", "Rakip ilanı", "1. adımdasın"]);
+});
+t("taslak: yayın hata metni", () => {
+  assert.equal(tsl.yayinHataMetni("", true), "Bağlantı yok — taslağın saklandı");
+  assert.equal(tsl.yayinHataMetni("Network request failed"), "Yayınlanamadı · İnternet bağlantısı yok");
+  assert.equal(tsl.yayinHataMetni("Bu işlem için yetkin yok"), "Yayınlanamadı · Bu işlem için yetkin yok");
+  assert.equal(tsl.yayinHataMetni(""), "Yayınlanamadı · Bir sorun oldu");
+});
 console.log(`\n${n} test geçti`);
