@@ -5,6 +5,8 @@
 1. [supabase.com](https://supabase.com) → yeni proje aç (bölge: Frankfurt `eu-central-1` Türkiye'ye en yakını).
 2. **SQL Editor** → `setup.sql` içeriğini yapıştır → Run. ("Success" görmelisin; yeniden çalıştırmak güvenlidir.)
 3. Aynı yerde `seed_iller.sql` → Run (81 il + 973 ilçe yüklenir).
+   Ardından `KURULUM_SIRASI.txt`'teki göçleri **listedeki sırayla** tek tek Run (yerelde hepsi: `bash kur.sh --yerel <veritabani>`).
+   Kurulu bir projede önce `envanter.sql`'i (salt okuma) çalıştır; yalnız `eksik` görünen dosyaları sırayla uygula.
 4. **Authentication → Providers → Phone**: aç, SMS sağlayıcısı olarak Twilio/MessageBird bilgilerini gir.
 5. **Project Settings → API**: `Project URL` ve `anon public` anahtarını kopyala → uygulamada `src/config.js` içine yaz.
 6. Uygulamayı canlı modda başlat; kayıt ol ekranından ilk hesabı aç.

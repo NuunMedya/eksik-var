@@ -4,6 +4,16 @@
 -- Hepsi users tablosunda hazır durur → listelerde ve kartlarda ek sorgu gerekmez.
 set search_path = public;
 
+-- Ön koşul (KURULUM_SIRASI.txt): eksikse hiçbir şey yazmadan durur.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = 'gorev_hakem') then
+    raise exception 'Önce gorev-arayan.sql çalıştırın (events.gorev_hakem yok)';
+  end if;
+  if to_regprocedure('public.kisa_ad(text)') is null then
+    raise exception 'Önce herkese-acik.sql çalıştırın (kisa_ad yok)';
+  end if;
+end $$;
+
 alter table public.users add column if not exists odeme_pct     numeric(5,2);          -- tamamlanan ücretli maçlarda ödenen oranı
 alter table public.users add column if not exists odeme_sayisi  int not null default 0; -- zamanında (3 gün içinde) ödenen maç sayısı
 alter table public.users add column if not exists katilim_seri  int not null default 0; -- üst üste kaçaksız katılım
